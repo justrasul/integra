@@ -1,0 +1,58 @@
+{
+  "title": "Access codes",
+  "subtitle": "A code lets a person from outside the holding create an account and propose a topic. Whoever issues the code becomes the author’s sponsor.",
+  "issue": {
+    "action": "Issue a code",
+    "title": "Issue an access code",
+    "label": "Who the code is for",
+    "labelHint": "Describe the role, not the person: for example, “fuel supplier” or “construction contractor”.",
+    "company": "Company",
+    "kind": "Type",
+    "single": "Single use",
+    "multi": "Several uses",
+    "maxUses": "How many accounts it may create",
+    "expiresAt": "Valid until",
+    "confidentiality": "Highest confidentiality level",
+    "locale": "Author’s language",
+    "userKind": "Who will use it",
+    "external": "Someone outside the holding",
+    "employee": "An employee",
+    "submit": "Issue the code"
+  },
+  "issued": {
+    "title": "The code is ready",
+    "copyOnce": "Copy the code now and give it to the person directly. It is shown only once; afterwards only its last characters are visible.",
+    "copy": "Copy the code",
+    "copied": "Copied",
+    "done": "I have copied it"
+  },
+  "list": {
+    "title": "Issued codes",
+    "empty": "No codes issued yet.",
+    "columns": {
+      "code": "Code",
+      "label": "For whom",
+      "status": "Status",
+      "uses": "Uses",
+      "expires": "Expires",
+      "issuedBy": "Issued by"
+    }
+  },
+  "hint": "Ends in {hint}",
+  "uses": "{used, number} of {max, plural, one {# use} other {# uses}}",
+  "expires": "Valid until {date}",
+  "expiredOn": "Expired {date}",
+  "status": {
+    "active": "Waiting for sign-in",
+    "used": "Used",
+    "expired": "Expired",
+    "revoked": "Revoked",
+    "locked": "Locked after failed attempts"
+  },
+  "revoke": {
+    "action": "Revoke",
+    "confirm": "Revoke this code? Nobody will be able to use it after this.",
+    "done": "Code revoked."
+  },
+  "afterSignIn": "After the first sign-in the author sets their own password or passkey."
+}

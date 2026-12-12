@@ -1,0 +1,84 @@
+{
+  "appName": "TEMA",
+  "appTagline": "Іскерлік ұсыныстарға арналған бір есік",
+  "skipToContent": "Мазмұнға өту",
+  "actions": {
+    "save": "Сақтау",
+    "saving": "Сақталуда…",
+    "cancel": "Бас тарту",
+    "edit": "Өзгерту",
+    "back": "Артқа",
+    "next": "Келесі",
+    "continue": "Жалғастыру",
+    "close": "Жабу",
+    "confirm": "Растау",
+    "add": "Қосу",
+    "search": "Іздеу",
+    "clear": "Тазалау",
+    "retry": "Қайталау",
+    "reload": "Жаңарту",
+    "copy": "Көшіру",
+    "copied": "Көшірілді",
+    "open": "Ашу",
+    "done": "Дайын",
+    "apply": "Қолдану",
+    "showMore": "Тағы көрсету",
+    "showLess": "Жию"
+  },
+  "state": {
+    "loading": "Жүктелуде…",
+    "empty": "Әзірге мұнда ештеңе жоқ.",
+    "noResults": "Ештеңе табылмады. Іздеуді немесе сүзгіні өзгертіңіз.",
+    "saved": "Сақталды.",
+    "required": "Міндетті",
+    "optional": "Міндетті емес",
+    "active": "Белсенді",
+    "inactive": "Өшірілген"
+  },
+  "answer": {
+    "yes": "Иә",
+    "no": "Жоқ"
+  },
+  "search": {
+    "label": "Іздеу",
+    "placeholder": "Атауы немесе коды бойынша іздеу"
+  },
+  "pagination": {
+    "label": "Беттер",
+    "previous": "Алдыңғы бет",
+    "next": "Келесі бет",
+    "status": "Бет: {page, number} / {total, number}"
+  },
+  "count": {
+    "items": "{count, plural, one {# элемент} other {# элемент}}",
+    "records": "{count, plural, one {# жазба} other {# жазба}}"
+  },
+  "time": {
+    "updated": "Жаңартылды: {when}",
+    "byWhom": "{who}, {when}"
+  },
+  "ai": {
+    "advice": "ЖИ кеңесі. Шешімді адам қабылдайды."
+  },
+  "locale": {
+    "switcherLabel": "Тіл",
+    "status": {
+      "machineDraft": "Қазақша аударма — жоба нұсқа, адам тексеруі қажет.",
+      "pseudo": "Беттің орналасуын тексеруге арналған сынақ тілі. Нағыз тіл емес."
+    }
+  },
+  "confidentiality": {
+    "c1": "C1 · Қалыпты",
+    "c2": "C2 · Құпия",
+    "c3": "C3 · Қатаң құпия"
+  },
+  "roles": {
+    "author": "Автор",
+    "top_executive": "Бірінші басшы",
+    "curator": "Куратор",
+    "department_member": "Департамент сарапшысы",
+    "protocol_office": "Аппарат",
+    "auditor": "Аудитор",
+    "finance_confirmer": "Қаржы растаушысы"
+  }
+}

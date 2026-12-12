@@ -1,0 +1,40 @@
+{
+  "title": "Settings",
+  "draftLabel": "Draft — to be approved",
+  "version": "Version {version, number}",
+  "status": {
+    "draft": "Draft — to be approved",
+    "pending": "Waiting for approval",
+    "inForce": "In force",
+    "superseded": "Replaced by a newer version"
+  },
+  "note": "A change creates a new version. Every score remembers the version it was computed with; old scores are never silently recalculated.",
+  "propose": {
+    "action": "Propose a change",
+    "title": "Propose a new version",
+    "noteLabel": "What changes and why",
+    "submit": "Send for approval",
+    "done": "Version {version, number} proposed. It takes effect after a second person approves it."
+  },
+  "approve": {
+    "action": "Approve",
+    "confirm": "Approve version {version, number}? It takes effect immediately.",
+    "done": "Version {version, number} approved and in force.",
+    "approverMustDiffer": "The person who approves must be someone other than the person who proposed the change."
+  },
+  "history": {
+    "title": "Versions",
+    "proposedBy": "Proposed by {who}, {when}",
+    "approvedBy": "Approved by {who}, {when}"
+  },
+  "language": {
+    "title": "Language",
+    "label": "Interface language",
+    "hint": "Messages and notifications reach you in this language too.",
+    "saved": "Language changed."
+  },
+  "timeZone": {
+    "label": "Time zone",
+    "hint": "Dates and deadlines are shown in this time zone."
+  }
+}

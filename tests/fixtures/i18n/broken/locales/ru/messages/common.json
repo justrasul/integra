@@ -1,0 +1,19 @@
+{
+  "brand": "Shop",
+  "copy": "Exactly the same",
+  "greeting": "Здравствуйте, {user}!",
+  "total": "{n} всего",
+  "files": "{count, plural, one {# файл} other {# файлов}}",
+  "role": "{role, select, admin {Админ} guest {Гость} other {Пользователь}}",
+  "extra": "Этого ключа нет в английском",
+  "noOther": "{kind, select, a {Тип А} b {Тип Б} other {Другой}}",
+  "pluralLacksOne": "{count, plural, one {# вещь} few {# вещи} many {# вещей} other {# вещи}}",
+  "pluralUnused": "{count, plural, one {# вещь} few {# вещи} many {# вещей} other {# вещи}}",
+  "dueDate": "Срок {due, date, medium}",
+  "price": "Стоит {price, number, ::currency/KZT}",
+  "dotted": {
+    "key": "Ключ"
+  },
+  "empty": "",
+  "badSyntax": "Привет, {name}"
+}

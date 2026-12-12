@@ -1,0 +1,16 @@
+{
+  "tag": "en",
+  "englishName": "English",
+  "nativeName": "English",
+  "dir": "ltr",
+  "script": "Latn",
+  "formatLocale": "en-GB",
+  "currencyDisplay": "narrowSymbol",
+  "status": "source",
+  "messengerTemplateLanguage": "en",
+  "pluralCategories": {
+    "cardinal": ["one", "other"],
+    "ordinal": ["one", "two", "few", "other"]
+  },
+  "notes": ["Fixture: a minimal valid source locale."]
+}

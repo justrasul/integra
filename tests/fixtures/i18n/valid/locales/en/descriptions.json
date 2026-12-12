@@ -1,0 +1,5 @@
+{
+  "$comment": "Fixture translator notes.",
+  "common.appName": "Product name, never translated.",
+  "shop.checkout": "{amount} is formatted on the server with formatMoney."
+}

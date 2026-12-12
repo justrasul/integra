@@ -1,0 +1,103 @@
+{
+  "title": "Audit log",
+  "subtitle": "Every action is recorded. A record cannot be edited: a correction is a new record.",
+  "empty": "No records yet.",
+  "columns": {
+    "seq": "No.",
+    "at": "Time",
+    "actor": "Who",
+    "action": "Action",
+    "subject": "Record",
+    "hash": "Hash"
+  },
+  "entry": {
+    "seq": "Record {seq}",
+    "hash": "Hash",
+    "prevHash": "Previous hash",
+    "before": "Before",
+    "after": "After",
+    "requestId": "Request reference",
+    "system": "System"
+  },
+  "filter": {
+    "label": "Filter",
+    "action": "Action",
+    "actor": "Person",
+    "from": "From",
+    "to": "To"
+  },
+  "chain": {
+    "title": "Chain status",
+    "intact": "The chain is intact",
+    "broken": "The chain is broken",
+    "notChecked": "Not checked yet",
+    "lastChecked": "Last checked {when}"
+  },
+  "verify": {
+    "action": "Check the chain now",
+    "running": "Checking…",
+    "ok": "Checked {count, plural, one {# record} other {# records}}. No mismatches.",
+    "failed": "Mismatch at record {seq}. This record or an earlier one was changed after it was written. Tell the auditor now.",
+    "error": "The check could not be completed. Try again."
+  },
+  "checkpoint": {
+    "title": "Checkpoints",
+    "last": "Last checkpoint",
+    "none": "No checkpoint yet.",
+    "create": "Create a checkpoint now",
+    "created": "Checkpoint created.",
+    "shortCode": "Checkpoint code",
+    "shortCodeHint": "Compare this code with the copy kept outside the system. If they differ, the log was changed.",
+    "witnesses": "Where the checkpoint copies are kept"
+  },
+  "note": "The log cannot promise that nobody will ever try to change it. It guarantees that any change made after the fact will be visible.",
+  "actions": {
+    "auth": {
+      "signed_in": "Signed in",
+      "sign_in_failed": "Failed sign-in attempt",
+      "signed_out": "Signed out",
+      "two_factor_enabled": "Turned on two-step verification",
+      "two_factor_disabled": "Turned off two-step verification",
+      "passkey_added": "Added a passkey",
+      "passkey_removed": "Removed a passkey",
+      "password_changed": "Changed the password"
+    },
+    "access_code": {
+      "issued": "Issued an access code",
+      "redeemed": "Used an access code",
+      "revoked": "Revoked an access code",
+      "locked": "Access code locked after failed attempts"
+    },
+    "user": {
+      "created": "Account created",
+      "locale_changed": "Changed the language",
+      "blocked": "Account blocked"
+    },
+    "membership": {
+      "granted": "Role granted",
+      "ended": "Role ended"
+    },
+    "consent": {
+      "recorded": "Consent given",
+      "withdrawn": "Consent withdrawn"
+    },
+    "dictionary": {
+      "created": "Dictionary entry created",
+      "updated": "Dictionary entry changed",
+      "deactivated": "Dictionary entry deactivated",
+      "reactivated": "Dictionary entry reactivated"
+    },
+    "config": {
+      "proposed": "Settings change proposed",
+      "approved": "Settings change approved"
+    },
+    "audit": {
+      "chain_verified": "Chain checked",
+      "checkpoint_created": "Checkpoint created",
+      "log_viewed": "Log viewed"
+    },
+    "system": {
+      "seeded": "Demo data loaded"
+    }
+  }
+}

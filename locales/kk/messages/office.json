@@ -1,0 +1,75 @@
+{
+  "title": "Анықтамалықтар",
+  "subtitle": "Әр тақырып сүйенетін тізімдер. Өзгеріс жаңа редакция жасайды, алдыңғысы тарихта қалады.",
+  "kinds": {
+    "company": "Компаниялар",
+    "business_line": "Бизнес бағыттары",
+    "department": "Департаменттер",
+    "rejection_reason": "Бас тарту себептері",
+    "stage": "Кезеңдер",
+    "sla": "Мерзімдер"
+  },
+  "kindSingular": "{kind, select, company {Компания} business_line {Бизнес бағыты} department {Департамент} rejection_reason {Бас тарту себебі} stage {Кезең} sla {Мерзім} other {Жазба}}",
+  "add": "{kind, select, company {Компания қосу} business_line {Бизнес бағытын қосу} department {Департамент қосу} rejection_reason {Бас тарту себебін қосу} stage {Кезең қосу} sla {Мерзім қосу} other {Жазба қосу}}",
+  "editTitle": "{kind, select, company {Компанияны өзгерту} business_line {Бизнес бағытын өзгерту} department {Департаментті өзгерту} rejection_reason {Бас тарту себебін өзгерту} stage {Кезеңді өзгерту} sla {Мерзімді өзгерту} other {Жазбаны өзгерту}}",
+  "empty": "Әзірге жазба жоқ. Біріншісін қосыңыз.",
+  "showInactive": "Өшірілген жазбаларды көрсету",
+  "columns": {
+    "code": "Код",
+    "name": "Атауы",
+    "company": "Компания",
+    "status": "Күйі",
+    "updated": "Өзгертілді"
+  },
+  "fields": {
+    "code": "Код",
+    "codeHint": "Қысқа әрі тұрақты: латын әріптері, цифрлар және дефис. Есептер мен сілтемелерде қолданылады.",
+    "name": "Атауы",
+    "nameEn": "Ағылшынша атауы",
+    "nameRu": "Орысша атауы",
+    "nameKk": "Қазақша атауы",
+    "nameHint": "Ағылшынша атауы міндетті. Әркім атауды өз тілінде көруі үшін орысша және қазақша атауын қосыңыз.",
+    "parent": "Бас компания",
+    "company": "Компания",
+    "holdingWide": "Бүкіл холдинг",
+    "defaultCurator": "Әдепкі куратор",
+    "head": "Департамент басшысы",
+    "notAssigned": "Тағайындалмаған",
+    "sortOrder": "Тізімдегі орны",
+    "terminal": "Соңғы кезең",
+    "terminalHint": "Соңғы кезеңге жеткен тақырып жабылады.",
+    "visibleToAuthor": "Авторға көрінеді",
+    "stage": "Кезең",
+    "duration": "Ұзақтығы",
+    "durationUnit": "Өлшем бірлігі",
+    "escalateTo": "Кімге жоғарылату",
+    "status": "Күйі"
+  },
+  "units": {
+    "minutes": "{count, plural, one {# минут} other {# минут}}",
+    "working_days": "{count, plural, one {# жұмыс күні} other {# жұмыс күні}}",
+    "calendar_days": "{count, plural, one {# күнтізбелік күн} other {# күнтізбелік күн}}"
+  },
+  "unitNames": {
+    "minutes": "Минуттар",
+    "working_days": "Жұмыс күндері",
+    "calendar_days": "Күнтізбелік күндер"
+  },
+  "actions": {
+    "deactivate": "Өшіру",
+    "reactivate": "Қайта қосу",
+    "history": "Тарих"
+  },
+  "deactivateConfirm": "«{name}» өшірілсін бе? Ол тарихта және бар жазбаларда қалады, бірақ оны енді таңдауға болмайды.",
+  "created": "Жасалды.",
+  "saved": "{revision, number}-редакция ретінде сақталды.",
+  "deactivated": "Өшірілді.",
+  "reactivated": "Қайта қосылды.",
+  "revision": "{revision, number}-редакция",
+  "history": {
+    "title": "Тарих",
+    "empty": "Әзірге өзгеріс жоқ.",
+    "entry": "{revision, number}-редакция · {when}",
+    "changedBy": "Өзгерткен: {who}"
+  }
+}

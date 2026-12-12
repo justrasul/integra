@@ -1,0 +1,12 @@
+{
+  "appName": "Shop",
+  "code": "SKU-{code}",
+  "greeting": "Здравствуйте, {name}!",
+  "items": "{count, plural, =0 {Нет товаров} one {# товар} few {# товара} many {# товаров} other {# товара}}",
+  "role": "{role, select, admin {Администратор} other {Участник}}",
+  "place": "Вы на {n, selectordinal, other {#-м}} месте",
+  "terms": "Сначала прочитайте <terms>условия</terms>",
+  "basket": {
+    "title": "Корзина"
+  }
+}

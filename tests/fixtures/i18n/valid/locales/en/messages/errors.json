@@ -1,0 +1,6 @@
+{
+  "generic": "Something went wrong.",
+  "conflict": {
+    "stale_revision": "Someone changed this record. Reload it."
+  }
+}

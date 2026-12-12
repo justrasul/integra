@@ -1,0 +1,20 @@
+{
+  "tag": "kk",
+  "englishName": "Kazakh",
+  "nativeName": "Қазақша",
+  "dir": "ltr",
+  "script": "Cyrl",
+  "formatLocale": "kk-KZ",
+  "currencyDisplay": "symbol",
+  "status": "machine-draft",
+  "messengerTemplateLanguage": "kk",
+  "pluralCategories": {
+    "cardinal": ["one", "other"],
+    "ordinal": ["many", "other"]
+  },
+  "notes": [
+    "Kazakh in Cyrillic script. Machine-drafted. A native reviewer must approve every message before the pilot (ADR 0009).",
+    "Format on the server: desktop Chrome ships almost no Kazakh formatting data (docs/research/06-internationalisation.md §3).",
+    "Kazakh Latin (kk-Latn) is not built: no approved alphabet, and CLDR has no kk-Latn data."
+  ]
+}

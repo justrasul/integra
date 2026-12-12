@@ -1,0 +1,18 @@
+{
+  "generic": "‏‮Something‬‏ ‏‮went‬‏ ‏‮wrong.‬‏ ‏‮Try‬‏ ‏‮again.‬‏ ‏‮If‬‏ ‏‮it‬‏ ‏‮happens‬‏ ‏‮again,‬‏ ‏‮tell‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office.‬‏",
+  "requestReference": "‏‮Request‬‏ ‏‮reference:‬‏ {requestId}",
+  "forbidden": "‏‮You‬‏ ‏‮do‬‏ ‏‮not‬‏ ‏‮have‬‏ ‏‮access‬‏ ‏‮to‬‏ ‏‮this.‬‏",
+  "not_found": "‏‮Not‬‏ ‏‮found.‬‏ ‏‮It‬‏ ‏‮may‬‏ ‏‮have‬‏ ‏‮been‬‏ ‏‮removed,‬‏ ‏‮or‬‏ ‏‮you‬‏ ‏‮may‬‏ ‏‮not‬‏ ‏‮have‬‏ ‏‮access‬‏ ‏‮to‬‏ ‏‮it.‬‏",
+  "conflict": {
+    "stale_revision": "‏‮Someone‬‏ ‏‮changed‬‏ ‏‮this‬‏ ‏‮record‬‏ ‏‮while‬‏ ‏‮you‬‏ ‏‮were‬‏ ‏‮editing‬‏ ‏‮it.‬‏ ‏‮Reload‬‏ ‏‮to‬‏ ‏‮see‬‏ ‏‮the‬‏ ‏‮latest‬‏ ‏‮version,‬‏ ‏‮then‬‏ ‏‮make‬‏ ‏‮your‬‏ ‏‮change‬‏ ‏‮again.‬‏"
+  },
+  "validation": "‏‮Check‬‏ ‏‮the‬‏ ‏‮highlighted‬‏ ‏‮fields.‬‏",
+  "rate_limited": "‏‮Too‬‏ ‏‮many‬‏ ‏‮attempts.‬‏ ‏‮Wait‬‏ ‏‮a‬‏ ‏‮moment‬‏ ‏‮and‬‏ ‏‮try‬‏ ‏‮again.‬‏",
+  "session_expired": "‏‮Your‬‏ ‏‮session‬‏ ‏‮has‬‏ ‏‮ended.‬‏ ‏‮Sign‬‏ ‏‮in‬‏ ‏‮again.‬‏",
+  "field": {
+    "required": "‏‮Fill‬‏ ‏‮in‬‏ ‏‮this‬‏ ‏‮field.‬‏",
+    "too_long": "‏‮Too‬‏ ‏‮long:‬‏ ‏‮at‬‏ ‏‮most‬‏ {max,plural,zero{# ‏‮characters‬‏} one{# ‏‮character‬‏} two{# ‏‮characters‬‏} few{# ‏‮characters‬‏} many{# ‏‮characters‬‏} other{# ‏‮characters‬‏}}‏‮.‬‏",
+    "invalid_format": "‏‮The‬‏ ‏‮format‬‏ ‏‮is‬‏ ‏‮not‬‏ ‏‮right.‬‏",
+    "invalid_email": "‏‮Enter‬‏ ‏‮an‬‏ ‏‮e-mail‬‏ ‏‮address‬‏ ‏‮such‬‏ ‏‮as‬‏ ‏‮name@example.com.‬‏"
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "title": "Справочники",
+  "subtitle": "Списки, на которые опирается каждая тема. Изменение создаёт новую редакцию, прежняя остаётся в истории.",
+  "kinds": {
+    "company": "Компании",
+    "business_line": "Направления бизнеса",
+    "department": "Департаменты",
+    "rejection_reason": "Причины отказа",
+    "stage": "Этапы",
+    "sla": "Сроки"
+  },
+  "kindSingular": "{kind, select, company {Компания} business_line {Направление бизнеса} department {Департамент} rejection_reason {Причина отказа} stage {Этап} sla {Срок} other {Запись}}",
+  "add": "{kind, select, company {Добавить компанию} business_line {Добавить направление бизнеса} department {Добавить департамент} rejection_reason {Добавить причину отказа} stage {Добавить этап} sla {Добавить срок} other {Добавить запись}}",
+  "editTitle": "{kind, select, company {Изменить компанию} business_line {Изменить направление бизнеса} department {Изменить департамент} rejection_reason {Изменить причину отказа} stage {Изменить этап} sla {Изменить срок} other {Изменить запись}}",
+  "empty": "Записей пока нет. Добавьте первую.",
+  "showInactive": "Показать отключённые записи",
+  "columns": {
+    "code": "Код",
+    "name": "Название",
+    "company": "Компания",
+    "status": "Состояние",
+    "updated": "Изменено"
+  },
+  "fields": {
+    "code": "Код",
+    "codeHint": "Короткий и постоянный: латинские буквы, цифры и дефисы. Используется в отчётах и ссылках.",
+    "name": "Название",
+    "nameEn": "Название на английском",
+    "nameRu": "Название на русском",
+    "nameKk": "Название на казахском",
+    "nameHint": "Английское название обязательно. Добавьте русское и казахское, чтобы каждый видел название на своём языке.",
+    "parent": "Головная компания",
+    "company": "Компания",
+    "holdingWide": "Весь холдинг",
+    "defaultCurator": "Куратор по умолчанию",
+    "head": "Руководитель департамента",
+    "notAssigned": "Не назначен",
+    "sortOrder": "Место в списках",
+    "terminal": "Завершающий этап",
+    "terminalHint": "Тема, дошедшая до завершающего этапа, закрывается.",
+    "visibleToAuthor": "Видна автору",
+    "stage": "Этап",
+    "duration": "Продолжительность",
+    "durationUnit": "Единица",
+    "escalateTo": "Эскалировать к",
+    "status": "Состояние"
+  },
+  "units": {
+    "minutes": "{count, plural, one {# минута} few {# минуты} many {# минут} other {# минуты}}",
+    "working_days": "{count, plural, one {# рабочий день} few {# рабочих дня} many {# рабочих дней} other {# рабочего дня}}",
+    "calendar_days": "{count, plural, one {# календарный день} few {# календарных дня} many {# календарных дней} other {# календарного дня}}"
+  },
+  "unitNames": {
+    "minutes": "Минуты",
+    "working_days": "Рабочие дни",
+    "calendar_days": "Календарные дни"
+  },
+  "actions": {
+    "deactivate": "Отключить",
+    "reactivate": "Включить снова",
+    "history": "История"
+  },
+  "deactivateConfirm": "Отключить «{name}»? Запись останется в истории и в существующих документах, но выбрать её больше будет нельзя.",
+  "created": "Создано.",
+  "saved": "Сохранено как редакция {revision, number}.",
+  "deactivated": "Отключено.",
+  "reactivated": "Снова действует.",
+  "revision": "Редакция {revision, number}",
+  "history": {
+    "title": "История",
+    "empty": "Изменений пока нет.",
+    "entry": "Редакция {revision, number} · {when}",
+    "changedBy": "Изменил(а): {who}"
+  }
+}

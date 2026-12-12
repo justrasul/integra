@@ -1,0 +1,15 @@
+{
+  "mainLabel": "Негізгі навигация",
+  "home": "Басты бет",
+  "dictionaries": "Анықтамалықтар",
+  "accessCodes": "Кіру кодтары",
+  "auditLog": "Журнал",
+  "settings": "Баптаулар",
+  "signOut": "Шығу",
+  "language": "Тіл",
+  "menu": "Мәзір",
+  "openMenu": "Мәзірді ашу",
+  "closeMenu": "Мәзірді жабу",
+  "account": "Тіркелгі",
+  "signedInAs": "Сіз {name} ретінде кірдіңіз"
+}

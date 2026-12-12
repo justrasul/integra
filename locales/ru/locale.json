@@ -1,0 +1,19 @@
+{
+  "tag": "ru",
+  "englishName": "Russian",
+  "nativeName": "Русский",
+  "dir": "ltr",
+  "script": "Cyrl",
+  "formatLocale": "ru-KZ",
+  "currencyDisplay": "symbol",
+  "status": "machine-draft",
+  "messengerTemplateLanguage": "ru",
+  "pluralCategories": {
+    "cardinal": ["one", "few", "many", "other"],
+    "ordinal": ["other"]
+  },
+  "notes": [
+    "Machine-drafted. A native reviewer must approve every message before the pilot (ADR 0009).",
+    "formatLocale ru-KZ prints the tenge sign ₸; plain ru prints 'KZT' (docs/research/i18n-formatting.md)."
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "title": "Dictionaries",
+  "subtitle": "The lists every topic relies on. A change creates a new revision; the previous one stays in the history.",
+  "kinds": {
+    "company": "Companies",
+    "business_line": "Business lines",
+    "department": "Departments",
+    "rejection_reason": "Rejection reasons",
+    "stage": "Stages",
+    "sla": "Deadlines"
+  },
+  "kindSingular": "{kind, select, company {Company} business_line {Business line} department {Department} rejection_reason {Rejection reason} stage {Stage} sla {Deadline} other {Entry}}",
+  "add": "{kind, select, company {Add a company} business_line {Add a business line} department {Add a department} rejection_reason {Add a rejection reason} stage {Add a stage} sla {Add a deadline} other {Add an entry}}",
+  "editTitle": "{kind, select, company {Edit the company} business_line {Edit the business line} department {Edit the department} rejection_reason {Edit the rejection reason} stage {Edit the stage} sla {Edit the deadline} other {Edit the entry}}",
+  "empty": "No entries yet. Add the first one.",
+  "showInactive": "Show inactive entries",
+  "columns": {
+    "code": "Code",
+    "name": "Name",
+    "company": "Company",
+    "status": "Status",
+    "updated": "Updated"
+  },
+  "fields": {
+    "code": "Code",
+    "codeHint": "Short and permanent: Latin letters, digits and hyphens. Used in reports and links.",
+    "name": "Name",
+    "nameEn": "Name in English",
+    "nameRu": "Name in Russian",
+    "nameKk": "Name in Kazakh",
+    "nameHint": "English is required. Add Russian and Kazakh so that everyone sees the name in their language.",
+    "parent": "Parent company",
+    "company": "Company",
+    "holdingWide": "Whole holding",
+    "defaultCurator": "Default curator",
+    "head": "Head of department",
+    "notAssigned": "Not assigned",
+    "sortOrder": "Position in lists",
+    "terminal": "Final stage",
+    "terminalHint": "A topic that reaches a final stage is closed.",
+    "visibleToAuthor": "Shown to the author",
+    "stage": "Stage",
+    "duration": "Duration",
+    "durationUnit": "Unit",
+    "escalateTo": "Escalate to",
+    "status": "Status"
+  },
+  "units": {
+    "minutes": "{count, plural, one {# minute} other {# minutes}}",
+    "working_days": "{count, plural, one {# working day} other {# working days}}",
+    "calendar_days": "{count, plural, one {# calendar day} other {# calendar days}}"
+  },
+  "unitNames": {
+    "minutes": "Minutes",
+    "working_days": "Working days",
+    "calendar_days": "Calendar days"
+  },
+  "actions": {
+    "deactivate": "Deactivate",
+    "reactivate": "Reactivate",
+    "history": "History"
+  },
+  "deactivateConfirm": "Deactivate “{name}”? It stays in the history and in existing records, but can no longer be chosen.",
+  "created": "Created.",
+  "saved": "Saved as revision {revision, number}.",
+  "deactivated": "Deactivated.",
+  "reactivated": "Active again.",
+  "revision": "Revision {revision, number}",
+  "history": {
+    "title": "History",
+    "empty": "No changes yet.",
+    "entry": "Revision {revision, number} · {when}",
+    "changedBy": "Changed by {who}"
+  }
+}

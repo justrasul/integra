@@ -1,0 +1,15 @@
+{
+  "tag": "ru",
+  "englishName": "Russian",
+  "nativeName": "Русский",
+  "dir": "ltr",
+  "script": "Cyrl",
+  "formatLocale": "ru-KZ",
+  "currencyDisplay": "symbol",
+  "status": "machine-draft",
+  "messengerTemplateLanguage": "ru",
+  "pluralCategories": {
+    "cardinal": ["one", "few", "many", "other"],
+    "ordinal": ["other"]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "tag": "en",
+  "englishName": "English",
+  "nativeName": "English",
+  "dir": "ltr",
+  "script": "Latn",
+  "formatLocale": "en-GB",
+  "currencyDisplay": "narrowSymbol",
+  "status": "source",
+  "messengerTemplateLanguage": "en",
+  "pluralCategories": {
+    "cardinal": ["one", "other"],
+    "ordinal": ["one", "two", "few", "other"]
+  },
+  "notes": [
+    "Source and default locale. Every other catalog is checked against this one.",
+    "formatLocale en-GB is a draft default (day-month order, 24-hour clock) — to be approved. CLDR has no en-KZ; Intl falls back to US patterns and prints 'KZT' (docs/research/i18n-formatting.md).",
+    "currencyDisplay narrowSymbol makes English print the tenge sign ₸ instead of the code KZT."
+  ]
+}

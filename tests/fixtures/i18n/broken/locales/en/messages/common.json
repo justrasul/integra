@@ -1,0 +1,18 @@
+{
+  "brand": "Shop",
+  "copy": "Exactly the same",
+  "greeting": "Hello, {name}!",
+  "total": "{n, number} in total",
+  "files": "{count, plural, one {# file} other {# files}}",
+  "role": "{role, select, admin {Admin} other {User}}",
+  "removed": "This key exists only in English",
+  "noOther": "{kind, select, a {Type A} b {Type B}}",
+  "pluralLacksOne": "{count, plural, other {# things}}",
+  "pluralUnused": "{count, plural, one {# thing} few {# things} other {# things}}",
+  "dueDate": "Due on {due, date, medium}",
+  "price": "Costs {price, number, ::currency/KZT}",
+  "arrayValue": ["not", "a", "string"],
+  "dotted.key": "A key with a dot",
+  "empty": " ",
+  "badSyntax": "Hello {name"
+}

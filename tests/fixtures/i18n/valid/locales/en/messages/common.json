@@ -1,0 +1,12 @@
+{
+  "appName": "Shop",
+  "code": "SKU-{code}",
+  "greeting": "Hello, {name}!",
+  "items": "{count, plural, =0 {No items} one {# item} other {# items}}",
+  "role": "{role, select, admin {Administrator} other {Member}}",
+  "place": "You came {n, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}",
+  "terms": "Read the <terms>terms</terms> first",
+  "basket": {
+    "title": "Basket"
+  }
+}

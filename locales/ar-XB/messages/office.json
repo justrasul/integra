@@ -1,0 +1,75 @@
+{
+  "title": "‏‮Dictionaries‬‏",
+  "subtitle": "‏‮The‬‏ ‏‮lists‬‏ ‏‮every‬‏ ‏‮topic‬‏ ‏‮relies‬‏ ‏‮on.‬‏ ‏‮A‬‏ ‏‮change‬‏ ‏‮creates‬‏ ‏‮a‬‏ ‏‮new‬‏ ‏‮revision;‬‏ ‏‮the‬‏ ‏‮previous‬‏ ‏‮one‬‏ ‏‮stays‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮history.‬‏",
+  "kinds": {
+    "company": "‏‮Companies‬‏",
+    "business_line": "‏‮Business‬‏ ‏‮lines‬‏",
+    "department": "‏‮Departments‬‏",
+    "rejection_reason": "‏‮Rejection‬‏ ‏‮reasons‬‏",
+    "stage": "‏‮Stages‬‏",
+    "sla": "‏‮Deadlines‬‏"
+  },
+  "kindSingular": "{kind,select,business_line{‏‮Business‬‏ ‏‮line‬‏} company{‏‮Company‬‏} department{‏‮Department‬‏} other{‏‮Entry‬‏} rejection_reason{‏‮Rejection‬‏ ‏‮reason‬‏} sla{‏‮Deadline‬‏} stage{‏‮Stage‬‏}}",
+  "add": "{kind,select,business_line{‏‮Add‬‏ ‏‮a‬‏ ‏‮business‬‏ ‏‮line‬‏} company{‏‮Add‬‏ ‏‮a‬‏ ‏‮company‬‏} department{‏‮Add‬‏ ‏‮a‬‏ ‏‮department‬‏} other{‏‮Add‬‏ ‏‮an‬‏ ‏‮entry‬‏} rejection_reason{‏‮Add‬‏ ‏‮a‬‏ ‏‮rejection‬‏ ‏‮reason‬‏} sla{‏‮Add‬‏ ‏‮a‬‏ ‏‮deadline‬‏} stage{‏‮Add‬‏ ‏‮a‬‏ ‏‮stage‬‏}}",
+  "editTitle": "{kind,select,business_line{‏‮Edit‬‏ ‏‮the‬‏ ‏‮business‬‏ ‏‮line‬‏} company{‏‮Edit‬‏ ‏‮the‬‏ ‏‮company‬‏} department{‏‮Edit‬‏ ‏‮the‬‏ ‏‮department‬‏} other{‏‮Edit‬‏ ‏‮the‬‏ ‏‮entry‬‏} rejection_reason{‏‮Edit‬‏ ‏‮the‬‏ ‏‮rejection‬‏ ‏‮reason‬‏} sla{‏‮Edit‬‏ ‏‮the‬‏ ‏‮deadline‬‏} stage{‏‮Edit‬‏ ‏‮the‬‏ ‏‮stage‬‏}}",
+  "empty": "‏‮No‬‏ ‏‮entries‬‏ ‏‮yet.‬‏ ‏‮Add‬‏ ‏‮the‬‏ ‏‮first‬‏ ‏‮one.‬‏",
+  "showInactive": "‏‮Show‬‏ ‏‮inactive‬‏ ‏‮entries‬‏",
+  "columns": {
+    "code": "‏‮Code‬‏",
+    "name": "‏‮Name‬‏",
+    "company": "‏‮Company‬‏",
+    "status": "‏‮Status‬‏",
+    "updated": "‏‮Updated‬‏"
+  },
+  "fields": {
+    "code": "‏‮Code‬‏",
+    "codeHint": "‏‮Short‬‏ ‏‮and‬‏ ‏‮permanent:‬‏ ‏‮Latin‬‏ ‏‮letters,‬‏ ‏‮digits‬‏ ‏‮and‬‏ ‏‮hyphens.‬‏ ‏‮Used‬‏ ‏‮in‬‏ ‏‮reports‬‏ ‏‮and‬‏ ‏‮links.‬‏",
+    "name": "‏‮Name‬‏",
+    "nameEn": "‏‮Name‬‏ ‏‮in‬‏ ‏‮English‬‏",
+    "nameRu": "‏‮Name‬‏ ‏‮in‬‏ ‏‮Russian‬‏",
+    "nameKk": "‏‮Name‬‏ ‏‮in‬‏ ‏‮Kazakh‬‏",
+    "nameHint": "‏‮English‬‏ ‏‮is‬‏ ‏‮required.‬‏ ‏‮Add‬‏ ‏‮Russian‬‏ ‏‮and‬‏ ‏‮Kazakh‬‏ ‏‮so‬‏ ‏‮that‬‏ ‏‮everyone‬‏ ‏‮sees‬‏ ‏‮the‬‏ ‏‮name‬‏ ‏‮in‬‏ ‏‮their‬‏ ‏‮language.‬‏",
+    "parent": "‏‮Parent‬‏ ‏‮company‬‏",
+    "company": "‏‮Company‬‏",
+    "holdingWide": "‏‮Whole‬‏ ‏‮holding‬‏",
+    "defaultCurator": "‏‮Default‬‏ ‏‮curator‬‏",
+    "head": "‏‮Head‬‏ ‏‮of‬‏ ‏‮department‬‏",
+    "notAssigned": "‏‮Not‬‏ ‏‮assigned‬‏",
+    "sortOrder": "‏‮Position‬‏ ‏‮in‬‏ ‏‮lists‬‏",
+    "terminal": "‏‮Final‬‏ ‏‮stage‬‏",
+    "terminalHint": "‏‮A‬‏ ‏‮topic‬‏ ‏‮that‬‏ ‏‮reaches‬‏ ‏‮a‬‏ ‏‮final‬‏ ‏‮stage‬‏ ‏‮is‬‏ ‏‮closed.‬‏",
+    "visibleToAuthor": "‏‮Shown‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮author‬‏",
+    "stage": "‏‮Stage‬‏",
+    "duration": "‏‮Duration‬‏",
+    "durationUnit": "‏‮Unit‬‏",
+    "escalateTo": "‏‮Escalate‬‏ ‏‮to‬‏",
+    "status": "‏‮Status‬‏"
+  },
+  "units": {
+    "minutes": "{count,plural,zero{# ‏‮minutes‬‏} one{# ‏‮minute‬‏} two{# ‏‮minutes‬‏} few{# ‏‮minutes‬‏} many{# ‏‮minutes‬‏} other{# ‏‮minutes‬‏}}",
+    "working_days": "{count,plural,zero{# ‏‮working‬‏ ‏‮days‬‏} one{# ‏‮working‬‏ ‏‮day‬‏} two{# ‏‮working‬‏ ‏‮days‬‏} few{# ‏‮working‬‏ ‏‮days‬‏} many{# ‏‮working‬‏ ‏‮days‬‏} other{# ‏‮working‬‏ ‏‮days‬‏}}",
+    "calendar_days": "{count,plural,zero{# ‏‮calendar‬‏ ‏‮days‬‏} one{# ‏‮calendar‬‏ ‏‮day‬‏} two{# ‏‮calendar‬‏ ‏‮days‬‏} few{# ‏‮calendar‬‏ ‏‮days‬‏} many{# ‏‮calendar‬‏ ‏‮days‬‏} other{# ‏‮calendar‬‏ ‏‮days‬‏}}"
+  },
+  "unitNames": {
+    "minutes": "‏‮Minutes‬‏",
+    "working_days": "‏‮Working‬‏ ‏‮days‬‏",
+    "calendar_days": "‏‮Calendar‬‏ ‏‮days‬‏"
+  },
+  "actions": {
+    "deactivate": "‏‮Deactivate‬‏",
+    "reactivate": "‏‮Reactivate‬‏",
+    "history": "‏‮History‬‏"
+  },
+  "deactivateConfirm": "‏‮Deactivate‬‏ ‏‮“‬‏{name}‏‮”?‬‏ ‏‮It‬‏ ‏‮stays‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮history‬‏ ‏‮and‬‏ ‏‮in‬‏ ‏‮existing‬‏ ‏‮records,‬‏ ‏‮but‬‏ ‏‮can‬‏ ‏‮no‬‏ ‏‮longer‬‏ ‏‮be‬‏ ‏‮chosen.‬‏",
+  "created": "‏‮Created.‬‏",
+  "saved": "‏‮Saved‬‏ ‏‮as‬‏ ‏‮revision‬‏ {revision, number}‏‮.‬‏",
+  "deactivated": "‏‮Deactivated.‬‏",
+  "reactivated": "‏‮Active‬‏ ‏‮again.‬‏",
+  "revision": "‏‮Revision‬‏ {revision, number}",
+  "history": {
+    "title": "‏‮History‬‏",
+    "empty": "‏‮No‬‏ ‏‮changes‬‏ ‏‮yet.‬‏",
+    "entry": "‏‮Revision‬‏ {revision, number} ‏‮·‬‏ {when}",
+    "changedBy": "‏‮Changed‬‏ ‏‮by‬‏ {who}"
+  }
+}

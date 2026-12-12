@@ -1,0 +1,15 @@
+{
+  "mainLabel": "‏‮Main‬‏ ‏‮navigation‬‏",
+  "home": "‏‮Home‬‏",
+  "dictionaries": "‏‮Dictionaries‬‏",
+  "accessCodes": "‏‮Access‬‏ ‏‮codes‬‏",
+  "auditLog": "‏‮Audit‬‏ ‏‮log‬‏",
+  "settings": "‏‮Settings‬‏",
+  "signOut": "‏‮Sign‬‏ ‏‮out‬‏",
+  "language": "‏‮Language‬‏",
+  "menu": "‏‮Menu‬‏",
+  "openMenu": "‏‮Open‬‏ ‏‮the‬‏ ‏‮menu‬‏",
+  "closeMenu": "‏‮Close‬‏ ‏‮the‬‏ ‏‮menu‬‏",
+  "account": "‏‮Account‬‏",
+  "signedInAs": "‏‮Signed‬‏ ‏‮in‬‏ ‏‮as‬‏ {name}"
+}

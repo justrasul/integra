@@ -1,0 +1,11 @@
+{
+  "banner": "‏‮Demo‬‏ ‏‮data.‬‏ ‏‮All‬‏ ‏‮names‬‏ ‏‮and‬‏ ‏‮numbers‬‏ ‏‮are‬‏ ‏‮fictional.‬‏",
+  "modeOn": "‏‮Demo‬‏ ‏‮mode.‬‏ ‏‮Never‬‏ ‏‮enter‬‏ ‏‮real‬‏ ‏‮personal‬‏ ‏‮data‬‏ ‏‮here.‬‏",
+  "accounts": {
+    "title": "‏‮Demo‬‏ ‏‮accounts‬‏",
+    "intro": "‏‮Sign‬‏ ‏‮in‬‏ ‏‮as‬‏ ‏‮a‬‏ ‏‮fictional‬‏ ‏‮person‬‏ ‏‮to‬‏ ‏‮see‬‏ ‏‮TEMA‬‏ ‏‮from‬‏ ‏‮their‬‏ ‏‮role.‬‏",
+    "signInAs": "‏‮Sign‬‏ ‏‮in‬‏ ‏‮as‬‏ {role}",
+    "oneTimeCode": "‏‮One-time‬‏ ‏‮code‬‏ ‏‮now:‬‏ {code}",
+    "codeRefreshes": "‏‮The‬‏ ‏‮code‬‏ ‏‮changes‬‏ ‏‮every‬‏ {seconds,plural,zero{# ‏‮seconds‬‏} one{# ‏‮second‬‏} two{# ‏‮seconds‬‏} few{# ‏‮seconds‬‏} many{# ‏‮seconds‬‏} other{# ‏‮seconds‬‏}}‏‮.‬‏"
+  }
+}

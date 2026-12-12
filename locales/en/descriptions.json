@@ -1,0 +1,17 @@
+{
+  "$comment": "Notes for translators, keyed by message key. LEGAL PLACEHOLDER marks wording that the holding's lawyers must approve before production; translate it, but do not treat it as final.",
+  "common.appName": "Product name. Never translated or transliterated.",
+  "common.ai.advice": "Shown next to every AI output. Must say clearly that AI only advises and a person decides.",
+  "common.confidentiality.c1": "Confidentiality level label; keep it short, it is shown in a badge.",
+  "auth.signIn.emailPlaceholder": "Example address in an input field. Keep it as is.",
+  "auth.join.subtitle": "The three-minute figure is a draft product promise, to be approved by the owner.",
+  "auth.consent.legalDraft": "LEGAL PLACEHOLDER. Tells the reader that the consent wording below is not final.",
+  "auth.consent.personalData": "LEGAL PLACEHOLDER. Consent to personal-data processing under the Law of the Republic of Kazakhstan on personal data; final wording comes from the holding's lawyers.",
+  "auth.consent.aiNotice": "LEGAL PLACEHOLDER. Notice that AI is used; final wording comes from the holding's lawyers. Must keep: a person decides, AI assesses the proposal and never the person.",
+  "auth.consent.noAi": "LEGAL PLACEHOLDER. Opt-out from AI processing; the meaning must stay exact.",
+  "codes.hint": "{hint} is the last characters of an access code, never the whole code.",
+  "demo.accounts.oneTimeCode": "Demo mode only. {code} is a six-digit one-time code for a fictional account.",
+  "settings.draftLabel": "Badge on every setting that the owner has not approved yet.",
+  "errors.requestReference": "{requestId} is a technical identifier the user can quote to support.",
+  "nav.signedInAs": "{name} is the signed-in person's display name."
+}

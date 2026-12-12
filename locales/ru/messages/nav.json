@@ -1,0 +1,15 @@
+{
+  "mainLabel": "Основная навигация",
+  "home": "Главная",
+  "dictionaries": "Справочники",
+  "accessCodes": "Коды доступа",
+  "auditLog": "Журнал",
+  "settings": "Настройки",
+  "signOut": "Выйти",
+  "language": "Язык",
+  "menu": "Меню",
+  "openMenu": "Открыть меню",
+  "closeMenu": "Закрыть меню",
+  "account": "Учётная запись",
+  "signedInAs": "Вы вошли как {name}"
+}
