@@ -83,7 +83,22 @@ function safeArea() {
       if (b && b.height > 0) y1 = Math.min(y1, b.top - st.top - 6);
     }
   }
-  return { x0: x0 / W, y0: y0 / H, x1: x1 / W, y1: y1 / H };
+  // Boxes the labels keep clear of, in stage pixels: the text over the model (each line block as
+  // tight as its text), the legend and the buttons. On a phone the text and the legend are hidden
+  // while a panel is open.
+  const rel = (b) => ({ l: b.left - st.left, t: b.top - st.top, r: b.right - st.left, b: b.bottom - st.top });
+  const textBox = (el) => {
+    if (!el.getClientRects().length) return null;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const b = range.getBoundingClientRect();
+    return b.width > 0 ? b : null;
+  };
+  const copyText = copy ? [...$('.hero-copy').children].map(textBox) : [];
+  const avoid = (wide || !busy ? [...copyText, box($('.legend-box')), controls] : [controls])
+    .filter(Boolean)
+    .map(rel);
+  return { x0: x0 / W, y0: y0 / H, x1: x1 / W, y1: y1 / H, avoid };
 }
 
 function applyLanguage(next, { rerender = true } = {}) {
@@ -118,6 +133,8 @@ function applyLanguage(next, { rerender = true } = {}) {
       kz: ctx.k('kzPlatform'),
       abroad: ctx.T(C.zones.abroad.label),
     });
+    // The text over the model changes height with the language.
+    scene.refit();
   }
 }
 

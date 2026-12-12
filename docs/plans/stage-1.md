@@ -26,7 +26,8 @@
 **Conventions used below.**
 
 - *Draft — to be approved* means the value lives in versioned configuration. Usually that is the settings document (`src/modules/config/settings-schema.ts`, stored in `tema.config_versions`); the key path is given. It takes effect for AI switches only after a second person approves it.
-- *(to verify)* marks an external fact that was not checked at an official source in this planning run. Check it before pinning, and record the source and date in `docs/research/`.
+- *(to verify)* marks an external fact that was not checked at an official source. Check it before pinning, and record the source and date in `docs/research/`.
+- *Research 11 §n* cites `docs/research/11-stage-1-stack.md`, where external facts were checked at official sources on 2026-12-12. Section M lists the findings that changed this plan and what is still open.
 - Paths are repository-relative. Migration file names use the existing `YYYYMMDDHHMMSS_name.sql` pattern. The timestamps below are placeholders and are assigned at implementation.
 - Audit action names follow the existing `noun.past_tense` style in `src/modules/audit/actions.ts`.
 - Audit body keys must avoid the blocked key segments in `src/modules/audit/guard.ts`. These include `code`, `name`, `token`, `address`, `email` and `phone`. So bodies use `reason_id`, not `reason_code`, and never carry filenames or user text.
@@ -36,7 +37,7 @@
 | Document | Amendment | Slice |
 |---|---|---|
 | ADR 0004 | **One AI-route function.** `decideAiRoute` covers every model task, including STT, OCR, embeddings and machine translation. "Without AI" turns them all off.<br>**Write-ahead transfer ledger** with a database guard.<br>**Model IDs are pinned in release code, not settings.** Production refuses to start for a model without a passing live eval run (enforces D8). | 1.2, 1.6, 1.7 |
-| ADR 0005 | **Media pipeline.** A Node broker plus a spool-directory sandbox; no HTTP media gateway.<br>**Docling.** The torch-free result, or the `lite` path.<br>**Object keys and encryption.** Objects are keyed by attachment ID, with the SHA-256 of the plaintext recorded; per-object envelope keys make ciphertexts differ, which replaces "addressed by SHA-256". Keyring and envelope encryption.<br>**Re-scan.** State `infected_after_release`. | 1.8, 1.9 |
+| ADR 0005 | **Media pipeline.** A Node broker plus a spool-directory sandbox; no HTTP media gateway.<br>**Docling.** Without torch, Docling gives page text only (research 11 §5), so the `lite` path is the default; torch only if the 1.2 spike adopts layout.<br>**Object keys and encryption.** Objects are keyed by attachment ID, with the SHA-256 of the plaintext recorded; per-object envelope keys make ciphertexts differ, which replaces "addressed by SHA-256". Keyring and envelope encryption.<br>**Re-scan.** State `infected_after_release`. | 1.8, 1.9 |
 | ADR 0006 | New policy actions (§C).<br>Curators do not see author identity by default.<br>Topic visibility before routing.<br>Conflict-declaration rules. | 1.4 |
 | ADR 0007 | **Author actions** go on the submission company's chain.<br>**Topic log extract.** `audit.topic_extract`.<br>**Redaction counts** live in the ledger, not in audit bodies.<br>**New action** `security.boundary_violation`. | 1.3, 1.4, 1.6 |
 | ADR 0009 | **New `content/` module.**<br>**Human canonical English summary** while machine translation is off.<br>**Label** for machine-translated text. | 1.4, 1.14 |
@@ -696,7 +697,7 @@ Adapters are selected in `src/platform/adapters.ts` from the environment. Produc
 - a `replay` or `fake` adapter is configured;
 - `OBJECT_STORE_IN_COUNTRY` is not `attested`;
 - a pilot blocker remains:
-  - LibreOffice is below the patched floor (to verify);
+  - LibreOffice is below the patched floor: 26.8.3 on 2026-12-12, read from `soffice --version` (research 11 §5). Re-read the vendor advisories at every sandbox image rebuild;
   - the consent text still has placeholders;
   - `retention.audioDays` or `dataSubjectRequests.responseDays` is null;
   - the foreign flag is on without an approved settings version;
@@ -715,7 +716,7 @@ export interface JobQueue {
 }
 ```
 
-- Production: `PgBossJobQueue`. It calls pg-boss `send(name, data, { db, singletonKey, … })` inside the caller's transaction. The `db` option takes an `executeSql`-style adapter over our transaction (to verify on the pinned pg-boss version; research notes report it present in 12.41).
+- Production: `PgBossJobQueue`. It calls pg-boss `send(name, data, { db, singletonKey, … })` inside the caller's transaction. The `db` option takes an `executeSql`-style adapter over our transaction. Verified in the installed 12.41.0: `SendOptions` includes `db?: IDatabase` with `executeSql(text, values)`, plus `singletonKey`, `startAfter` and `deadLetter` (research 11 §1).
 - Test: `InMemoryJobQueue`, which records sends and drops them on rollback.
 - `JobPayload<Q>` is a Zod schema per queue. It allows only UUIDs, hex SHA-256, integer revisions and the `trigger` enum (`tests/job-payloads.test.ts`).
 - Runs in the app and the worker; does not cross the border.
@@ -734,9 +735,10 @@ export interface ObjectStore {
 }
 ```
 
-- Production: `S3ObjectStore` (`@aws-sdk/client-s3`, licence to verify), pointed at an S3-compatible service in Kazakhstan (ADR 0008).
+- Production: `S3ObjectStore` (`@aws-sdk/client-s3` and `@aws-sdk/lib-storage` 3.1185.0, Apache-2.0; research 11 §1), pointed at an S3-compatible service in Kazakhstan (ADR 0008).
+  - `put` streams through lib-storage `Upload`, which takes a stream of unknown length with bounded memory (`queueSize × partSize`, parts at least 5 MB). The ciphertext length is known only when the stream ends, so `size` feeds the quota check and the database row, not `Content-Length`.
 - Development and test: `FsObjectStore` under `.data/objects/` (git-ignored); refused in production.
-- CI integration: an S3-compatible container. Choose a server whose licence passes `licences.allow.json` (to verify).
+- CI integration: an S3-compatible container, SeaweedFS 4.56 (Apache-2.0) pinned by digest. 4.57 is too young until 2026-12-14 (research 11 §4). MinIO stays excluded (AGPL).
 - Keys are `<bucket>/<yyyy>/<attachment_id>`. The plaintext SHA-256 is stored in the database.
 - Stored bytes are ciphertext from `EnvelopeCipher`.
 - Runs in the app (upload route) and the worker. Never crosses the border.
@@ -769,7 +771,11 @@ export interface AntivirusScanner {
 }
 ```
 
-- Production: `ClamdScanner`, a minimal in-house client for the clamd `INSTREAM` protocol (protocol to verify). ClamAV runs as a separate container, so its licence stays outside our code (ADR 0005).
+- Production: `ClamdScanner`, a minimal in-house client for the clamd `INSTREAM` protocol (verified; research 11 §4):
+  - send `zINSTREAM\0`, then chunks of a 4-byte big-endian length followed by the data, then a zero-length chunk;
+  - `StreamMaxLength` defaults to 100M; exceeding it makes clamd reply `INSTREAM size limit exceeded` and close the connection, which maps to `error`;
+  - `zVERSION\0` returns the program and database versions, the source of `databaseVersion`.
+- ClamAV (GPL-2.0) runs as a separate container, so its licence stays outside our code. It is recorded as a container-level exception (ADR 0005).
 - Test: `FakeScanner`, which flags the EICAR test string.
 - Runs in the worker. Never crosses the border.
 
@@ -782,7 +788,7 @@ export interface SandboxRunner {
 }
 ```
 
-- Contract: Zod schemas in `src/modules/documents/contract.ts`. JSON Schema is generated into `contracts/sandbox/*.schema.json` (`z.toJSONSchema` in the installed Zod, to verify). Python validates with the same files. `pnpm contracts:check` fails on drift.
+- Contract: Zod schemas in `src/modules/documents/contract.ts`. JSON Schema is generated into `contracts/sandbox/*.schema.json` (`z.toJSONSchema` in the installed Zod 4.6.7, verified: draft 2020-12 output with `additionalProperties: false`; research 11 §1). Python validates with the same files. `pnpm contracts:check` fails on drift.
 - Production (compose): `SpoolSandboxRunner`. It writes `spool/<jobId>/request.json` and the decrypted input to a shared tmpfs volume, waits for `result.json` or the timeout, then removes the directory.
 - Local without Docker: `ProcessSandboxRunner`. It spawns `uv run` inside `unshare -n` (works as root here) with rlimits.
   - When it is not root, development refuses unless `SANDBOX_ALLOW_UNISOLATED=1` and `TEMA_DEPLOYMENT=development`.
@@ -819,7 +825,9 @@ export interface SttEngine {
 }
 ```
 
-- Production, provisional: `SandboxSttEngine`. It runs ffmpeg (to 16 kHz mono) and then faster-whisper on CPU in the sandbox. The model and its quantisation are chosen by `pnpm stt:bench` (all to verify); weights come from `models.lock.json`.
+- Production, provisional: `SandboxSttEngine`. It runs ffmpeg (to 16 kHz mono) and then the speech engine on CPU in the sandbox. Weights come from `models.lock.json`.
+  - `pnpm stt:bench` chooses the engine, model and quantisation. The faster-whisper vendor publishes CPU figures only for the small model (int8: 13 minutes of audio in 1 min 42 s on 8 threads), none for turbo or large-v3 (research 11 §7).
+  - faster-whisper imports PyAV, whose wheel bundles FFmpeg plus the GPL libx264 and libx265 libraries in-process (research 11 §7). The bench therefore also runs whisper.cpp (MIT, a separate binary, no PyAV). Shipping PyAV waits for the lawyers (section L, item 19).
 - Test: `FakeSttEngine`, which returns fixed segments keyed by audio SHA-256.
 - Runs in the sandbox. Never crosses the border: raw audio never goes to a foreign API (CLAUDE.md invariant; the type test in §H).
 
@@ -835,7 +843,10 @@ export interface LlmResult<T> { output: T; modelId: string; usage: { inputTokens
 export interface LlmProvider { readonly name: 'anthropic' | 'replay' | 'fake'; readonly crossesBorder: boolean; complete<T>(r: LlmRequest<T>): Promise<LlmResult<T>>; }
 ```
 
-- Production (when enabled): `AnthropicProvider` (`@anthropic-ai/sdk`, version and licence to verify). Model IDs are pinned in `src/modules/llm/models.ts`, not in settings.
+- Production (when enabled): `AnthropicProvider` (`@anthropic-ai/sdk` 1.17.0, Apache-2.0; research 11 §1). Model IDs are pinned in `src/modules/llm/models.ts`, not in settings.
+  - Structured output uses `output_config.format`, built by the SDK's `zodOutputFormat`. The API does not support numeric ranges, string lengths or array bounds other than `minItems` 0 or 1, so the helper removes them; the gateway's strict Zod validation stays the authority (research 11 §2, §12).
+  - `effort` is pinned per task in `models.ts`, because the default differs by model.
+  - The Batch API and the Fable models are not used for C1: Batch is not ZDR-eligible (29-day retention), and Fable models require 30-day retention.
 - Demo, CI and development: `ReplayProvider`. It reads `evals/cassettes/<provider>/<model>/<task>/<input_sha256>.json`. A miss returns `replay_miss`, never invented output.
 - Unit tests: `ScriptedFakeProvider`.
 - Only `src/modules/llm/gateway.ts` may import `providers/anthropic.ts` (`tests/llm-import-boundary.test.ts`).
@@ -872,7 +883,10 @@ export interface Redactor { redact(s: readonly TextSegment[]): { segments: reado
 export interface Embedder { readonly model: string; readonly modelSha256: string; readonly dimensions: 1024; embed(t: readonly TextSegment[], signal: AbortSignal): Promise<Float32Array[]>; }
 ```
 
-- Production: `SandboxEmbedder`, a 1,024-dimension multilingual model on CPU through ONNX Runtime (model, licence and runtime to verify; ADR 0004 D6).
+- Production: `SandboxEmbedder`, a 1,024-dimension multilingual model on CPU through ONNX Runtime (ADR 0004 D6; research 11 §8):
+  - provisional default `intfloat/multilingual-e5-large`: MIT, kk among its language tags, ONNX fp32 and int8 files in the repository, 512-token window, inputs prefixed `query: ` or `passage: `;
+  - `BAAI/bge-m3` (MIT, up to 8,192 tokens) is benched against it;
+  - runtime `onnxruntime` 1.32.0 (MIT) with `tokenizers` 0.23.3 (Apache-2.0).
 - Test: `HashingEmbedder`, which is deterministic.
 - Never crosses the border.
 
@@ -897,7 +911,7 @@ export interface WorkCalendar {
 ```
 
 - Built from the settings `timeZone` plus the approved `calendar` config version: public holidays and transferred working days.
-- Initial holiday data comes from an official Kazakhstan source (to verify; recorded in `docs/research/`), labelled draft — to be approved.
+- Initial holiday data comes from an official Kazakhstan source, labelled draft — to be approved. No official source was opened on 2026-12-12, so it is still to verify (section M).
 - Pure; no border.
 
 **`decideAiRoute`** (`src/modules/llm/route.ts`). Pure, table-tested in `tests/ai-route.test.ts`.
@@ -952,7 +966,7 @@ The rules are checked in this order.
 
 ### E.2 Queues
 
-The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tuned from the benches; they are not business numbers. Every queue has a `<name>.dead` dead-letter queue (pg-boss `deadLetter`, to verify). Its handler sets the terminal status and writes the audit entry; there is no separate sweep job.
+The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tuned from the benches; they are not business numbers. Every queue has a `<name>.dead` dead-letter queue (pg-boss `deadLetter`, a job and queue option in the installed 12.41.0; research 11 §1). Its handler sets the terminal status and writes the audit entry; there is no separate sweep job.
 
 | Queue | Payload | Singleton key (idempotency) | Retries | Timeout | Concurrency | Result written |
 |---|---|---|---|---|---|---|
@@ -983,18 +997,23 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
   - `pnpm models:fetch` (`src/cli/models-fetch.ts`) downloads, verifies and fails closed.
   - The sandbox refuses to load a model file whose hash is not in the lock.
 - **Compose service `sandbox`:**
-  - image built from `sandbox/Dockerfile` (base image pinned by digest, to verify);
+  - image built from `sandbox/Dockerfile`, based on `python:3.13-slim-trixie` pinned by digest (the 2026-11-28 build is eligible). Its system packages come from Debian trixie: LibreOffice 26.8.3.1 from trixie-security, Tesseract 5.5.0 with `tesseract-ocr-kaz`, and ffmpeg 7.1.6 (research 11 §5, §6, §11);
   - `network_mode: none`, `read_only: true`, `user: "10001:10001"`;
   - `cap_drop: [ALL]`, `security_opt: ["no-new-privileges:true"]`;
   - `pids_limit`, `mem_limit` and `cpus` from the benches;
   - `tmpfs: /tmp`;
-  - volume `spool` (tmpfs-backed named volume; driver options to verify) and a read-only `models` volume.
+  - volume `spool`, a tmpfs-backed named volume. The local driver takes `type=tmpfs`, `device=tmpfs` and `o=size=…,uid=10001` (Docker CLI reference; research 11 §11); the Compose `driver_opts` spelling is still to verify;
+  - a read-only `models` volume.
 - **Process model.**
   - An agent loop watches `spool/*/request.json` and processes one job at a time.
   - Each task runs in a child process with `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_NOFILE`, plus a wall-clock kill.
   - Output size caps apply: total bytes, segment count and per-segment length. Results over a cap are refused with `failed: output_cap`.
 - **Local without Docker.** `ProcessSandboxRunner` runs the same agent entry point once per job, under `unshare -n` and the same rlimits.
-- **Office files.** LibreOffice runs headless with macros disabled and remote resources off (configuration flags to verify), inside the sandbox only.
+- **Office files.** LibreOffice runs inside the sandbox only.
+  - Flags: `--headless --norestore --nologo --nodefault --nolockcheck`, with a fresh `-env:UserInstallation` profile per job.
+  - Settings: `org.openoffice.Office.Common/Security/Scripting` with `DisableMacrosExecution=true`, `MacroSecurityLevel=3`, `BlockUntrustedRefererLinks=true` and `DisableActiveContent=true`. Link updates are set to never: Calc `Content/Update/Link=1`, Writer `Content/Update/Link=2`.
+  - The keys are verified in the configuration schema (research 11 §5). Delivering them through the per-job profile is checked by a test that a macro document does not run.
+  - The sandbox has no network in any case.
 - **Results.**
   - The sandbox writes `result.json`, plus page images in `artifacts/` when needed.
   - Node validates the result with Zod and the caps.
@@ -1089,7 +1108,7 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
 | `retention.{transcriptDays,derivedTextDays,llmPayloadDays,abandonedSubmissionDays}` | `null` (lawyers; null means keep and warn) | — |
 | `dataSubjectRequests.responseDays` | `null` (lawyers) | — |
 
-**New dependencies.** None. pg-boss is already present; confirm the pinned version supports `send` with `{db}` and `deadLetter` (to verify).
+**New dependencies.** None. pg-boss is already present, and the installed 12.41.0 supports `send` with `{db}` and `deadLetter` (verified; research 11 §1).
 
 **Audit actions.** `config.proposed`, `config.approved` (existing), now also for `calendar`.
 
@@ -1114,7 +1133,7 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
 
 **Risks and mitigations.**
 - The pg-boss `{db}` option behaves differently from the research notes → use the outbox fallback (§B.1).
-- `compose-smoke` exceeds the CI budget → path filter plus nightly; image layer caching (to verify) is optional.
+- `compose-smoke` exceeds the CI budget → path filter plus nightly; image layer caching is optional. BuildKit's `gha` cache needs a third-party action to expose the runtime token, so the candidate is `actions/cache` with a local BuildKit cache (to verify; research 11 §11).
 - The settings screen grows → collapse sections; e2e at 360 px.
 
 **Size.** M.
@@ -1158,12 +1177,14 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
   - audit in the same transaction.
 - e2e: `e2e/consent-v3.spec.ts` at 360 px (notice shown, no cross-border tick, withdrawal works).
 
-**Track B (research only, no product code).** Record each spike in `docs/research/11-stage1-spikes.md`, with sources and dates. Each answers one question:
-- the faster-whisper CPU real-time factor and memory, by model size and quantisation, on a licence-clean speech sample (licence to verify; not committed);
-- whether Docling runs without torch, or what a `lite` path loses;
-- the availability and digest of a PostgreSQL 18 image with pgvector;
-- the LibreOffice patched version floor, from vendor advisories;
-- the availability and licence of the `kaz` traineddata for Tesseract.
+**Track B (research only, no product code).** Record each spike in `docs/research/12-stage-1-spikes.md`, with sources and dates. Number 11 already holds the verification of external facts (`docs/research/11-stage-1-stack.md`). Each spike answers one question:
+- the CPU real-time factor and memory of faster-whisper and whisper.cpp, by model (small, turbo, large-v3) and quantisation. The sample is a fictional text read by a consenting team member, so no third-party licence is involved. FLEURS (CC-BY-4.0) may be used only uncommitted, under a recorded exception (research 11 §7);
+- what CPU torch adds to Docling (installed size, speed, table quality) against the lite path. Already verified: without torch only `NativePdfPipeline` runs, giving page text without layout, headings or tables (research 11 §5).
+
+Answered on 2026-12-12, no spike needed (research 11):
+- PostgreSQL 18 image with pgvector: `pgvector/pgvector:0.8.7-pg18-trixie` (§3);
+- LibreOffice floor: 26.8.3, met by Debian trixie-security 26.8.3.1 (§5);
+- Tesseract `kaz` traineddata: in tessdata, tessdata_fast and tessdata_best, Apache-2.0 (§6).
 
 **ROADMAP criteria closed.** AC1, consent part.
 
@@ -1196,7 +1217,7 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
 - **Track B, UI.**
   - `src/app/(author)/submit/*` (steps: level, text, card review, questions, confirm)
   - `src/app/(author)/cabinet/*` (list and topic page)
-  - `src/app/manifest.ts` (Next.js metadata route, to verify for the installed version) and icons
+  - `src/app/manifest.ts` (Next.js metadata route, verified in the installed 16.5.0; research 11 §1) and icons
   - optional shell-only service worker that never caches user content
 - **Definer function.** `tema.intake_choices()` returns the active companies' IDs and `name_i18n`, and the allowed levels, so authors can pick without wider table access.
 
@@ -1415,7 +1436,10 @@ Replay drives demo and CI. Clarifying questions can be chosen by the model (fiel
 
 **Migrations.** `…_llm.sql`: `llm_calls`, `transfer_ledger`, `transfer_outcomes`, `tema.transfer_ledger_guard`, RLS (auditor and protocol office read, by scope), grants (`tema_worker` inserts).
 
-**New dependencies.** `@anthropic-ai/sdk`: the official SDK (ADR 0004 D1). Licence to verify (expected MIT). Choose the version under the release-age policy in `docs/DEPENDENCIES.md`; research notes report 1.17.0 eligible and 1.18.0 from 2026-12-14 (to verify). It is imported only by `providers/anthropic.ts` and is not called in CI.
+**New dependencies.** `@anthropic-ai/sdk`: the official SDK (ADR 0004 D1). It is imported only by `providers/anthropic.ts` and is not called in CI. Verified facts (research 11 §1):
+- Licence: Apache-2.0, not MIT; the licence changed in 1.0.0.
+- Version: pin 1.17.0, the newest eligible on 2026-12-12. 1.18.0 is eligible from 2026-12-14; 1.20.0, listed in `docs/DEPENDENCIES.md`, from 2026-12-17.
+- Its dependency `standardwebhooks` pulls `fast-sha256` 1.3.0 under Unlicense, which fails the allowlist. Record a per-package exception in `licences.allow.json` with this slice.
 
 **Gateway steps.**
 1. `decideAiRoute`; if off, return.
@@ -1437,7 +1461,7 @@ Redaction counts per category stay in `transfer_ledger.redaction_report`, becaus
 
 **Tests.**
 - Unit:
-  - redaction tables: IIN and BIN with checksum (algorithm to verify against the official description), +7 and 8 phone formats, e-mails, IBAN KZ, person names from a fictional list plus patronymic patterns;
+  - redaction tables: IIN and BIN with checksum (algorithm still to verify against an official description; section M), +7 and 8 phone formats, e-mails, IBAN KZ, person names from a fictional list plus patronymic patterns;
   - hygiene;
   - prompt building escapes segments;
   - schema strictness;
@@ -1537,14 +1561,17 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 - **Track A.**
   - `src/platform/object-store/{port.ts,s3.ts,fs.ts}`
   - `src/platform/{keyring.ts,aead-stream.ts}`
-  - `src/app/api/uploads/route.ts`: a Route Handler, because Server Actions default to a 1 MB body limit (to verify on the installed Next.js)
+  - `src/app/api/uploads/route.ts`: a Route Handler, because Server Actions default to a 1 MB body limit (verified in the installed 16.5.0; research 11 §1).
+    - No `proxy.ts` may match this route. With a proxy, Next.js buffers request bodies and silently truncates them beyond `proxyClientMaxBodySize` (10 MB by default).
+    - The route also compares the streamed byte count with the declared size.
   - `src/modules/intake/{attachments.ts,upload-token.ts,quotas.ts}`
   - `src/cli/keyring.ts`: `rotate-kek` and `destroy`
 - **Track B.**
   - `src/platform/antivirus/{port.ts,clamd.ts,fake.ts}`
   - `src/worker/jobs/{intake-scan.ts,attachments-rescan.ts,storage-orphan-sweep.ts}`
   - `src/app/api/attachments/[id]/route.ts`
-  - compose services `clamav` (image pinned by digest, to verify) and the object store
+  - compose service `clamav`: `clamav/clamav:1.5.5_base` pinned by digest, with a signature volume that freshclam updates. The tag that includes databases is re-pushed, so it is mutable (research 11 §4);
+  - compose service for the object store: SeaweedFS 4.56 pinned by digest
   - CI job `media-integration`, path-filtered
   - `docs/security/THREAT_MODEL.md`
   - `docs/OPERATIONS.md`: KEK rotation, crypto-shred, quarantine, boundary alerts
@@ -1564,7 +1591,9 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 
 **Migrations.** `…_attachments.sql`: attachments and keyring, with forward-only guards, RLS and grants.
 
-**New dependencies.** `@aws-sdk/client-s3`: S3-compatible production adapter. Licence to verify (expected Apache-2.0); research notes report 3.1185.0 eligible (to verify). The ClamAV and object-store containers are separate services with licences to verify; they are not linked into our code.
+**New dependencies** (research 11 §1, §4):
+- `@aws-sdk/client-s3` and `@aws-sdk/lib-storage` 3.1185.0: Apache-2.0 and eligible. They are the S3-compatible production adapter, with streaming multipart upload; lib-storage adds MIT and BSD browser polyfills.
+- The ClamAV (GPL-2.0) and SeaweedFS (Apache-2.0) containers are separate services, not linked into our code. ClamAV is recorded as a container-level exception.
 
 **Audit actions.**
 - `attachment.uploaded`, `attachment.scanned`, `attachment.infected`
@@ -1615,15 +1644,15 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
   - `sandbox/tema_sandbox/{main.py,contract.py,hygiene.py,tasks/detect.py,tasks/pdf.py,tasks/office.py}`
   - `sandbox/tests/*` (pytest)
   - CI job `sandbox`: build the image, pytest inside the container, network-denial test, contract drift
-  - `pnpm parse:bench`, with results in `docs/research/11-stage1-spikes.md`
+  - `pnpm parse:bench`, with results in `docs/research/12-stage-1-spikes.md`
 
 **Pipeline in the sandbox.**
 1. Detect the type by content.
 2. Pre-flight risk report: macros, archive bombs (ratio and size caps), external links, encryption.
 3. Office files: LibreOffice headless to PDF plus page images.
 4. PDF text and layout:
-   - Docling, if the 1.2 spike shows it runs without torch within the limits (to verify);
-   - otherwise the `lite` path: pypdfium2 text per page (licence to verify), python-docx headings and python-pptx slide text (licences to verify).
+   - the `lite` path is the default: pypdfium2 text per page, python-docx headings and python-pptx slide text;
+   - Docling only if the 1.2 spike adopts layout and tables. Without torch, Docling runs only its `NativePdfPipeline`, which gives page text with no layout, headings or tables. Layout needs CPU torch, a 210 MB wheel download (verified 2026-12-12; research 11 §5).
 5. Hygiene: invisible characters, plus metadata separated from content.
 
 **Migrations.** `…_extractions.sql`: `document_extractions`, with the locator kinds enabled.
@@ -1632,13 +1661,18 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 
 | Package | Why | Licence |
 |---|---|---|
-| docling, or none on the lite path | layout and tables | to verify |
-| pypdfium2 | PDF text and rendering; PyMuPDF is excluded by ADR 0005 | to verify |
-| python-docx | DOCX heading path | to verify |
-| python-pptx | slide text | to verify |
-| pydantic | contract validation | to verify |
-| filetype or libmagic bindings | content-type detection | to verify |
-| LibreOffice (system package) | DOCX and PPTX rendering | MPL-2.0, to verify; patched floor to verify |
+| docling-slim 2.156.0, only if the 1.2 spike adopts it (plus CPU torch) | layout and tables | MIT; eligible |
+| pypdfium2 5.15.2 | PDF text and rendering; PyMuPDF is excluded by ADR 0005 | BSD-3-Clause and Apache-2.0 plus bundled PDFium licences: exception |
+| python-docx 1.2.0 | DOCX heading path | MIT; no release in 12 months |
+| python-pptx 1.0.2 | slide text | MIT; no release in 12 months; pulls Pillow (MIT-CMU: exception), XlsxWriter and lxml |
+| pydantic 2.14.4 | contract validation | MIT; pulls typing_extensions (PSF-2.0: exception) |
+| filetype 1.2.0, backed by our own magic-byte checks | content-type detection | MIT; stale since 2022 |
+| LibreOffice 26.8.3.1 (Debian trixie-security) | DOCX and PPTX rendering | MPL-2.0: container-level exception; floor 26.8.3 |
+
+Versions and licences: research 11 §5 and §9.
+- The `sandbox` CI job adds a Python licence check against `licences.allow.json`, because `pnpm licences:check` covers npm only.
+- `sandbox/uv.lock` is resolved with uv's `--exclude-newer` set at least 7 days back.
+- Exceptions to record: pypdfium2, Pillow, typing_extensions, numpy and tqdm, plus av if it is kept.
 
 **Audit actions.** `attachment.parsed`, `attachment.parse_failed`.
 
@@ -1655,7 +1689,7 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 **ROADMAP criteria closed.** AC3 (extraction with page and slide references; sandboxed parsing).
 
 **Risks and mitigations.**
-- Docling needs torch → the `lite` fallback, recorded in an ADR 0005 amendment.
+- Docling needs torch for layout (verified) → the `lite` path is the default, recorded in an ADR 0005 amendment.
 - LibreOffice CVEs → a pilot-blocker floor and an isolated sandbox.
 - CI time → path filter plus nightly.
 
@@ -1685,9 +1719,11 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 
 | Dependency | Why | Licence |
 |---|---|---|
-| openpyxl | XLSX extraction | to verify |
-| Pillow | image normalisation and EXIF strip | to verify |
-| Tesseract with kaz, rus and eng data (system package) | OCR | Apache-2.0, to verify; version candidate 5.3.4 here |
+| openpyxl 3.1.5 | XLSX extraction. Formulas (`data_only=False`) and cached values (`data_only=True`) need two loads; load with `keep_links=False` | MIT; no release in 12 months. python-calamine 0.10.0 (MIT) is the fallback for values only |
+| Pillow 13.0.0 | image normalisation and EXIF strip | MIT-CMU: exception |
+| Tesseract 5.5.0 with kaz, rus and eng data (Debian trixie system package; 5.3.4 on the local Ubuntu) | OCR | Apache-2.0; the `kaz` data is Apache-2.0 |
+
+Versions and licences: research 11 §5 and §6.
 
 **Audit actions.** `attachment.parsed`, `content.hidden_flagged`, `retention.object_deleted` (counts only).
 
@@ -1723,14 +1759,17 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 
 **Modules and files.**
 - **Track A, browser and storage.**
-  - `src/components/recorder/*`: MediaRecorder with MIME negotiation, because WebM/Opus and MP4/AAC support differs by browser (to verify); a level meter; a time limit
+  - `src/components/recorder/*`: MediaRecorder with MIME negotiation, because support differs by browser; a level meter; a time limit.
+    - Safari 18.4 and later record WebM/Opus as well as MP4; Chrome 126 and later record MP4 as well as WebM (research 11 §10). Firefox is still to verify.
+    - Try `audio/webm;codecs=opus`, then `audio/mp4`, through `isTypeSupported`.
+    - The server identifies the container from content, never from the client's MIME type.
   - `src/app/(author)/submit/voice/*`
   - upload through the 1.8 route with kind `audio`
 - **Track B, STT.**
   - `src/modules/stt/{port.ts,sandbox-engine.ts,fake.ts}`
   - `sandbox/tema_sandbox/tasks/stt.py`: ffmpeg transcode, then faster-whisper
   - `src/worker/jobs/intake-transcribe.ts`
-  - `pnpm stt:bench`, results in `docs/research/11-stage1-spikes.md`
+  - `pnpm stt:bench` (faster-whisper and whisper.cpp), results in `docs/research/12-stage-1-spikes.md`
 
 **Migrations.** `…_transcripts.sql`.
 
@@ -1738,9 +1777,12 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 
 | Dependency | Why | Licence |
 |---|---|---|
-| faster-whisper, ctranslate2 (sandbox) | provisional STT | to verify |
-| Whisper model weights, through `models.lock.json` | provisional STT | licence and size to verify |
-| ffmpeg (system package in the sandbox image) | transcode | build licence to verify |
+| faster-whisper 1.2.1 and ctranslate2 4.9.2 (sandbox) | provisional STT | MIT. faster-whisper has had no release in 12 months. It pulls PyAV, whose wheel bundles FFmpeg with the GPL libx264 and libx265 in-process: fails the allowlist as-is, so the lawyers decide (section L, item 19). It also pulls tqdm (MPL-2.0: exception) |
+| whisper.cpp (sandbox, separate binary), benched as the alternative | provisional STT without PyAV | MIT |
+| Whisper model weights, through `models.lock.json` | provisional STT | turbo: MIT, about 1.6 GB. large-v3: Apache-2.0, about 3.1 GB. The vendor's organization publishes CTranslate2 conversions for small, medium and large-v3, not for turbo |
+| ffmpeg 7.1.6 (Debian trixie package in the sandbox image) | transcode, as a subprocess | GPL-3.0-or-later build (`--enable-gpl --enable-version3`): container-level exception |
+
+Versions and licences: research 11 §7.
 
 **Audit actions.** `attachment.uploaded` (kind audio), `audio.transcribed`, `audio.transcription_failed`, `retention.object_deleted` (audio).
 
@@ -1754,11 +1796,14 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 
 **Tests.**
 - CI pipeline: ffmpeg lavfi tones as audio, with `FakeSttEngine`.
-- Nightly: a sandbox STT smoke on a licence-clean clip (licence to verify).
+- Nightly: a sandbox STT smoke on a self-recorded fictional clip, so no third-party licence is involved (research 11 §7).
 - Recorder unit tests (MIME fallback, time limit).
 - The audio key is separate from the originals key.
 - Crypto-shred.
-- e2e: `e2e/voice.spec.ts` at 360 px with Chromium's fake media stream (launch flags to verify).
+- e2e: `e2e/voice.spec.ts` at 360 px with Chromium's fake media stream. Launch flags, verified in the Chromium source (research 11 §10):
+  - `--use-fake-device-for-media-stream`;
+  - `--use-file-for-fake-audio-capture=<wav>%noloop`;
+  - `--auto-accept-camera-and-microphone-capture` (the source prefers it to `--use-fake-ui-for-media-stream`).
 
 **ROADMAP criteria closed.** AC1 (in-browser audio); AC2.
 
@@ -1824,22 +1869,27 @@ The weights and the threshold are in settings and are drafts. Results are shown 
 - `sandbox/tema_sandbox/tasks/embed.py`
 - `src/worker/jobs/duplicates-search.ts`
 - the duplicates panel component
-- the database image in compose and CI switches to PostgreSQL 18 with pgvector, pinned by digest (version and digest to verify; local apt and PGDG candidates differ)
+- the database image in compose and CI switches to `pgvector/pgvector:0.8.7-pg18-trixie`, pinned by digest (pushed 2026-11-12; research 11 §3):
+  - pgvector 1.0.0 (2026-12-08) waits for the `docs/DEPENDENCIES.md` rule: 30 days and a patch release;
+  - local PGDG installs pin `postgresql-18-pgvector=0.8.7-2.pgdg24.04+1`, because the default candidate there is 1.0.0
 
 **Migrations.**
 - `…_duplicates.sql`:
   - `CREATE EXTENSION pg_trgm`, which is trusted on PostgreSQL 18 (verified locally in this run from `pg_trgm.control`);
-  - `vector`, which is not trusted, so it is created by `pnpm db:bootstrap` as the admin (to verify);
+  - `vector`, which is not trusted, so it is created by `pnpm db:bootstrap` as the admin (verified: `vector.control` has no `trusted` line at v0.8.7; research 11 §3);
   - `topic_embeddings`, `duplicate_candidates`;
-  - an HNSW index, if supported by the pinned version (to verify), and GIN trigram indexes.
+  - an HNSW index with `vector_cosine_ops` on `vector(1024)`. HNSW is supported in 0.8.7, up to 2,000 dimensions (research 11 §3). Distance-filtered nearest-neighbour queries use a `MATERIALIZED` CTE, so the later move to 1.0 (iterative scans on by default) does not regress them;
+  - GIN trigram indexes.
 - Database functions return candidates only when the viewer can see the candidate topic. A holding-level protocol office additionally gets a count of out-of-scope candidates, with no content.
 
 **New dependencies.**
 
 | Dependency | Why | Licence |
 |---|---|---|
-| pgvector (database extension) | vector similarity | to verify |
-| ONNX Runtime and the embedding model (sandbox, through `models.lock.json`) | self-hosted embeddings | to verify |
+| pgvector 0.8.7 (database extension) | vector similarity | PostgreSQL licence |
+| ONNX Runtime 1.32.0, tokenizers 0.23.3 and the embedding model (sandbox, through `models.lock.json`) | self-hosted embeddings | MIT and Apache-2.0. The model is MIT (multilingual-e5-large or bge-m3). numpy carries CC0-1.0 and Zlib parts: exception |
+
+Versions and licences: research 11 §3, §8 and §9.
 
 **Audit actions.** `duplicate.search_completed` (body: count), `embedding.created`.
 
@@ -1943,7 +1993,9 @@ CI uses no `uses:` actions; every job is plain shell, as today. Heavy jobs are p
 | `media-integration` | storage, antivirus, upload paths |
 | `compose-smoke` | `Dockerfile`, `compose*.yaml`, `scripts/`, `package.json` |
 
-Estimated pull-request wall clock: about 20 minutes, with jobs running in parallel. This is an estimate, to be measured in 1.1 and 1.9. Image layer caching without third-party actions is to verify.
+Estimated pull-request wall clock: about 20 minutes, with jobs running in parallel. This is an estimate, to be measured in 1.1 and 1.9. Image layer caching without third-party actions is still to verify: BuildKit's `gha` cache needs a third-party action to expose the runtime token (research 11 §11).
+
+GitHub-hosted runners have a 14 GB SSD: public repositories get 4 CPUs and 16 GB RAM, private ones 2 CPUs and 8 GB. So CI uses the small Whisper model and never the 3.1 GB large-v3.
 
 ---
 
@@ -2242,43 +2294,42 @@ All data is fictional. It is seeded through services, with the replay provider a
 | 16 | Holiday calendar source | Owner or protocol office | Draft from an official source, approved by two persons | `config_versions` kind `calendar` |
 | 17 | Duplicate weights and display threshold | Owner | Drafts tuned on fixtures | `duplicates.*` |
 | 18 | Confidence formula weights | Owner | Drafts | `temaMeter.confidence.*` |
+| 19 | GPL code in the sandbox image delivered to the holding. faster-whisper's PyAV wheel loads FFmpeg with the GPL libx264 and libx265 in-process; ffmpeg (GPL-3.0-or-later) and ClamAV (GPL-2.0) run as separate programs or containers (research 11 §4, §7). | Lawyers | Separate programs and containers are recorded as exceptions. In-process PyAV is not shipped until answered: whisper.cpp (MIT) is used if the bench is acceptable | `licences.allow.json`, `sandbox/pyproject.toml` |
 
 ---
 
-## M. External facts to verify (before pinning; record source and date in `docs/research/`)
+## M. External facts: verified, changed and still open
 
-Verified in this run: `pg_trgm` is a trusted extension on PostgreSQL 18 (local `pg_trgm.control`).
+External facts were checked at official sources on 2026-12-12. Research 11 (`docs/research/11-stage-1-stack.md`) records what was checked, the finding, the URL and the date. It covers the earlier list's items 1–15 and 17 (except where noted below), and item 22. Earlier in this run: `pg_trgm` is a trusted extension on PostgreSQL 18 (local `pg_trgm.control`).
 
-Everything below is **to verify**.
+**Findings that changed this plan**
+1. `@anthropic-ai/sdk` is Apache-2.0, not MIT. Pin 1.17.0. Its transitive `fast-sha256` 1.3.0 is Unlicense and needs a per-package exception (slice 1.6).
+2. Docling without torch runs only its native pipeline: page text, no layout, headings or tables. The `lite` path becomes the default (ADR 0005 amendment); the 1.2 spike measures what CPU torch adds.
+3. faster-whisper (no release in 12 months) loads PyAV. PyAV's wheel bundles FFmpeg plus the GPL libx264 and libx265 in-process. whisper.cpp (MIT) joins the STT bench, and section L gains item 19 for the lawyers.
+4. Python packages outside the allowlist: numpy, Pillow (MIT-CMU), pypdfium2, tqdm (MPL-2.0), typing_extensions (PSF-2.0), and av. The `sandbox` CI job gets a Python licence check, and `uv.lock` honours the 7-day release age.
+5. LibreOffice's patched floor is 26.8.3, met by Debian trixie-security 26.8.3.1; the local Ubuntu 24.04 package (24.2) is below it. The macro and link settings are named.
+6. pgvector stays on 0.8.7 (`pgvector/pgvector:0.8.7-pg18-trixie` by digest; local PGDG pin `0.8.7-2`). Distance-filtered queries are written as a `MATERIALIZED` CTE ahead of 1.0.
+7. Object store and antivirus images: SeaweedFS 4.56 (4.57 is too young until 2026-12-14). ClamAV `1.5.5_base` by digest, because the tag that includes databases is re-pushed.
+8. Uploads: `@aws-sdk/lib-storage` is added for streams of unknown length. No `proxy.ts` may match the upload route (silent truncation beyond 10 MB). The byte count is compared with the declared size.
+9. The Anthropic structured-output schema subset drops numeric ranges, string lengths and most array bounds, so the gateway's Zod validation stays the authority. Effort is pinned per task. Batch and Fable models are not used for C1.
+10. XLSX: openpyxl needs two loads for formulas and cached values, with `keep_links=False`.
+11. Embeddings: provisional default `intfloat/multilingual-e5-large` (MIT, kk tag, ONNX int8 in the repository); `BAAI/bge-m3` is benched against it.
+12. CI: runners have a 14 GB disk, so only the small Whisper model runs in CI. BuildKit's `gha` cache needs a third-party action.
+13. Spike results move to `docs/research/12-stage-1-spikes.md`, because number 11 is taken.
+14. Eligible versions on 2026-12-12 differ from `docs/DEPENDENCIES.md`, which lists `@anthropic-ai/sdk` 1.20.0 and `openai` 7.73.0. Neither is eligible yet; the plan uses 1.17.0 (and needs no `openai` client in Stage 1).
 
-**Node packages and runtime**
-1. pg-boss (pinned version): `send` accepts `{ db }` with an `executeSql` adapter and joins the caller's transaction; `deadLetter`, `singletonKey`, retry and expiry options. Research notes report this for 12.41.
-2. `@anthropic-ai/sdk`: licence, the eligible version under the release-age policy, structured-output support. Research notes report 1.17.0 eligible and 1.18.0 from 2026-12-14.
-3. `@aws-sdk/client-s3`: licence, eligible version (research notes: 3.1185.0), streaming upload without buffering.
-4. Next.js (installed version): Server Actions body limit (research notes: 1 MB default), Route Handler streaming request bodies, `app/manifest.ts` metadata route.
-5. Zod (installed version): `z.toJSONSchema` availability and output stability for the sandbox contract.
-
-**Python packages and models**
-6. Docling: whether it runs without torch; its licence and size.
-7. Licences of pypdfium2, python-docx, python-pptx, openpyxl, Pillow, pydantic, filetype and ONNX Runtime.
-8. faster-whisper and ctranslate2: licence, CPU int8 support, determinism; Whisper weight licence and size.
-9. Embedding model: 1,024 dimensions, multilingual quality on KK, RU and EN, licence, ONNX availability.
-
-**System packages and images**
-10. LibreOffice: patched version floor (security advisories), and flags for disabling macros and remote resources.
-11. Tesseract `kaz` traineddata: availability and licence; the version on the target image (candidate 5.3.4 here).
-12. ClamAV: container image digest and licence; clamd `INSTREAM` protocol and size limits (candidate 1.5.5 here); `freshclam` database-version reporting.
-13. ffmpeg build licence in the sandbox image.
-14. pgvector: version available for PostgreSQL 18 from PGDG and in the chosen image (local apt and PGDG candidates differ); whether it is trusted; HNSW support in that version.
-15. S3-compatible server for CI and dev compose: licence compatible with `licences.allow.json`.
-
-**Platform behaviour**
-16. Docker: tmpfs-backed named volumes for the spool; image layer caching in GitHub Actions without third-party actions.
-17. Browser MediaRecorder MIME support (Chromium, Safari, Firefox); Chromium fake media stream flags for Playwright.
-18. GitHub-hosted runner: whether tests can use `unshare -n` (root or sudo).
-
-**Kazakhstan law and data**
-19. Kazakhstan public holidays and transferred working days for the coming year (official source).
-20. IIN and BIN structure and checksum algorithm (official description).
-21. Kazakhstan personal-data and AI law: consent content, cross-border transfer conditions, data-subject response deadlines, the right to an explanation of automated processing. These are for the lawyers; the current knowledge is in the `kz-data-compliance` skill and `docs/research/03-kazakhstan-law-and-hosting.md`, re-checked at the source.
-22. The current UTC offset of the `Asia/Almaty` zone in the tz database shipped with Node 26. Tests use the tz database and never a hard-coded offset.
+**Still to verify** (not checkable at an official source in this run, or needing a bench)
+1. Kazakhstan public holidays and transferred working days for the coming year (official source). Owner or protocol office; slice 1.1.
+2. IIN and BIN structure and checksum algorithm (official description). Slice 1.6.
+3. Kazakhstan personal-data and AI law, for the lawyers: consent content, cross-border transfer conditions, data-subject response deadlines, and the right to an explanation of automated processing. The current knowledge is in the `kz-data-compliance` skill and `docs/research/03-kazakhstan-law-and-hosting.md`, to be re-checked at the source.
+4. Whether GPL code is acceptable in the delivered sandbox image: in-process PyAV, and ffmpeg and ClamAV as separate programs. Lawyers; section L, item 19.
+5. `unshare -n` on a GitHub-hosted runner. Passwordless sudo is verified; the command itself is not. Slice 1.1.
+6. The Compose `driver_opts` spelling for the tmpfs spool volume; a BuildKit local cache with `actions/cache`. Slices 1.1 and 1.9.
+7. STT speed, memory and Kazakh accuracy on CPU for faster-whisper and whisper.cpp (small, turbo, large-v3), and the tool requirements for converting turbo to CTranslate2 ourselves. 1.2 spike.
+8. Docling with CPU torch: installed size, speed and table quality. 1.2 spike.
+9. Embedding quality on fictional Kazakh, Russian and English duplicate pairs, and int8 ONNX speed on the target CPU. Slice 1.13.
+10. That the LibreOffice settings, delivered through the per-job profile, actually stop a macro document (a test). Slice 1.9.
+11. EICAR detection and the signature download size with `clamav/clamav:1.5.5_base` plus freshclam. Slice 1.8.
+12. The contents of pypdfium2's `BUILD_LICENSES`, read file by file. Slice 1.9.
+13. Firefox MediaRecorder formats; the Playwright microphone permission. Slice 1.11.
+14. Image digests on the day of pinning, since tags move. Re-read them in each slice.

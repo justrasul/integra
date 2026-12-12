@@ -1148,9 +1148,12 @@ export function createScene(opts) {
   let time = 0;
   let spreadAnim = null;
   let settle = 0;
+  // True while a frame runs. A change during a frame (the controls move the camera on every
+  // auto-rotate step) must not schedule a second frame: the running frame schedules the next one.
+  let inFrame = false;
   function kick() {
     settle = 3;
-    if (!raf && onScreen && !document.hidden) {
+    if (!raf && !inFrame && onScreen && !document.hidden) {
       last = performance.now();
       raf = requestAnimationFrame(frame);
     }
@@ -1219,7 +1222,9 @@ export function createScene(opts) {
 
   const proj = new THREE.Vector3();
   function updateLabels() {
-    const placed = [];
+    // Labels never cover the page text, the legend or the buttons (boxes from getSafeArea).
+    const placed = (safe.avoid || []).map((a) => ({ ...a }));
+    const hits = (r) => placed.some((p) => r.l < p.r + 2 && r.r > p.l - 2 && r.t < p.b + 1 && r.b > p.t - 1);
     const items = [];
     const camPos = camera.position;
     for (const [id, o] of labels) {
@@ -1255,7 +1260,7 @@ export function createScene(opts) {
       // Keep labels inside the stage, so that a block near the edge still shows its name.
       const l = Math.max(2, Math.min(width - o.w - 2, it.x - o.w / 2));
       const r = { l, t: it.y - o.h, r: l + o.w, b: it.y };
-      const overlap = placed.some((p) => r.l < p.r + 2 && r.r > p.l - 2 && r.t < p.b + 1 && r.b > p.t - 1);
+      const overlap = hits(r);
       const force = it.id === state.selected || it.id === state.hovered;
       if (overlap && !force) {
         o.el.classList.add('off');
@@ -1279,13 +1284,21 @@ export function createScene(opts) {
       }
       const x = ((proj.x + 1) / 2) * width;
       const y = ((1 - proj.y) / 2) * height;
+      const l = Math.max(4, x - o.w - 6);
+      const r = { l, t: y - o.h / 2, r: l + o.w, b: y + o.h / 2 };
+      if (hits(r)) {
+        o.el.classList.add('off');
+        continue;
+      }
+      placed.push(r);
       o.el.classList.remove('off');
-      o.el.style.transform = `translate3d(${Math.round(Math.max(4, x - o.w - 6))}px, ${Math.round(y - o.h / 2)}px, 0)`;
+      o.el.style.transform = `translate3d(${Math.round(r.l)}px, ${Math.round(r.t)}px, 0)`;
     }
   }
 
-  // Adaptive resolution: if frames stay slow, render fewer pixels (2 -> 1.5 -> 1 -> 0.75).
-  const perf = { ema: 1 / 60, since: 0, ratio: Math.min(window.devicePixelRatio || 1, 2) };
+  // Adaptive resolution: if frames stay slow, render fewer pixels (2 -> 1.5 -> 1 -> 0.75). The first
+  // 2.5 s after the scene starts are not judged (shader compilation makes the first frames slow).
+  const perf = { ema: 1 / 60, since: performance.now(), ratio: Math.min(window.devicePixelRatio || 1, 2) };
   function adapt(raw, now) {
     perf.ema = perf.ema * 0.92 + raw * 0.08;
     if (now - perf.since < 2500) return;
@@ -1301,10 +1314,28 @@ export function createScene(opts) {
   function frame(now) {
     raf = 0;
     if (!onScreen || document.hidden) return;
-    const raw = (now - last) / 1000;
+    inFrame = true;
+    try {
+      step(now);
+    } finally {
+      inFrame = false;
+    }
+    // Without continuous motion, draw a few more frames after a change: some compositors show a
+    // single on-demand frame late or not at all.
+    if (animating() || settle > 0) {
+      settle -= 1;
+      raf = requestAnimationFrame(frame);
+    }
+  }
+
+  function step(now) {
+    // The first frame after kick() can carry a timestamp from before it: never a negative step.
+    const raw = Math.max(0, (now - last) / 1000);
     const dt = Math.min(0.05, raw);
     last = now;
-    if (!reducedMotion && raw < 0.5) adapt(raw, now);
+    // A very slow frame counts as 0.5 s, so that the slowest devices step down too. Pauses (hidden
+    // tab, scrolled away) do not count: kick() restarts the clock.
+    if (!reducedMotion) adapt(Math.min(raw, 0.5), now);
     if (Math.abs(vo.x - vo.tx) > 0.5 || Math.abs(vo.y - vo.ty) > 0.5) {
       const k = Math.min(1, dt * 5);
       vo.x += (vo.tx - vo.x) * k;
@@ -1348,12 +1379,6 @@ export function createScene(opts) {
     }
     renderer.render(scene, camera);
     needsRender = false;
-    // Without continuous motion, draw a few more frames after a change: some compositors show a
-    // single on-demand frame late or not at all.
-    if (animating() || settle > 0) {
-      settle -= 1;
-      raf = requestAnimationFrame(frame);
-    }
   }
   // With reduced motion the loop stops when nothing moves; any change asks for one more frame.
   const renderLoopOnDemand = () => {

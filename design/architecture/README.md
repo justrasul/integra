@@ -95,4 +95,8 @@ references is missing.
 
 - Three.js is shipped unminified (about 2.1 MB before compression); the host compresses it.
 - The Kazakh text is a machine draft.
-- Software rendering (no GPU) is slow; the model then renders fewer pixels.
+- On slow graphics (software rendering, old phones) the model renders fewer pixels when frames stay
+  slower than about 22 per second (device pixel ratio 2 → 1.5 → 1 → 0.75).
+- Not published yet: there is no link until the page is deployed.
+- The model shows the target design. Stage 1 parts are shown as being built and later stages as
+  planned; the page must be rebuilt when `content.mjs` changes with the roadmap.
