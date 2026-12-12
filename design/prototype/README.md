@@ -17,6 +17,7 @@ amounts on the screens are fictional.
 | `runtime.js` | Small renderer for the screen templates and the presenter shell |
 | `shell.css` | Presenter shell: top bar, screen list, device frame, notes |
 | `build.mjs` | Builds `dist/` (git-ignored), optionally with a co-brand pack. No dependencies |
+| `cobrand.mjs` | Reads and checks a co-brand pack and recolours text; `cobrand.d.mts` types it for the tests |
 | `payload.mjs` | Prints the deployment request body for the hosting API |
 
 ## Commands
@@ -26,7 +27,14 @@ node design/prototype/build.mjs     # build dist/
 node design/prototype/payload.mjs   # deployment payload, see the header of the file
 
 TEMA_BRAND_DIR=<pack dir> node design/prototype/build.mjs   # co-branded build, see below
+
+pnpm exec vitest run tests/prototype-build.test.ts            # build tests (also part of pnpm test)
 ```
+
+`tests/prototype-build.test.ts` checks that the plain build matches the committed hash list
+`tests/fixtures/prototype/plain-build.sha256` byte for byte, builds with a fictional pack, and runs
+broken packs. When a screen, `site.mjs`, `runtime.js` or `shell.css` changes on purpose, refresh the
+hash list with the command written in the test.
 
 ## Co-brand pack (optional)
 
@@ -40,7 +48,10 @@ Without `TEMA_BRAND_DIR` the build is the plain TEMA site, byte for byte the sam
 existed. With it the build:
 
 - adds the lockup to the landing page (top bar, hero and footer) and to the presenter bar of every
-  screen page; on a phone the bar shows only the logo, and "Powered by" stays for screen readers;
+  screen page. The bar makes room for it so that the screen title never has less room than in the
+  plain build: "‹ All screens" is hidden below 800 px (the TEMA mark still links home), the screen
+  counter below 700 px (it is also in the notes), and on a desktop the "fictional data" label gives
+  way first. On a phone the bar shows only the logo, and "Powered by" stays for screen readers;
 - embeds the logos as data URIs, so `dist/` stays a flat folder of text files;
 - applies the pack's colour remap to everything it writes (pages, screen templates and their inline
   styles, `shell.css`, `site.js`, `runtime.js`): `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` and
@@ -66,6 +77,9 @@ The pack's `cobrand.json` is shared with the application, which ignores the `pro
 ```
 
 - Every file named in `cobrand.json` sits in the pack folder itself.
+- A pack that cannot be used (missing folder or file, invalid JSON, a logo that is not a PNG, a bad
+  remap entry) stops the build with one line that names the file and the field; `dist/` is left as
+  it was.
 - `prototype.logo` is optional. Copies about 480 px wide keep every page light; without them the
   build embeds the logos from `logo`.
 - `prototype.remap` maps TEMA palette colours to the co-brand palette. Write the lockup and any
@@ -74,7 +88,9 @@ The pack's `cobrand.json` is shared with the application, which ignores the `pro
   The remap recolours any token that looks like a hex colour, so avoid keys whose short form
   (`#abc`) could also appear as plain text.
 - `prototype.brandbook` is copied as it is apart from the remap. It is a design file: check it
-  against the product rules before it goes into a pack.
+  against the product rules before it goes into a pack (topic IDs `T-YYYY-NNNNNN`, the
+  "Tema-meter" spelling of the locale, confidence as 0–1 with no invented bands, no unverified facts
+  or made-up domains) and give it a link back to the landing page (`./`).
 
 ## How it works
 
@@ -89,5 +105,5 @@ The pack's `cobrand.json` is shared with the application, which ignores the `pro
 
 ## Updating
 
-Change a screen on the canvas, copy the file into `screens/`, rebuild and deploy. If a screen is
-added, add it to `site.mjs`.
+Change a screen on the canvas, copy the file into `screens/`, refresh the hash list (see Commands),
+rebuild and deploy. If a screen is added, add it to `site.mjs`.

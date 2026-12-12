@@ -13,6 +13,8 @@
       "locales/**",
       "*.ts",
       "*.mjs",
+      "design/prototype/*.mjs",
+      "design/prototype/*.d.mts",
       "*.json",
       "!**/.next",
       "!**/next-env.d.ts"

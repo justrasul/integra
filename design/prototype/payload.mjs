@@ -12,5 +12,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const dist = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
-const files = fs.readdirSync(dist).map((file) => ({ file, data: fs.readFileSync(path.join(dist, file), 'utf8'), encoding: 'utf-8' }));
-process.stdout.write(JSON.stringify({ name: 'tema-demo', files, projectSettings: { framework: null }, target: 'production' }));
+const files = fs
+  .readdirSync(dist)
+  .map((file) => ({ file, data: fs.readFileSync(path.join(dist, file), 'utf8'), encoding: 'utf-8' }));
+process.stdout.write(
+  JSON.stringify({ name: 'tema-demo', files, projectSettings: { framework: null }, target: 'production' }),
+);

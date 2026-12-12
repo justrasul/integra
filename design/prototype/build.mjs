@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadBrand, PackError, recolour } from './cobrand.mjs';
 import { groups, screens, ui } from './site.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -25,63 +26,14 @@ const slugByFile = Object.fromEntries(screens.map((s) => [s.file, s.slug]));
 // --- Co-brand pack (optional) --------------------------------------------------------------------
 
 const repoRoot = path.resolve(here, '../..');
-const MIME = { '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
-const HEX6 = /^#[0-9a-f]{6}$/i;
-const longHex = (h) => (h.length === 4 ? `#${h[1]}${h[1]}${h[2]}${h[2]}${h[3]}${h[3]}` : h).toUpperCase();
-
-function loadBrand(dirSetting) {
-  if (!dirSetting) return null;
-  const dir = path.resolve(repoRoot, dirSetting);
-  const where = path.join(dir, 'cobrand.json');
-  const cfg = JSON.parse(fs.readFileSync(where, 'utf8'));
-  const fail = (msg) => { throw new Error(`${where}: ${msg}`); };
-  if (typeof cfg.name !== 'string' || !cfg.name.trim()) fail('"name" must be a non-empty string');
-  const proto = cfg.prototype || {};
-  // A file named by the pack must sit in the pack folder itself.
-  const packFile = (name, field) => {
-    if (typeof name !== 'string' || !name || path.basename(name) !== name) fail(`${field} must be a file name in the pack folder`);
-    return path.join(dir, name);
-  };
-  // prototype.logo may name lighter copies of the logos for the site; the app reads logo.
-  const logo = (key) => {
-    const field = proto.logo && proto.logo[key] ? `prototype.logo.${key}` : `logo.${key}`;
-    const file = packFile(proto.logo && proto.logo[key] ? proto.logo[key] : cfg.logo && cfg.logo[key], field);
-    const mime = MIME[path.extname(file).toLowerCase()] || fail(`${field}: unsupported image type`);
-    const data = fs.readFileSync(file);
-    // Intrinsic size from the PNG header keeps the layout stable while the image decodes.
-    const size = mime === 'image/png' ? { w: data.readUInt32BE(16), h: data.readUInt32BE(20) } : null;
-    return { src: `data:${mime};base64,${data.toString('base64')}`, size };
-  };
-  const remap = {};
-  for (const [from, to] of Object.entries(proto.remap || {})) {
-    const a = longHex(from), b = longHex(to);
-    if (!HEX6.test(a) || !HEX6.test(b)) fail(`prototype.remap: "${from}": "${to}" is not a pair of #rgb or #rrggbb colours`);
-    remap[a] = b;
-  }
-  const book = proto.brandbook ? fs.readFileSync(packFile(proto.brandbook, 'prototype.brandbook'), 'utf8') : null;
-  return { name: cfg.name.trim(), onLight: logo('onLight'), onDark: logo('onDark'), remap, book };
-}
-
-const brand = loadBrand(process.env.TEMA_BRAND_DIR);
-
-// Colour remap over generated text: #rgb, #rgba, #rrggbb, #rrggbbaa and rgb()/rgba() with integer
-// channels, matched case-insensitively. Alpha and the original letter case are kept.
-function recolour(text, remap) {
-  if (!Object.keys(remap).length) return text;
-  const toRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const byRgb = new Map(Object.entries(remap).map(([a, b]) => [toRgb(a).join(','), toRgb(b)]));
-  return text
-    .replace(/(?<![&\w])#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])/gi, (m, h) => {
-      const full = h.length <= 4 ? [...h].map((c) => c + c).join('') : h;
-      const to = remap[`#${full.slice(0, 6).toUpperCase()}`];
-      if (!to) return m;
-      const res = to + full.slice(6).toUpperCase();
-      return /[a-f]/.test(h) && h === h.toLowerCase() ? res.toLowerCase() : res;
-    })
-    .replace(/\b(rgba?\(\s*)(\d{1,3})(\s*,\s*|\s+)(\d{1,3})(\s*,\s*|\s+)(\d{1,3})(?=\s*[,/)])/gi, (m, fn, r, s1, g, s2, b) => {
-      const to = byRgb.get(`${+r},${+g},${+b}`);
-      return to ? `${fn}${to[0]}${s1}${to[1]}${s2}${to[2]}` : m;
-    });
+let brand;
+try {
+  brand = loadBrand(process.env.TEMA_BRAND_DIR, repoRoot);
+} catch (err) {
+  if (!(err instanceof PackError)) throw err;
+  // A bad pack stops the build before dist/ is touched, with one line that names the file.
+  console.error(`build.mjs: brand pack: ${err.message}`);
+  process.exit(1);
 }
 
 // --- Template parser -----------------------------------------------------------------------------
@@ -101,15 +53,16 @@ function parse(src, file) {
   const top = () => stack[stack.length - 1];
   const text = (s) => {
     if (!s) return;
-    if (!s.trim()) { if (!s.includes('\n')) top().c.push(' '); return; }
+    if (!s.trim()) {
+      if (!s.includes('\n')) top().c.push(' ');
+      return;
+    }
     top().c.push(s.replace(/^\s*\n\s*/, '').replace(/\s*\n\s*$/, ''));
   };
   let last = 0;
-  let m;
-  TAG.lastIndex = 0;
-  while ((m = TAG.exec(src))) {
+  for (const m of src.matchAll(TAG)) {
     text(src.slice(last, m.index));
-    last = TAG.lastIndex;
+    last = m.index + m[0].length;
     const [, closing, name, attrSrc, selfClose] = m;
     if (closing) {
       const open = stack.pop();
@@ -117,9 +70,7 @@ function parse(src, file) {
       continue;
     }
     const a = {};
-    let am;
-    ATTR.lastIndex = 0;
-    while ((am = ATTR.exec(attrSrc))) a[am[1]] = am[2] === undefined ? '' : am[2];
+    for (const am of attrSrc.matchAll(ATTR)) a[am[1]] = am[2] === undefined ? '' : am[2];
     let node;
     if (name === 'sc-if') node = { i: hole(a.value, file), c: [] };
     else if (name === 'sc-for') node = { f: hole(a.list, file), as: a.as, c: [] };
@@ -152,14 +103,20 @@ function walk(nodes, fn) {
   }
 }
 
-const addClass = (n, c) => { n.a.class = n.a.class ? `${n.a.class} ${c}` : c; };
+const addClass = (n, c) => {
+  n.a.class = n.a.class ? `${n.a.class} ${c}` : c;
+};
 
 // --- Pages ---------------------------------------------------------------------------------------
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-const inlineJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, '');
+const inlineJson = (v) =>
+  JSON.stringify(v)
+    .replace(/</g, '\\u003c')
+    .replace(/[\u2028\u2029]/g, '');
 
-const FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>';
+const FONTS =
+  '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>';
 const HEAD = (title) => `<!doctype html>
 <html lang="ru">
 <head>
@@ -173,9 +130,12 @@ ${FONTS}`;
 // Co-brand fragments. Every one is empty (or the plain TEMA markup) without a brand pack, so the
 // plain build stays byte-for-byte the same. Colours are written in the TEMA palette; the pack's
 // remap recolours them together with everything else.
-const img = (logo, alt) => `<img src="${logo.src}" alt="${esc(alt)}"${logo.size ? ` width="${logo.size.w}" height="${logo.size.h}"` : ''}>`;
-const B = !brand ? { css: '', top: '<div class="mark">TEMA</div>', hero: '', sheet: '', foot: '', screen: '', shell: '' } : {
-  css: `.brandline{display:flex;align-items:center;gap:12px;min-width:0}
+const img = (logo, alt) =>
+  `<img src="${logo.src}" alt="${esc(alt)}"${logo.size ? ` width="${logo.size.w}" height="${logo.size.h}"` : ''}>`;
+const B = !brand
+  ? { css: '', top: '<div class="mark">TEMA</div>', hero: '', sheet: '', foot: '', screen: '', shell: '' }
+  : {
+      css: `.brandline{display:flex;align-items:center;gap:12px;min-width:0}
 .cb{display:inline-flex;align-items:center;gap:8px;font:400 12px/16px 'IBM Plex Sans',system-ui,sans-serif;color:#9DB3BD;white-space:nowrap}
 .cb img{display:block;width:auto;height:16px}
 .cb-rule{flex:none;width:1px;height:20px;background:#4F6B78}
@@ -184,13 +144,16 @@ const B = !brand ? { css: '', top: '<div class="mark">TEMA</div>', hero: '', she
 .cb-foot .mark{font-size:15px;line-height:20px;color:#0C2C3A}
 .cb-foot .cb{color:#4F616B}.cb-foot .cb img{height:18px}
 @media (max-width:480px){.top .cb-by{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
+@media (max-width:359px){.top .brandline{gap:8px}.top .cb-rule{display:none}.top .cb img{height:14px}}
 `,
-  top: `<div class="brandline"><div class="mark">TEMA</div><span class="cb-rule" aria-hidden="true"></span><span class="cb"><span class="cb-by" data-t="brandPoweredBy"></span>${img(brand.onDark, brand.name)}</span></div>`,
-  hero: `<div class="cb"><span data-t="brandPoweredBy"></span>${img(brand.onDark, brand.name)}</div>\n`,
-  sheet: brand.book ? '<h2 data-t="brandGroup"></h2><div class="grid"><a class="card" href="brand"><div class="card-top"><span class="num" aria-hidden="true">Aa</span><span data-t="brandKind"></span></div><b data-t="brandCard"></b><p data-t="brandCardSub"></p></a></div>' : '',
-  foot: `<div class="cb-foot"><span class="mark">TEMA</span><span class="cb"><span data-t="brandPoweredBy"></span>${img(brand.onLight, brand.name)}</span></div>`,
-  // The presenter bar is built by runtime.js; this adds the lockup next to the TEMA mark.
-  screen: `(function () {
+      top: `<div class="brandline"><div class="mark">TEMA</div><span class="cb-rule" aria-hidden="true"></span><span class="cb"><span class="cb-by" data-t="brandPoweredBy"></span>${img(brand.onDark, brand.name)}</span></div>`,
+      hero: `<div class="cb"><span data-t="brandPoweredBy"></span>${img(brand.onDark, brand.name)}</div>\n`,
+      sheet: brand.book
+        ? '<h2 data-t="brandGroup"></h2><div class="grid"><a class="card" href="brand"><div class="card-top"><span class="num" aria-hidden="true">Aa</span><span data-t="brandKind"></span></div><b data-t="brandCard"></b><p data-t="brandCardSub"></p></a></div>'
+        : '',
+      foot: `<div class="cb-foot"><span class="mark">TEMA</span><span class="cb"><span data-t="brandPoweredBy"></span>${img(brand.onLight, brand.name)}</span></div>`,
+      // The presenter bar is built by runtime.js; this adds the lockup next to the TEMA mark.
+      screen: `(function () {
   var bar = document.querySelector('.ts-bar');
   if (!bar) return;
   var box = document.createElement('span'), by = document.createElement('span'), logo = new Image();
@@ -206,23 +169,30 @@ const B = !brand ? { css: '', top: '<div class="mark">TEMA</div>', hero: '', she
   new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 })();
 `,
-  shell: `
+      shell: `
 /* Co-brand lockup in the presenter bar, added by build.mjs when a brand pack is set. */
 .ts-cobrand { flex: none; display: flex; align-items: center; gap: 8px; margin: 0 6px; color: #9DB3BD; font: 400 12px/16px 'IBM Plex Sans', system-ui, sans-serif; white-space: nowrap; }
 .ts-cobrand::before { content: ''; flex: none; width: 1px; height: 18px; margin-right: 2px; background: #4F6B78; }
 .ts-cobrand img { display: block; width: auto; height: 14px; }
-/* On a phone the lockup shrinks to the logo ("Powered by" stays for screen readers) and the screen
-   counter, also shown in the notes, gives its room to the screen title. */
+/* The lockup takes its room from the screen title, so the bar gives back what is also shown
+   elsewhere: "‹ All screens" below 800 px (the TEMA mark keeps the link home), the screen counter
+   below 700 px (it is in the notes too) and, on a desktop, the "fictional data" label shrinks
+   before the title does. On a phone the lockup shrinks to the logo; "Powered by" stays for screen
+   readers. With these rules the title never has less room than in the plain build. */
+.ts-demo { flex-shrink: 1000; }
+@media (max-width: 799px) {
+  .ts-all { display: none; }
+}
+@media (max-width: 699px) {
+  .ts-num { display: none; }
+}
 @media (max-width: 599px) {
-  .ts-cobrand { margin: 0 4px 0 6px; }
+  .ts-cobrand { margin: 0 0 0 2px; }
   .ts-cobrand::before { display: none; }
   .ts-cobrand-by { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-@media (max-width: 420px) {
-  .ts-num { display: none; }
-}
 `,
-};
+    };
 
 function buildScreen(s) {
   const file = `${s.file}.dc.html`;
@@ -246,7 +216,9 @@ function buildScreen(s) {
     root.a.style = root.a.style.replace('min-height: 100vh', `min-height: calc(100vh - ${BAR}px)`);
   }
   // Bottom bars stay in view while the screen scrolls.
-  walk(tpl, (n) => { if (/^margin-top: auto;/.test(n.a.style || '')) addClass(n, 'tema-dock'); });
+  walk(tpl, (n) => {
+    if (/^margin-top: auto;/.test(n.a.style || '')) addClass(n, 'tema-dock');
+  });
 
   const props = {};
   for (const [k, v] of Object.entries(JSON.parse(logic[1]))) if (!k.startsWith('$')) props[k] = v.default;
@@ -382,7 +354,8 @@ ${B.hero}</div>
 // --- Write ---------------------------------------------------------------------------------------
 
 // With a brand pack every generated text file goes through the colour remap.
-const emit = (name, text) => fs.writeFileSync(path.join(out, name), brand ? recolour(text, brand.remap) : text);
+const emit = (name, text) =>
+  fs.writeFileSync(path.join(out, name), brand ? recolour(text, brand.remap) : text);
 // The co-brand strings in site.mjs (keys starting with "brand") ship only with a brand pack.
 const siteUi = brand ? ui : Object.fromEntries(Object.entries(ui).filter(([k]) => !k.startsWith('brand')));
 
@@ -399,9 +372,18 @@ if (brand) {
   fs.copyFileSync(path.join(here, 'runtime.js'), path.join(out, 'runtime.js'));
   fs.copyFileSync(path.join(here, 'shell.css'), path.join(out, 'shell.css'));
 }
-fs.writeFileSync(path.join(out, 'vercel.json'), `${JSON.stringify({
-  cleanUrls: true,
-  trailingSlash: false,
-  headers: [{ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }],
-}, null, 2)}\n`);
-console.log(`built ${screens.length} screens + index${brand ? ` with a co-brand pack${brand.book ? ' and a brand page' : ''}` : ''} into ${out}`);
+fs.writeFileSync(
+  path.join(out, 'vercel.json'),
+  `${JSON.stringify(
+    {
+      cleanUrls: true,
+      trailingSlash: false,
+      headers: [{ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }],
+    },
+    null,
+    2,
+  )}\n`,
+);
+console.log(
+  `built ${screens.length} screens + index${brand ? ` with a co-brand pack${brand.book ? ' and a brand page' : ''}` : ''} into ${out}`,
+);
