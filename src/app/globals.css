@@ -5,7 +5,7 @@
  * Fonts are self-hosted: src/modules/i18n/fonts.css (imported by the root layout) defines the
  * --tema-font-* variables used below.
  */
-@import 'tailwindcss' source('../');
+@import "tailwindcss" source('../');
 
 @theme {
   --font-display: var(--tema-font-display);
@@ -96,8 +96,8 @@
     font-family: var(--font-mono);
   }
 
-  input[type='checkbox'],
-  input[type='radio'] {
+  input[type="checkbox"],
+  input[type="radio"] {
     inline-size: 22px;
     block-size: 22px;
     margin: 0;
@@ -143,7 +143,7 @@
   }
 
   .btn:disabled,
-  .btn[aria-disabled='true'] {
+  .btn[aria-disabled="true"] {
     cursor: not-allowed;
     opacity: 0.6;
   }
@@ -237,7 +237,7 @@
     line-height: 1.5rem;
   }
 
-  .input[aria-invalid='true'] {
+  .input[aria-invalid="true"] {
     border-color: var(--color-bad);
     border-width: 2px;
   }
@@ -392,7 +392,7 @@
     border-color: var(--color-ink-900);
   }
 
-  .tab[aria-current='page'] {
+  .tab[aria-current="page"] {
     background: var(--color-ink-900);
     border-color: var(--color-ink-900);
     color: var(--color-on-ink);

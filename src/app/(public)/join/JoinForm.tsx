@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ActionState } from '@/app/_lib/action-state';
 import { FieldError, FormMessage } from '@/components/FormMessage';
 import { SubmitButton } from '@/components/SubmitButton';
+import { useFormAction } from '@/components/useFormAction';
 import { checkCodeAction, joinAction } from './actions';
 
 const IDLE_CODE: ActionState<{ code: string }> = { status: 'idle' };
@@ -14,8 +15,8 @@ const IDLE: ActionState = { status: 'idle' };
 export function JoinForm({ minPassword, maxPassword }: { minPassword: number; maxPassword: number }) {
   const t = useTranslations('auth');
   const tc = useTranslations('common');
-  const [checked, checkAction] = useActionState(checkCodeAction, IDLE_CODE);
-  const [joined, join] = useActionState(joinAction, IDLE);
+  const [checked, onCheck, checking] = useFormAction(checkCodeAction, IDLE_CODE);
+  const [joined, onJoin, joining] = useFormAction(joinAction, IDLE);
   const [code, setCode] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
 
@@ -37,7 +38,7 @@ export function JoinForm({ minPassword, maxPassword }: { minPassword: number; ma
       <p className="mt-1 text-muted">{code ? t('join.accountIntro') : t('join.intro')}</p>
 
       {code === null ? (
-        <form action={checkAction} className="mt-5 flex flex-col gap-4" noValidate data-testid="join-code-form">
+        <form onSubmit={onCheck} className="mt-5 flex flex-col gap-4" noValidate data-testid="join-code-form">
           <FormMessage state={checked} testId="join-code-error" />
           <div className="field">
             <label htmlFor="join-code" className="label">
@@ -63,7 +64,7 @@ export function JoinForm({ minPassword, maxPassword }: { minPassword: number; ma
             </p>
             <FieldError id="join-code-msg" message={checked.fields?.code} />
           </div>
-          <SubmitButton pendingText={tc('state.loading')} testId="join-code-submit">
+          <SubmitButton pendingText={tc('state.loading')} pending={checking} testId="join-code-submit">
             {t('join.submit')}
           </SubmitButton>
           <p className="text-[0.9375rem]">
@@ -71,7 +72,12 @@ export function JoinForm({ minPassword, maxPassword }: { minPassword: number; ma
           </p>
         </form>
       ) : (
-        <form action={join} className="mt-5 flex flex-col gap-5" noValidate data-testid="join-account-form">
+        <form
+          onSubmit={onJoin}
+          className="mt-5 flex flex-col gap-5"
+          noValidate
+          data-testid="join-account-form"
+        >
           <p role="status" className="notice notice-ok flex flex-wrap items-center justify-between gap-2">
             <span>{t('join.codeAccepted')}</span>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCode(null)}>
@@ -187,7 +193,7 @@ export function JoinForm({ minPassword, maxPassword }: { minPassword: number; ma
             </div>
           </fieldset>
 
-          <SubmitButton pendingText={t('join.creating')} testId="join-submit">
+          <SubmitButton pendingText={t('join.creating')} pending={joining} testId="join-submit">
             {t('join.create')}
           </SubmitButton>
         </form>

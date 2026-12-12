@@ -19,7 +19,9 @@
     "name": "Атауы",
     "company": "Компания",
     "status": "Күйі",
-    "updated": "Өзгертілді"
+    "updated": "Өзгертілді",
+    "revision": "Редакция",
+    "actions": "Әрекеттер"
   },
   "fields": {
     "code": "Код",

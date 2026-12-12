@@ -14,7 +14,9 @@
     "title": "Propose a new version",
     "noteLabel": "What changes and why",
     "submit": "Send for approval",
-    "done": "Version {version, number} proposed. It takes effect after a second person approves it."
+    "done": "Version {version, number} proposed. It takes effect after a second person approves it.",
+    "contentLabel": "Settings document (JSON)",
+    "contentHint": "Change only the values. Every field is checked before the version is saved."
   },
   "approve": {
     "action": "Approve",

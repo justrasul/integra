@@ -11,5 +11,6 @@
   "openMenu": "Мәзірді ашу",
   "closeMenu": "Мәзірді жабу",
   "account": "Тіркелгі",
-  "signedInAs": "Сіз {name} ретінде кірдіңіз"
+  "signedInAs": "Сіз {name} ретінде кірдіңіз",
+  "security": "Қауіпсіздік"
 }

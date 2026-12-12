@@ -14,7 +14,7 @@ export async function AppHeader({ actor, showNav = true }: { actor: Actor; showN
     ? navItems((action) => can(actor, action)).map((item) => ({ ...item, label: t(item.key) }))
     : [];
   return (
-    <header className="bg-ink-900 text-on-ink">
+    <header className="bg-ink-900 text-on-ink print:hidden">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
         <ProductMark href="/home" />
         <div className="order-3 w-full lg:order-2 lg:w-auto lg:flex-1">

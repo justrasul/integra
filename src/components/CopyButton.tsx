@@ -30,7 +30,12 @@ export function CopyButton({
   }
   return (
     <span className="inline-flex items-center gap-2">
-      <button type="button" onClick={copy} data-testid={testId} className={`btn btn-secondary btn-sm ${className}`}>
+      <button
+        type="button"
+        onClick={copy}
+        data-testid={testId}
+        className={`btn btn-secondary btn-sm ${className}`}
+      >
         {label ?? t('copy')}
       </button>
       <span role="status" className="text-[0.8125rem] font-semibold text-ok">

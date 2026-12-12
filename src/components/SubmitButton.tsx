@@ -12,6 +12,7 @@ export function SubmitButton({
   testId,
   name,
   value,
+  pending: pendingProp,
 }: {
   children: ReactNode;
   pendingText: string;
@@ -20,8 +21,11 @@ export function SubmitButton({
   testId?: string;
   name?: string;
   value?: string;
+  /** For forms that dispatch from onSubmit (useFormAction): the action's pending state. */
+  pending?: boolean;
 }) {
-  const { pending } = useFormStatus();
+  const status = useFormStatus();
+  const pending = pendingProp ?? status.pending;
   return (
     <button
       type="submit"

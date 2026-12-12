@@ -17,7 +17,10 @@
     "userKind": "Who will use it",
     "external": "Someone outside the holding",
     "employee": "An employee",
-    "submit": "Issue the code"
+    "submit": "Issue the code",
+    "validForDays": "Valid for, in days",
+    "validForDaysHint": "Leave empty to use the current setting: {days, plural, one {# day} other {# days}}.",
+    "localeAuthorChooses": "The author chooses"
   },
   "issued": {
     "title": "The code is ready",
@@ -35,7 +38,9 @@
       "status": "Status",
       "uses": "Uses",
       "expires": "Expires",
-      "issuedBy": "Issued by"
+      "issuedBy": "Issued by",
+      "company": "Company",
+      "actions": "Actions"
     }
   },
   "hint": "Ends in {hint}",
@@ -54,5 +59,5 @@
     "confirm": "Revoke this code? Nobody will be able to use it after this.",
     "done": "Code revoked."
   },
-  "afterSignIn": "After the first sign-in the author sets their own password or passkey."
+  "afterSignIn": "With this code the author creates an account and sets their own password."
 }

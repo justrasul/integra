@@ -1,6 +1,6 @@
 {
   "title": "‏‮Audit‬‏ ‏‮log‬‏",
-  "subtitle": "‏‮Every‬‏ ‏‮action‬‏ ‏‮is‬‏ ‏‮recorded.‬‏ ‏‮A‬‏ ‏‮record‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮edited:‬‏ ‏‮a‬‏ ‏‮correction‬‏ ‏‮is‬‏ ‏‮a‬‏ ‏‮new‬‏ ‏‮record.‬‏",
+  "subtitle": "‏‮Every‬‏ ‏‮action‬‏ ‏‮is‬‏ ‏‮recorded‬‏ ‏‮in‬‏ ‏‮a‬‏ ‏‮tamper-evident‬‏ ‏‮chain:‬‏ ‏‮each‬‏ ‏‮record‬‏ ‏‮carries‬‏ ‏‮the‬‏ ‏‮hash‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮one‬‏ ‏‮before‬‏ ‏‮it,‬‏ ‏‮so‬‏ ‏‮a‬‏ ‏‮change‬‏ ‏‮made‬‏ ‏‮afterwards‬‏ ‏‮shows‬‏ ‏‮up‬‏ ‏‮when‬‏ ‏‮the‬‏ ‏‮chain‬‏ ‏‮is‬‏ ‏‮checked.‬‏",
   "empty": "‏‮No‬‏ ‏‮records‬‏ ‏‮yet.‬‏",
   "columns": {
     "seq": "‏‮No.‬‏",
@@ -31,14 +31,26 @@
     "intact": "‏‮The‬‏ ‏‮chain‬‏ ‏‮is‬‏ ‏‮intact‬‏",
     "broken": "‏‮The‬‏ ‏‮chain‬‏ ‏‮is‬‏ ‏‮broken‬‏",
     "notChecked": "‏‮Not‬‏ ‏‮checked‬‏ ‏‮yet‬‏",
-    "lastChecked": "‏‮Last‬‏ ‏‮checked‬‏ {when}"
+    "lastChecked": "‏‮Last‬‏ ‏‮checked‬‏ {when}",
+    "company": "‏‮Company‬‏",
+    "records": "‏‮Records‬‏",
+    "lastRecord": "‏‮Last‬‏ ‏‮record‬‏",
+    "head": "‏‮Latest‬‏ ‏‮hash‬‏"
   },
   "verify": {
     "action": "‏‮Check‬‏ ‏‮the‬‏ ‏‮chain‬‏ ‏‮now‬‏",
     "running": "‏‮Checking…‬‏",
     "ok": "‏‮Checked‬‏ {count,plural,zero{# ‏‮records‬‏} one{# ‏‮record‬‏} two{# ‏‮records‬‏} few{# ‏‮records‬‏} many{# ‏‮records‬‏} other{# ‏‮records‬‏}}‏‮.‬‏ ‏‮No‬‏ ‏‮mismatches.‬‏",
     "failed": "‏‮Mismatch‬‏ ‏‮at‬‏ ‏‮record‬‏ {seq}‏‮.‬‏ ‏‮This‬‏ ‏‮record‬‏ ‏‮or‬‏ ‏‮an‬‏ ‏‮earlier‬‏ ‏‮one‬‏ ‏‮was‬‏ ‏‮changed‬‏ ‏‮after‬‏ ‏‮it‬‏ ‏‮was‬‏ ‏‮written.‬‏ ‏‮Tell‬‏ ‏‮the‬‏ ‏‮auditor‬‏ ‏‮now.‬‏",
-    "error": "‏‮The‬‏ ‏‮check‬‏ ‏‮could‬‏ ‏‮not‬‏ ‏‮be‬‏ ‏‮completed.‬‏ ‏‮Try‬‏ ‏‮again.‬‏"
+    "error": "‏‮The‬‏ ‏‮check‬‏ ‏‮could‬‏ ‏‮not‬‏ ‏‮be‬‏ ‏‮completed.‬‏ ‏‮Try‬‏ ‏‮again.‬‏",
+    "problemCount": "{count,plural,zero{# ‏‮problems‬‏} one{# ‏‮problem‬‏} two{# ‏‮problems‬‏} few{# ‏‮problems‬‏} many{# ‏‮problems‬‏} other{# ‏‮problems‬‏}} ‏‮found.‬‏ ‏‮Tell‬‏ ‏‮the‬‏ ‏‮auditor‬‏ ‏‮now.‬‏",
+    "problemKinds": {
+      "chain": "‏‮A‬‏ ‏‮record‬‏ ‏‮or‬‏ ‏‮the‬‏ ‏‮link‬‏ ‏‮between‬‏ ‏‮two‬‏ ‏‮records‬‏ ‏‮does‬‏ ‏‮not‬‏ ‏‮match.‬‏",
+      "reads": "‏‮A‬‏ ‏‮batch‬‏ ‏‮of‬‏ ‏‮view‬‏ ‏‮records‬‏ ‏‮does‬‏ ‏‮not‬‏ ‏‮match.‬‏",
+      "anchor": "‏‮A‬‏ ‏‮checkpoint‬‏ ‏‮does‬‏ ‏‮not‬‏ ‏‮match.‬‏",
+      "witness": "‏‮The‬‏ ‏‮copy‬‏ ‏‮kept‬‏ ‏‮outside‬‏ ‏‮the‬‏ ‏‮system‬‏ ‏‮could‬‏ ‏‮not‬‏ ‏‮be‬‏ ‏‮compared.‬‏",
+      "other": "‏‮Another‬‏ ‏‮problem.‬‏"
+    }
   },
   "checkpoint": {
     "title": "‏‮Checkpoints‬‏",
@@ -48,7 +60,8 @@
     "created": "‏‮Checkpoint‬‏ ‏‮created.‬‏",
     "shortCode": "‏‮Checkpoint‬‏ ‏‮code‬‏",
     "shortCodeHint": "‏‮Compare‬‏ ‏‮this‬‏ ‏‮code‬‏ ‏‮with‬‏ ‏‮the‬‏ ‏‮copy‬‏ ‏‮kept‬‏ ‏‮outside‬‏ ‏‮the‬‏ ‏‮system.‬‏ ‏‮If‬‏ ‏‮they‬‏ ‏‮differ,‬‏ ‏‮the‬‏ ‏‮log‬‏ ‏‮was‬‏ ‏‮changed.‬‏",
-    "witnesses": "‏‮Where‬‏ ‏‮the‬‏ ‏‮checkpoint‬‏ ‏‮copies‬‏ ‏‮are‬‏ ‏‮kept‬‏"
+    "witnesses": "‏‮Where‬‏ ‏‮the‬‏ ‏‮checkpoint‬‏ ‏‮copies‬‏ ‏‮are‬‏ ‏‮kept‬‏",
+    "print": "‏‮Print‬‏"
   },
   "note": "‏‮The‬‏ ‏‮log‬‏ ‏‮cannot‬‏ ‏‮promise‬‏ ‏‮that‬‏ ‏‮nobody‬‏ ‏‮will‬‏ ‏‮ever‬‏ ‏‮try‬‏ ‏‮to‬‏ ‏‮change‬‏ ‏‮it.‬‏ ‏‮It‬‏ ‏‮guarantees‬‏ ‏‮that‬‏ ‏‮any‬‏ ‏‮change‬‏ ‏‮made‬‏ ‏‮after‬‏ ‏‮the‬‏ ‏‮fact‬‏ ‏‮will‬‏ ‏‮be‬‏ ‏‮visible.‬‏",
   "actions": {
@@ -99,5 +112,10 @@
     "system": {
       "seeded": "‏‮Demo‬‏ ‏‮data‬‏ ‏‮loaded‬‏"
     }
+  },
+  "entries": {
+    "title": "‏‮Records‬‏",
+    "allCompanies": "‏‮All‬‏ ‏‮companies‬‏",
+    "newest": "‏‮Newest‬‏ ‏‮records‬‏"
   }
 }

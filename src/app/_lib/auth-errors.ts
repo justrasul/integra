@@ -5,6 +5,7 @@
 export type AuthErrorKey =
   | 'errors.invalidCredentials'
   | 'errors.invalidCode'
+  | 'errors.invalidPassword'
   | 'errors.accountBlocked'
   | 'errors.tooManyAttempts'
   | 'errors.secondFactorRequired'

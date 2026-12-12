@@ -160,6 +160,7 @@ export function TwoFactorPanel({ enabled, staff }: { enabled: boolean; staff: bo
             </label>
             <input
               id="regen-password"
+              data-testid="backup-codes-password"
               type="password"
               autoComplete="current-password"
               required
@@ -168,7 +169,12 @@ export function TwoFactorPanel({ enabled, staff }: { enabled: boolean; staff: bo
               className="input"
             />
           </div>
-          <button type="submit" className="btn btn-secondary self-start" disabled={pending}>
+          <button
+            type="submit"
+            className="btn btn-secondary self-start"
+            disabled={pending}
+            data-testid="backup-codes-regenerate"
+          >
             {pending ? tc('state.loading') : t('twoFactor.backupCodes.regenerate')}
           </button>
         </form>
@@ -219,7 +225,11 @@ export function TwoFactorPanel({ enabled, staff }: { enabled: boolean; staff: bo
         <div className="mt-5 flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <p className="label">{t('twoFactor.setup.manualKey')}</p>
-            <p className="mono rounded-[12px] bg-canvas p-3 text-lg break-all" dir="ltr" data-testid="totp-secret">
+            <p
+              className="mono rounded-[12px] bg-canvas p-3 text-lg break-all"
+              dir="ltr"
+              data-testid="totp-secret"
+            >
               {details ? groupKey(details.secret) : ''}
             </p>
             {details?.account ? (

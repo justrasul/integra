@@ -11,5 +11,6 @@
   "openMenu": "Открыть меню",
   "closeMenu": "Закрыть меню",
   "account": "Учётная запись",
-  "signedInAs": "Вы вошли как {name}"
+  "signedInAs": "Вы вошли как {name}",
+  "security": "Безопасность"
 }

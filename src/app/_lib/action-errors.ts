@@ -31,10 +31,7 @@ export async function errorState<D = undefined>(err: unknown, context: string): 
 }
 
 /** The same for the join form, which must not reveal whether a code or an e-mail exists. */
-export async function joinErrorState<D = undefined>(
-  err: unknown,
-  step: JoinStep,
-): Promise<ActionState<D>> {
+export async function joinErrorState<D = undefined>(err: unknown, step: JoinStep): Promise<ActionState<D>> {
   const locale = await getLocale();
   return toState(locale, anonymiseJoinError(describe(err, `join:${step}`), step));
 }

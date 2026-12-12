@@ -1,6 +1,7 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import { setLocaleAction } from '@/app/_lib/shell-actions';
 import { listLocales } from '@/modules/i18n';
+import { Disclosure } from './Disclosure';
 
 /**
  * Language choice: English, Russian and Kazakh; the test locales en-XA and ar-XB outside production
@@ -17,7 +18,7 @@ export async function LanguageSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'lig
       ? 'border-ink-600 text-on-ink hover:border-on-ink-muted'
       : 'border-field text-text hover:border-ink-900 bg-surface';
   return (
-    <details className="group relative">
+    <Disclosure className="group relative">
       <summary
         data-testid="language-switcher"
         className={`flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-[12px] border-[1.5px] px-3 font-semibold [&::-webkit-details-marker]:hidden ${summaryTone}`}
@@ -50,6 +51,6 @@ export async function LanguageSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'lig
           </button>
         ))}
       </form>
-    </details>
+    </Disclosure>
   );
 }

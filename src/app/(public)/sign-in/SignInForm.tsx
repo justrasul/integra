@@ -98,10 +98,10 @@ export function SignInForm({
     event.preventDefault();
     setPending(true);
     setError(null);
-    const answer = await authCall(
-      useBackup ? '/two-factor/verify-backup-code' : '/two-factor/verify-totp',
-      { code: code.trim(), trustDevice: false },
-    );
+    const answer = await authCall(useBackup ? '/two-factor/verify-backup-code' : '/two-factor/verify-totp', {
+      code: code.trim(),
+      trustDevice: false,
+    });
     setPending(false);
     if (answer.ok) {
       done();
@@ -126,7 +126,9 @@ export function SignInForm({
         publicKey: toRequestOptions(options.data),
       })) as PublicKeyCredential | null;
       if (!credential) throw new Error('cancelled');
-      const answer = await authCall('/passkey/verify-authentication', { response: credentialToJSON(credential) });
+      const answer = await authCall('/passkey/verify-authentication', {
+        response: credentialToJSON(credential),
+      });
       if (!answer.ok) {
         setError(authErrorKey(answer.status, answer.code, 'errors.passkeyFailed'));
         return;

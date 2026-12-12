@@ -23,7 +23,8 @@
     "done": "Done",
     "apply": "Apply",
     "showMore": "Show more",
-    "showLess": "Show less"
+    "showLess": "Show less",
+    "copyManually": "Select the text and copy it by hand."
   },
   "state": {
     "loading": "Loading…",
@@ -80,5 +81,40 @@
     "protocol_office": "Protocol office",
     "auditor": "Auditor",
     "finance_confirmer": "Finance confirmer"
+  },
+  "pages": {
+    "forbidden": {
+      "title": "No access"
+    },
+    "notFound": {
+      "title": "Page not found"
+    },
+    "error": {
+      "title": "Something went wrong"
+    }
+  },
+  "home": {
+    "staffTitle": "What you can do here",
+    "staffIntro": "The tools of your role. Every change is recorded in the audit log.",
+    "cards": {
+      "dictionaries": "Companies, business lines, departments, rejection reasons, stages and deadlines.",
+      "accessCodes": "Codes that let people from outside the holding create an account.",
+      "auditLog": "Who did what and when, with a check that nothing was changed afterwards.",
+      "settings": "Thresholds, weights and deadlines. A change takes effect after a second person approves it."
+    },
+    "noTools": "Your role has no office tools yet.",
+    "intakeNext": "Submitting topics by voice and files comes in the next release.",
+    "authorTitle": "Welcome",
+    "authorIntro": "Your account is ready. Here is what happens next.",
+    "nextTitle": "What happens next",
+    "nextStep1": "You describe your proposal by voice or in writing and attach files.",
+    "nextStep2": "A staff member reviews it. AI may prepare a summary card; a person always decides.",
+    "nextStep3": "You see the answer and its reason here.",
+    "intakeNextAuthor": "Submitting a topic opens in the next release.",
+    "consentTitle": "Your consent",
+    "consentPersonalData": "You consented to the processing of your personal data to review your proposals. The data is stored in Kazakhstan.",
+    "choiceAi": "You agreed that AI reads your topic first and prepares a card. A person always decides.",
+    "choiceNoAi": "You asked for your topics to be reviewed without AI. A staff member fills in the card by hand.",
+    "changeChoice": "To change these choices, contact the protocol office."
   }
 }

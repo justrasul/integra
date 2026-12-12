@@ -108,7 +108,7 @@ function int(raw: string | undefined): number | string | undefined {
   return Number.isFinite(n) ? n : raw;
 }
 
-function valueOf(field: FormField, form: FormValues): unknown {
+function fieldValue(field: FormField, form: FormValues): unknown {
   const raw = text(form, field.name);
   switch (field.type) {
     case 'name': {
@@ -135,7 +135,7 @@ function valueOf(field: FormField, form: FormValues): unknown {
 function inputFrom(fields: readonly FormField[], form: FormValues): Record<string, unknown> {
   const input: Record<string, unknown> = {};
   for (const field of fields) {
-    const value = valueOf(field, form);
+    const value = fieldValue(field, form);
     if (value === undefined && field.type === 'optionalInt') continue;
     input[field.name] = value;
   }

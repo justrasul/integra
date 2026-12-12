@@ -18,7 +18,12 @@ async function requestContext() {
   const h = new Headers(await headers());
   const service = getAuthService();
   const id = h.get('x-request-id');
-  return { h, service, clientAddress: service.clientAddress(h), requestId: id && REQUEST_ID.test(id) ? id : null };
+  return {
+    h,
+    service,
+    clientAddress: service.clientAddress(h),
+    requestId: id && REQUEST_ID.test(id) ? id : null,
+  };
 }
 
 function field(formData: FormData, name: string): string {

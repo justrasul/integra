@@ -19,7 +19,9 @@
     "name": "Name",
     "company": "Company",
     "status": "Status",
-    "updated": "Updated"
+    "updated": "Updated",
+    "revision": "Revision",
+    "actions": "Actions"
   },
   "fields": {
     "code": "Code",

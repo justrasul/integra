@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { signOutAction } from '@/app/_lib/shell-actions';
 import type { Actor } from '@/modules/access';
+import { Disclosure } from './Disclosure';
 
 /** Account menu: who is signed in (by role; names come with the people directory), security, sign out. */
 export async function UserMenu({ actor }: { actor: Actor }) {
@@ -10,7 +11,7 @@ export async function UserMenu({ actor }: { actor: Actor }) {
   const roles = [...new Set(actor.roles.map((r) => r.role))];
   const roleLabels = roles.map((role) => tc(`roles.${role}`)).join(', ');
   return (
-    <details className="group relative">
+    <Disclosure className="group relative">
       <summary
         data-testid="user-menu"
         className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-[12px] border-[1.5px] border-ink-600 px-3 font-semibold text-on-ink hover:border-on-ink-muted [&::-webkit-details-marker]:hidden"
@@ -28,11 +29,15 @@ export async function UserMenu({ actor }: { actor: Actor }) {
           {t('security')}
         </Link>
         <form action={signOutAction}>
-          <button type="submit" className="btn btn-secondary btn-sm w-full justify-start" data-testid="sign-out">
+          <button
+            type="submit"
+            className="btn btn-secondary btn-sm w-full justify-start"
+            data-testid="sign-out"
+          >
             {t('signOut')}
           </button>
         </form>
       </div>
-    </details>
+    </Disclosure>
   );
 }

@@ -13,7 +13,9 @@ export function base64UrlToBuffer(value: string): ArrayBuffer {
 
 export function bufferToBase64Url(value: ArrayBuffer | ArrayBufferView): string {
   const bytes =
-    value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    value instanceof ArrayBuffer
+      ? new Uint8Array(value)
+      : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -83,7 +85,9 @@ export function credentialToJSON(credential: PublicKeyCredential): Record<string
     type: credential.type,
     response,
     clientExtensionResults: credential.getClientExtensionResults(),
-    ...(credential.authenticatorAttachment ? { authenticatorAttachment: credential.authenticatorAttachment } : {}),
+    ...(credential.authenticatorAttachment
+      ? { authenticatorAttachment: credential.authenticatorAttachment }
+      : {}),
   };
 }
 

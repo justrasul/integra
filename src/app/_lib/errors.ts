@@ -100,7 +100,8 @@ export const JOIN_CANNOT_CREATE_KEY = 'auth.join.cannotCreate';
  * consent, format) stay as they are.
  */
 export function anonymiseJoinError(description: ErrorDescription, step: JoinStep): ErrorDescription {
-  const hidden = CODE_STATUS_KEYS.has(description.key) || description.key === 'errors.access.email_unavailable';
+  const hidden =
+    CODE_STATUS_KEYS.has(description.key) || description.key === 'errors.access.email_unavailable';
   if (!hidden) return description;
   if (step === 'code') {
     const message = { key: 'errors.access.code_invalid', values: {} };

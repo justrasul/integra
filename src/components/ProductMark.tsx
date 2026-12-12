@@ -5,7 +5,10 @@ import { getTranslations } from 'next-intl/server';
 export async function ProductMark({ href }: { href: string }) {
   const t = await getTranslations('common');
   return (
-    <Link href={href} className="flex min-h-11 items-center gap-2.5 text-on-ink no-underline hover:text-on-ink">
+    <Link
+      href={href}
+      className="flex min-h-11 items-center gap-2.5 text-on-ink no-underline hover:text-on-ink"
+    >
       <span
         aria-hidden="true"
         className="grid size-9 place-items-center rounded-[10px] bg-amber font-display text-base font-bold text-on-amber"

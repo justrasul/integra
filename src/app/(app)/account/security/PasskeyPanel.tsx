@@ -92,6 +92,8 @@ export function PasskeyPanel() {
       {message ? (
         <p
           role={message.kind === 'error' ? 'alert' : 'status'}
+          data-testid="passkey-message"
+          data-status={message.kind}
           className={`notice mt-3 ${message.kind === 'error' ? 'notice-bad' : 'notice-ok'}`}
         >
           {t(message.key)}
@@ -111,6 +113,7 @@ export function PasskeyPanel() {
                 type="button"
                 className="btn btn-danger btn-sm"
                 onClick={() => onRemove(p.id)}
+                data-testid="passkey-remove"
                 disabled={pending}
               >
                 {t('passkey.remove')}
@@ -126,6 +129,7 @@ export function PasskeyPanel() {
           </label>
           <input
             id="passkey-name"
+            data-testid="passkey-name"
             type="text"
             maxLength={100}
             value={name}
@@ -134,7 +138,12 @@ export function PasskeyPanel() {
             className="input"
           />
         </div>
-        <button type="submit" className="btn btn-secondary self-start" disabled={pending} data-testid="passkey-add">
+        <button
+          type="submit"
+          className="btn btn-secondary self-start"
+          disabled={pending}
+          data-testid="passkey-add"
+        >
           {t('passkey.add')}
         </button>
       </form>
