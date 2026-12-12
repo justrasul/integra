@@ -36,6 +36,12 @@ export interface FormField {
   name: string;
   type: FieldType;
   label: FieldLabel;
+  /**
+   * Check boxes only: whether the add form starts ticked. An unticked box sends nothing, so the
+   * service schema's default never applies to a submitted form; this must equal that default
+   * (tests/web-helpers.test.ts compares them).
+   */
+  initial?: boolean;
 }
 
 const code: FormField = { name: 'code', type: 'code', label: 'code' };
@@ -49,14 +55,15 @@ export const CREATE_FIELDS: { readonly [K in DictionaryKind]: readonly FormField
     { name: 'companyId', type: 'optionalCompany', label: 'company' },
     code,
     name,
-    { name: 'visibleToAuthor', type: 'bool', label: 'visibleToAuthor' },
+    // A rejection's reason is shown to the author (CLAUDE.md invariant, PRODUCT SEC-2).
+    { name: 'visibleToAuthor', type: 'bool', label: 'visibleToAuthor', initial: true },
     { name: 'sortOrder', type: 'optionalInt', label: 'sortOrder' },
   ],
   stage: [
     code,
     name,
     { name: 'sortOrder', type: 'int', label: 'sortOrder' },
-    { name: 'isTerminal', type: 'bool', label: 'terminal' },
+    { name: 'isTerminal', type: 'bool', label: 'terminal', initial: false },
   ],
   sla: [
     { name: 'stageId', type: 'stage', label: 'stage' },
@@ -91,6 +98,15 @@ export const UPDATE_FIELDS: { readonly [K in DictionaryKind]: readonly FormField
 };
 
 export const NAME_LANGUAGES = ['en', 'ru', 'kk'] as const;
+
+/** Starting values of the add form: the check boxes that start ticked or unticked on purpose. */
+export function createDefaults(kind: DictionaryKind): Record<string, boolean> {
+  const values: Record<string, boolean> = {};
+  for (const field of CREATE_FIELDS[kind]) {
+    if (field.type === 'bool') values[field.name] = field.initial === true;
+  }
+  return values;
+}
 
 export interface FormValues {
   get(name: string): unknown;

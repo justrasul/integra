@@ -52,6 +52,7 @@
       "title": "‏‮Tema-meter‬‏",
       "weights": "‏‮Criterion‬‏ ‏‮weights‬‏",
       "weightsHint": "‏‮Relative‬‏ ‏‮weights:‬‏ ‏‮the‬‏ ‏‮total‬‏ ‏‮is‬‏ ‏‮the‬‏ ‏‮weighted‬‏ ‏‮average‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮criterion‬‏ ‏‮scores.‬‏",
+      "trackRecordPending": "‏‮The‬‏ ‏‮weight‬‏ ‏‮of‬‏ ‏‮this‬‏ ‏‮criterion‬‏ ‏‮is‬‏ ‏‮not‬‏ ‏‮settled‬‏ ‏‮yet:‬‏ ‏‮the‬‏ ‏‮product‬‏ ‏‮description‬‏ ‏‮calls‬‏ ‏‮it‬‏ ‏‮small‬‏ ‏‮and‬‏ ‏‮visible‬‏ ‏‮in‬‏ ‏‮one‬‏ ‏‮place‬‏ ‏‮and‬‏ ‏‮equal‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮others‬‏ ‏‮in‬‏ ‏‮another.‬‏ ‏‮It‬‏ ‏‮waits‬‏ ‏‮for‬‏ ‏‮the‬‏ ‏‮owner’s‬‏ ‏‮decision.‬‏",
       "bands": "‏‮Lowest‬‏ ‏‮total‬‏ ‏‮of‬‏ ‏‮each‬‏ ‏‮band‬‏",
       "lowConfidenceThreshold": "‏‮Confidence‬‏ ‏‮below‬‏ ‏‮which‬‏ ‏‮a‬‏ ‏‮topic‬‏ ‏‮needs‬‏ ‏‮manual‬‏ ‏‮review‬‏"
     },

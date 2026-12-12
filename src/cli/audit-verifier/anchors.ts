@@ -77,7 +77,15 @@ export function checkAnchors(rows: readonly AnchorRow[], problems: ProblemLog): 
       previousRoot = row.root_hash;
       continue;
     }
-    if (canonicalJson(parsed.raw) !== row.body) {
+    // A body the canonicaliser refuses (a lone surrogate escape, for example) is reported like any
+    // other non-canonical body, never thrown: the rest of the report must still be produced.
+    let canonical: string | null = null;
+    try {
+      canonical = canonicalJson(parsed.raw);
+    } catch {
+      canonical = null;
+    }
+    if (canonical !== row.body) {
       problems.add({
         code: 'anchor.body_not_canonical',
         ref: row.id,
@@ -270,5 +278,32 @@ export function checkAnchoredBatches(
         message: `read batch ${s.id}: older than the latest anchored batch but listed by no anchor`,
       });
     }
+  }
+}
+
+/**
+ * Entries written after the newest checkpoint are protected by the database alone until the next
+ * checkpoint reaches a witness (ADR 0007, amendment of 2026-12-12). Reports `anchor.stale` when that
+ * window is longer than `maxHours`, or when there is no checkpoint at all, so that a monitor running
+ * the verifier notices a checkpoint job that stopped.
+ */
+export function checkAnchorAge(
+  anchors: readonly Anchor[],
+  maxHours: number,
+  now: Date,
+  problems: ProblemLog,
+): void {
+  const latest = anchors[anchors.length - 1];
+  if (!latest) {
+    problems.add({ code: 'anchor.stale', message: 'no checkpoint yet: nothing in the log is witnessed' });
+    return;
+  }
+  const at = latest.createdAt === null ? Number.NaN : Date.parse(latest.createdAt);
+  if (Number.isNaN(at) || now.getTime() - at > maxHours * 3_600_000) {
+    problems.add({
+      code: 'anchor.stale',
+      ref: latest.id,
+      message: `newest checkpoint ${latest.id} (${latest.createdAt ?? 'unreadable time'}) is older than ${maxHours} h: later entries are not witnessed yet`,
+    });
   }
 }

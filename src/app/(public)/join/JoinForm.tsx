@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import type { ActionState } from '@/app/_lib/action-state';
+import { AI_REVIEW_FIELD } from '@/app/_lib/join-form';
 import { FieldError, FormMessage } from '@/components/FormMessage';
 import { SubmitButton } from '@/components/SubmitButton';
 import { useFormAction } from '@/components/useFormAction';
@@ -68,7 +69,9 @@ export function JoinForm({ minPassword, maxPassword }: { minPassword: number; ma
             {t('join.submit')}
           </SubmitButton>
           <p className="text-[0.9375rem]">
-            <Link href="/sign-in">{t('join.haveAccount')}</Link>
+            <Link href="/sign-in" className="inline-flex min-h-11 items-center" data-testid="sign-in-link">
+              {t('join.haveAccount')}
+            </Link>
           </p>
         </form>
       ) : (
@@ -174,22 +177,53 @@ export function JoinForm({ minPassword, maxPassword }: { minPassword: number; ma
             </label>
             <FieldError id="join-consent-msg" message={fields.consents} />
 
+            {/* An explicit choice, neither option preselected: AI review is recorded as agreed only
+                when the person picks it (src/app/_lib/join-form.ts). */}
             <div className="mt-2 rounded-[12px] bg-canvas p-3">
-              <h2 className="font-display text-[0.9375rem] font-bold">{t('consent.aiTitle')}</h2>
-              <p className="mt-1 text-text-2">{t('consent.aiNotice')}</p>
-              <label className="mt-3 flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  name="noAi"
-                  aria-describedby="join-no-ai-note"
-                  className="mt-0.5"
-                  data-testid="join-no-ai"
-                />
-                <span>{t('consent.noAi')}</span>
-              </label>
-              <p id="join-no-ai-note" className="hint mt-1 ps-[34px]">
-                {t('consent.noAiNote')}
+              <h2 id="join-ai-title" className="font-display text-[0.9375rem] font-bold">
+                {t('consent.aiTitle')}
+              </h2>
+              <p id="join-ai-notice" className="mt-1 text-text-2">
+                {t('consent.aiNotice')}
               </p>
+              <div
+                role="radiogroup"
+                aria-labelledby="join-ai-title"
+                aria-describedby="join-ai-notice join-ai-msg"
+                aria-required="true"
+                aria-invalid={fields.aiProcessing ? true : undefined}
+                className="mt-3 flex flex-col gap-2"
+                data-testid="join-ai-choice"
+              >
+                <label className="flex min-h-11 items-start gap-3">
+                  <input
+                    type="radio"
+                    name={AI_REVIEW_FIELD}
+                    value="ai"
+                    required
+                    className="mt-0.5"
+                    data-testid="join-ai-yes"
+                  />
+                  <span>{t('consent.withAi')}</span>
+                </label>
+                <div>
+                  <label className="flex min-h-11 items-start gap-3">
+                    <input
+                      type="radio"
+                      name={AI_REVIEW_FIELD}
+                      value="no-ai"
+                      aria-describedby="join-no-ai-note"
+                      className="mt-0.5"
+                      data-testid="join-no-ai"
+                    />
+                    <span>{t('consent.noAi')}</span>
+                  </label>
+                  <p id="join-no-ai-note" className="hint ps-[34px]">
+                    {t('consent.noAiNote')}
+                  </p>
+                </div>
+              </div>
+              <FieldError id="join-ai-msg" message={fields.aiProcessing} />
             </div>
           </fieldset>
 

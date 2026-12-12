@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  chosenLocale,
   DEFAULT_LOCALE,
   dir,
+  fallbackLocale,
   getLocaleInfo,
   isSupportedLocale,
   LOCALE_COOKIE,
@@ -96,6 +98,22 @@ describe('resolveLocale', () => {
 
   it('skips values that match no locale', () => {
     expect(resolveLocale({ userLocale: 'fr', cookie: 'xx', acceptLanguage: 'de, kk;q=0.3' })).toBe('kk');
+  });
+
+  it('uses the configured default only when the person and their browser name nothing we have', () => {
+    expect(resolveLocale({}, 'kk')).toBe('kk');
+    expect(resolveLocale({ acceptLanguage: 'fr-FR, de;q=0.5' }, 'ru')).toBe('ru');
+    expect(resolveLocale({ cookie: 'en' }, 'kk')).toBe('en');
+    expect(resolveLocale({ userLocale: 'ru' }, 'kk')).toBe('ru');
+    expect(chosenLocale({ acceptLanguage: 'fr' })).toBeUndefined();
+  });
+
+  it('never falls back to an unknown or pseudo-locale default', () => {
+    expect(resolveLocale({}, 'fr')).toBe('en');
+    expect(resolveLocale({}, 'en-XA')).toBe('en');
+    expect(fallbackLocale('ar-XB')).toBeUndefined();
+    expect(fallbackLocale('kk-KZ')).toBe('kk');
+    expect(fallbackLocale(null)).toBeUndefined();
   });
 
   it('never picks a pseudo-locale from the browser, but honours an explicit choice', () => {

@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { passkey } from '@better-auth/passkey';
 import { type BetterAuthPlugin, betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getIP, getSessionFromCtx } from 'better-auth/api';
@@ -88,6 +89,90 @@ function refuseTelemetryFromEnvironment(): void {
   if (v !== undefined && v !== '' && v !== '0' && v.toLowerCase() !== 'false') {
     throw new Error('BETTER_AUTH_TELEMETRY must not be enabled: authentication telemetry is off by policy');
   }
+}
+
+/**
+ * Limits password sign-in attempts per account over HTTP (server calls skip it), independent of the
+ * client address: the per-address limit alone can be dodged by a client that may set its own
+ * forwarded address (review finding security-04). Keys go through the HMAC of the store.
+ */
+function signInAccountLimit(store: RateLimitStore): BetterAuthPlugin {
+  const rule = ACCESS_DEFAULTS.signInAccountRateLimit;
+  return {
+    id: 'tema-sign-in-account-limit',
+    hooks: {
+      before: [
+        {
+          matcher: (ctx) => ctx.path === '/sign-in/email',
+          handler: createAuthMiddleware(async (ctx) => {
+            if (!ctx.request) return;
+            const email = (ctx.body as { email?: unknown } | undefined)?.email;
+            if (typeof email !== 'string' || email.length > 320) return;
+            const decision = await store.consume(`sign-in-account|${email.trim().toLowerCase()}`, {
+              window: rule.windowSeconds,
+              max: rule.max,
+            });
+            if (!decision.allowed) {
+              throw new APIError('TOO_MANY_REQUESTS', {
+                message: 'Too many sign-in attempts for this account. Try again later.',
+                code: 'TOO_MANY_SIGN_IN_ATTEMPTS',
+              });
+            }
+          }),
+        },
+      ],
+    },
+  };
+}
+
+function isAddressOrCidr(entry: string): boolean {
+  const [address = '', prefix, ...rest] = entry.split('/');
+  const family = isIP(address);
+  if (family === 0 || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  if (!/^\d{1,3}$/.test(prefix)) return false;
+  return Number(prefix) <= (family === 4 ? 32 : 128);
+}
+
+/**
+ * How the client address is found, from the environment (review finding security-04). Without a
+ * trusted proxy or a proxy-set header, any client can choose its own X-Forwarded-For and so its own
+ * rate-limit bucket; a production or staging web process therefore refuses to start without one.
+ * The proxy must overwrite (not append to) the header it names, and the application must not be
+ * reachable except through it (docs/OPERATIONS.md).
+ */
+export function clientAddressConfig(e: {
+  TEMA_DEPLOYMENT: string;
+  AUTH_TRUSTED_PROXIES?: string | undefined;
+  AUTH_IP_HEADER?: string | undefined;
+}): Pick<CreateAuthOptions, 'trustedProxies' | 'ipAddressHeaders'> {
+  const proxies = (e.AUTH_TRUSTED_PROXIES ?? '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  const invalid = proxies.filter((p) => !isAddressOrCidr(p));
+  if (invalid.length > 0) {
+    throw new Error(
+      `AUTH_TRUSTED_PROXIES has entries that are not an IP address or CIDR range: ${invalid.join(', ')}`,
+    );
+  }
+  const header = e.AUTH_IP_HEADER?.trim().toLowerCase() ?? '';
+  if (header !== '' && !/^[a-z0-9-]{1,64}$/.test(header)) {
+    throw new Error('AUTH_IP_HEADER must be one HTTP header name');
+  }
+  if (
+    (e.TEMA_DEPLOYMENT === 'production' || e.TEMA_DEPLOYMENT === 'staging') &&
+    proxies.length === 0 &&
+    header === ''
+  ) {
+    throw new Error(
+      'AUTH_TRUSTED_PROXIES or AUTH_IP_HEADER must be set in a production or staging deployment (docs/OPERATIONS.md)',
+    );
+  }
+  return {
+    ...(proxies.length > 0 ? { trustedProxies: proxies } : {}),
+    ...(header !== '' ? { ipAddressHeaders: [header] } : {}),
+  };
 }
 
 /** Answers 404 for every library endpoint not in HTTP_ENDPOINTS (HTTP only; server calls skip it). */
@@ -274,6 +359,10 @@ function buildAuth(opts: CreateAuthOptions, authDb: Db, rateLimit: RateLimitStor
         rpID: base.hostname,
         rpName: APP_NAME,
         origin: base.origin,
+        // A passkey must prove the person, not only the device (PIN or biometrics): with user
+        // verification required, a passkey sign-in counts as two factors (ADR 0006), and an
+        // assertion without the UV flag is refused at registration and at sign-in (security-03).
+        authenticatorSelection: { userVerification: 'required', residentKey: 'preferred' },
         schema: {
           passkey: {
             modelName: 'auth_passkeys',
@@ -289,6 +378,7 @@ function buildAuth(opts: CreateAuthOptions, authDb: Db, rateLimit: RateLimitStor
         },
       }),
       httpAllowlist(AUTH_BASE_PATH),
+      ...(opts.rateLimit === false ? [] : [signInAccountLimit(rateLimit)]),
       staffKeepSecondFactor(authDb),
       authAuditPlugin({ authDb }),
       // Must stay last: copies Set-Cookie into Next.js server actions (no-op elsewhere).
@@ -330,6 +420,7 @@ export function getAuthRuntime(): AuthRuntime {
       secret: e.AUTH_SECRET,
       baseURL: e.APP_BASE_URL,
       production: e.TEMA_DEPLOYMENT === 'production',
+      ...clientAddressConfig(e),
     });
   }
   return runtime;

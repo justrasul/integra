@@ -1,7 +1,7 @@
 # TEMA — Data Model
 
-Status: **approved 2026-12-12**; implemented from Stage 0. Logical model; physical schema and migrations are
-written in Stage 0 after the stack ADR is approved.
+Status: **approved 2026-12-12**; implemented from Stage 0. Sections 1–6 are the logical model. Section 7 is the
+physical schema as migrated (`db/migrations/`), with the places where it differs from the logical model.
 
 ## 1. Conventions
 
@@ -109,7 +109,7 @@ Entities marked ★ are required by the brief; the others are additions this des
 | **Assignment** ★ | Who owns the topic now | `id`, `topic_id`, `assignee_user_id?`, `department_id?`, `role_in_topic` (curator / expert / executor), `assigned_by`, `from_at`, `to_at` |
 | **Decision** ★ | A human decision | `id`, `topic_id`, `kind` (take / rework / reject / escalate / approve / freeze / close), `decided_by`, `comment`, `rejection_reason_id?`, `score_id_seen`, `requires_two_keys`, `status` (pending_second_key / effective / void), `at` |
 | **Approval** | Second key of the two-key rule | `decision_id`, `approver_id` (≠ `decided_by`), `verdict`, `at` |
-| **RejectionReason** | Dictionary | `id`, `code`, `name_i18n`, `visible_to_author` |
+| **RejectionReason** | Dictionary | `id`, `code`, `name_i18n`, `visible_to_author` (default true; whether a reason may ever be hidden is an open owner question, `OWNER_DECISIONS.md` 2026-12-12, and the Stage 1 reject action accepts only reasons shown to the author) |
 | **Reminder** ★ | Scheduled agent message | `id`, `topic_id?`, `recipient_id`, `kind` (pre_sla / post_sla / digest / rework), `channel`, `template_code`, `due_at`, `sent_at`, `status` |
 | **OutboundMessage** | Every message sent through a channel | `id`, `channel`, `recipient_id`, `template_code?`, `locale`, `payload_ref`, `provider_message_id`, `status`, `at` |
 
@@ -173,9 +173,216 @@ escalation records are overlays. This keeps funnel conversion and time-in-stage 
 7. Every row readable by the application is filtered by company scope (row-level security as a backstop).
 8. `Score.total` equals the weighted sum of its criteria under `weights_version` (checked on insert).
 
+Stage 0 enforces items 1 and 7; the others arrive with their tables. The full list of what the database
+enforces today is in §7, "Database invariants enforced in Stage 0".
+
 ## 6. Open modelling questions
 
 - Can one topic belong to several companies (a joint project)? Draft: one owning company plus linked companies.
 - Is the author of an employee-submitted topic visible to the curator, or can submissions be anonymous inside the holding? Draft: always visible.
 - Retention: how long are audio, files and personal data of rejected topics kept? Needs legal input.
 - Reporting currency for cross-company analytics (KZT or USD)? Draft: KZT with USD toggle.
+
+## 7. Physical schema (Stage 0, as migrated)
+
+Source of truth: `db/migrations/` (dbmate, forward-only; a down section fails on purpose). This section
+is checked against the migrated database by `tests/data-model-doc.test.ts`: every table in the `tema`
+and `audit` schemas must be named here, and every one of them has row-level security enabled.
+
+### Schemas and roles
+
+| Schema | Holds | Owner |
+|---|---|---|
+| `tema` | Organisation, access, dictionaries, configuration, the authentication library's tables | `tema_owner` |
+| `audit` | Decisions lane, reads lane, chain heads, checkpoints | `tema_owner` |
+| `pgboss` | Job queue | `tema_owner`; pg-boss creates its tables as `tema_app` when the worker starts, so they belong to `tema_app` |
+
+| Role | Used by | Can do |
+|---|---|---|
+| `tema_owner` | Migrations, seed (`DATABASE_OWNER_URL`, setup container only) | Owns the schema and the `SECURITY DEFINER` functions |
+| `tema_app` | Web application and worker | Reads and writes business tables under row-level security; appends to the audit log only through functions |
+| `tema_auth` | The authentication library | Its own `auth_*` tables and `tema.users`; nothing else |
+| `tema_auditor` | Verifier, auditor screens | Reads `audit.*`, the dictionaries and their history, configuration, memberships, access codes (without `code_hash`) and redemptions; writes nothing |
+
+All four roles are created by `db/bootstrap.sql` (`pnpm db:bootstrap`) as `NOSUPERUSER NOBYPASSRLS`; only
+`tema_owner` may create objects. The migrations that build the schema, in order:
+
+| Migration (`db/migrations/`) | Adds |
+|---|---|
+| `20261212100000_foundation` | Schemas, all tables of the list below, scope helpers, `audit.append`, insert-only and no-delete triggers, first policies and grants |
+| `20261212110000_audit_lanes` | `ENABLE ALWAYS` guards, forward-only chain heads, hardened `audit.append`, read-event sealing and checkpoint functions (ADR 0007 note of 2026-12-12) |
+| `20261212120000_access` | Role-scoped helpers, `users_guard`, account-event triggers, rate-limit table, access-code guard, check and redemption functions, membership policies |
+| `20261212130000_config` | Write policies for dictionaries and settings, approval rule, column-level update grants, revision counter, `tema.effective_settings` |
+| `20261212140000_worker` | Schema `pgboss` for the job queue |
+| `20261212150000_audit_scope` | Role-scoped read policies for the log; company and role checks in `audit.append` |
+| `20261212160000_access_code_secrecy` | `code_hash` hidden from `tema_app` and `tema_auditor` |
+| `20261212170000_account_audit` | Triggers for ended sessions, backup-code changes and passkey renames |
+| `20261212180000_data_guards` | One open membership per scope, insert-only configuration and history, consent guard, revision-matches-row trigger, foreign-key indexes |
+| `20261212190000_access_attempt_audit` | Failed access-code guesses written to the log |
+
+**Row-level security is enabled, not forced**, on every table below. Forcing would also bind the table
+owner; it is not needed because the owner role is used only by migrations, and the `SECURITY DEFINER`
+functions owned by `tema_owner` (audit append, access-code redemption, scope helpers such as
+`tema.actor_company_ids()`) must bypass the policies by design. Each such function checks its own
+arguments and the acting user (`tema.actor_id()`, set per transaction by the application) before it writes.
+
+`audit.entries`, `audit.read_events`, `audit.read_batches`, `audit.anchors`, `tema.dictionary_revisions`,
+`tema.config_versions`, `tema.config_approvals` and `tema.access_code_redemptions` are insert-only: UPDATE,
+DELETE and TRUNCATE are revoked and also refused by triggers that fire in replica mode too (`ENABLE ALWAYS`).
+`audit.chain_heads` may only move forward.
+
+### Tables
+
+| Table | Logical entity | Notes |
+|---|---|---|
+| `tema.companies` | Company | Holding tree via `parent_id`; `revision` raised on every change; never deleted (deactivated) |
+| `tema.business_lines` | BusinessLine | Per company; same revision and no-delete rules |
+| `tema.departments` | Department | Per company; same revision and no-delete rules |
+| `tema.roles` | Role | Fixed codes; `code` is the key (no UUID) |
+| `tema.users` | User | Also the authentication library's user row (`email`, `email_verified`, `image`, `two_factor_enabled`); `sponsor_id` = issuer of the access code that created the account; staff see only users who hold a membership in their scope |
+| `tema.memberships` | Membership | `role_code` instead of `role_id`; only `valid_to` may change (ending); one open membership per user, role and scope (`memberships_one_open`) |
+| `tema.consents` | Consent | Adds `granted`; the application may only insert, and `given_at` is the database's time. Withdrawal is not built yet (it will be a logged action); `withdrawn_at >= given_at` is checked |
+| `tema.access_codes` | EntryLink (Stage 0 form) | Join codes for authors (ADR 0010): only an HMAC of the code (`code_hash`, hidden from `tema_app` and `tema_auditor`) and a short `code_hint`; use count, lock-out counter and lock time |
+| `tema.access_code_redemptions` | — | Insert-only record of who joined with which code |
+| `tema.stages` | Stage | Holding-wide; `revision` instead of `config_version` |
+| `tema.slas` | SLA | `duration_value` + `duration_unit` (minutes / working_days / calendar_days) instead of `duration` + `calendar`; `company_id` null = holding default |
+| `tema.rejection_reasons` | RejectionReason | `company_id` null = holding-wide reason |
+| `tema.dictionary_revisions` | — | Insert-only history of the six dictionaries above; a trigger checks that each revision equals the live row and sets `changed_at` |
+| `tema.config_versions` | ConfigVersion | Kind `settings` only in Stage 0; `version` per kind and company; no `approved_by` / `valid_from` here |
+| `tema.config_approvals` | ConfigVersion (approval) | Insert-only; at most one approval per version, by a different person than its author (row-level security) |
+| `tema.auth_accounts` | — | Authentication library: password hash per user; a password change is logged by trigger |
+| `tema.auth_sessions` | — | Authentication library sessions; every deleted session is logged by trigger (`auth.session_ended`) |
+| `tema.auth_verifications` | — | Authentication library one-time values |
+| `tema.auth_two_factors` | — | TOTP secret and backup codes; backup-code changes are logged by trigger (turning the second factor on or off by the trigger on `tema.users`) |
+| `tema.auth_passkeys` | — | WebAuthn credentials; add, remove and rename are logged by trigger |
+| `tema.auth_rate_limits` | — | Fixed-window rate-limit counters under hashed keys (authentication role only) |
+| `audit.entries` | AuditLog | Decisions lane: per-company hash chain (`company_id`, `seq`, `prev_hash`, `hash`) over a canonical `body`; no `ip_hash` (addresses are not logged); `entry_version` per action |
+| `audit.chain_heads` | — | Last `seq` and `hash` per company; moves forward only |
+| `audit.read_events` | AuditLog (reads lane) | Card, attachment and list views; IDs and scope only |
+| `audit.read_batches` | — | Sealed Merkle batches of read events |
+| `audit.anchors` | AuditAnchor | Checkpoints: canonical `body`, `root_hash`, printable `short_code`, `witness_results` per witness |
+
+### Privileges
+
+Table grants are the first gate, row-level security the second. What `tema_app` may change is narrowed
+to columns:
+
+| Table | `tema_app` may | Not granted, so permanent or set by the database |
+|---|---|---|
+| `tema.companies` | insert; update `name_i18n`, `active`, `revision` | `code`, `parent_id`; no delete |
+| `tema.business_lines`, `tema.departments` | insert; update name, `active`, `revision`, `default_curator_id` / `head_user_id` | `code`, `company_id`; no delete |
+| `tema.stages` | insert; update name, `sort_order`, `is_terminal`, `active`, `revision` | `code`; no delete |
+| `tema.slas` | insert; update `duration_value`, `duration_unit`, `escalate_to_role`, `active`, `revision` | `stage_id`, `company_id`; no delete |
+| `tema.rejection_reasons` | insert; update name, `sort_order`, `visible_to_author`, `active`, `revision` | `code`, `company_id`; no delete |
+| `tema.dictionary_revisions`, `tema.config_versions`, `tema.config_approvals` | insert, without time columns | everything else (insert-only) |
+| `tema.consents` | insert `user_id`, `purpose`, `granted`, `text_version`, `locale`, `channel` | `given_at`, `withdrawn_at`; no update (the `consents_app_update` policy is left without a grant) |
+| `tema.memberships` | insert; update `valid_to` | every other column |
+| `tema.users` | update `display_name`, `locale`, `time_zone`, `kind`, `level`, `status`, `sponsor_id` (narrowed further by `tema.users_guard`) | insert, delete |
+| `tema.access_codes` | insert; read every column except `code_hash`; update `revoked_at`, `revoked_by` | counters and lock (changed only by the redemption functions) |
+| `audit.read_events` | insert `company_id`, `actor_id`, `actor_role`, `subject_type`, `subject_id`, `scope`, `request_id` | `id`, `at` |
+| `audit.entries`, `audit.read_batches`, `audit.anchors`, `audit.chain_heads` | read (not `chain_heads`) | any write; only the `SECURITY DEFINER` functions below write them |
+
+`tema_auth` may read and write `tema.users` and the `tema.auth_*` tables only, under `tema.users_guard`.
+`tema_auditor` has `SELECT` only. `TRUNCATE` is granted to nobody.
+
+### Row-level security policies
+
+Two scope helpers decide almost every policy. `tema.actor_company_ids()` is the set of companies where the
+acting user (`tema.actor_id()`, from `SET LOCAL tema.actor_id`) holds any open membership, with their
+descendants in the holding tree. `tema.actor_role_company_ids(roles)` is the same set limited to the
+given roles, and for staff roles it counts only when the user has the second factor on. A user who is
+blocked or anonymised has no scope.
+
+| Table | `tema_app` reads | `tema_app` writes |
+|---|---|---|
+| `tema.companies`, `tema.business_lines`, `tema.departments` | membership scope | protocol office of the company (a new company: of its parent) |
+| `tema.stages` | any signed-in actor | protocol office of the holding |
+| `tema.slas`, `tema.rejection_reasons` | holding-wide rows and membership scope | protocol office of the company; holding-wide rows need the role at the holding |
+| `tema.dictionary_revisions`, `tema.config_versions` | holding-wide rows and membership scope | protocol office, `changed_by` / `created_by` must be the actor |
+| `tema.config_approvals` | approvals of versions the actor can see | top executive or protocol office of the version's company, never the version's author |
+| `tema.roles` | everyone | nobody |
+| `tema.users` | oneself and users with a membership in the actor's staff scope | oneself, or the protocol office for users in its scope |
+| `tema.memberships` | one's own and those in the actor's role scope | protocol office of the company; never to oneself, never above one's own level; an update may only end a membership |
+| `tema.consents` | one's own and those of users in the actor's staff scope | one's own consents only |
+| `tema.access_codes` | protocol office and auditor of the company; a curator sees the codes they issued | protocol office or curator of the company issues, at most at their own level; revocation by the issuer or the protocol office |
+| `tema.access_code_redemptions` | one's own; protocol office and auditor of the company; the code's issuer | nobody (written by `tema.consume_access_code`) |
+| `audit.entries`, `audit.read_batches` | auditor, protocol office and top executive of the company | nobody |
+| `audit.read_events` | auditor of the company | the actor's own views, in a company of the named role |
+| `audit.anchors` | any signed-in actor (hashes only) | nobody |
+| `tema.auth_*` | `tema_auth` only | `tema_auth` only |
+
+Every table except `tema.users`, `tema.consents` and the `tema.auth_*` tables also has a policy that lets
+`tema_auditor` read all rows. The dictionaries keep
+membership-based read policies on purpose; the application narrows them by the `dictionary.read`
+permission.
+
+### Functions
+
+All are owned by `tema_owner` with a fixed `search_path`. `SECURITY DEFINER` functions check their own
+arguments and the acting user before they read or write past the policies.
+
+| Function | Kind | Callable by | Does |
+|---|---|---|---|
+| `tema.actor_id()` | invoker | all | The acting user of the transaction, or null |
+| `tema.actor_company_ids()`, `tema.actor_has_role(role)`, `tema.actor_max_level(company)`, `tema.holding_id()`, `tema.user_visible(user)` | definer | app, auth, auditor | Scope helpers for policies |
+| `tema.actor_role_company_ids(roles)`, `tema.actor_role_max_level(company, roles)`, `tema.user_in_actor_role_scope(user, roles)`, `tema.actor_staff_scope_user_ids()` | definer | app | Role-limited scope helpers; staff roles need the second factor |
+| `tema.user_role_company_ids(user, roles, require_2fa)` | definer | owner | Shared body of the role-scope helpers |
+| `tema.user_holds_staff_role(user)` | definer | auth | Lets the authentication layer refuse to drop the second factor of staff |
+| `tema.is_i18n_name(json)` | invoker | all | Label shape check: an object with an English value |
+| `tema.canonical_json(json)` | invoker | owner | RFC 8785 canonical JSON, identical to the application's (`tests/access-canonical.test.ts`) |
+| `tema.effective_settings(company)` | definer | app, auditor | Newest approved settings version for the company or its nearest ancestor, else the holding's; with none approved, the first holding draft marked `approved = false` |
+| `tema.consume_rate_limit(key, window, max)` | invoker | auth | Fixed-window counter in `tema.auth_rate_limits`, one statement per check |
+| `tema.access_code_status(code)`, `tema.access_code_hint_locked(hint)`, `tema.assert_redemption_args(...)` | definer / invoker | owner | Helpers of the two functions below |
+| `tema.check_access_code(...)` | definer | app | Checks a code by its HMAC and hint and returns its status; counts a failure, locks after the threshold, logs `access_code.attempt_failed` |
+| `tema.consume_access_code(...)` | definer | app | Redeems a code in one transaction under a row lock: use count, redemption row, author membership granted by the issuer (the sponsor), consents, log entries; raises `TA001`–`TA007` |
+| `tema.access_audit(...)` | definer | owner | Writes access events to the log from triggers and the functions above |
+| `tema.account_event_actor(user)` | invoker | owner | Who to name in an account-security entry |
+| `audit.append(body)` | definer | app, auth | The only way into `audit.entries`: key allowlist and types, actor must be the transaction's actor (or none, role `system`), company in the actor's role scope or the holding, chain lock, `at` after the lock, hash over canonical body |
+| `audit.current_heads()` | definer | app, auditor | Latest `seq` and `hash` per company |
+| `audit.unsealed_read_companies()`, `audit.read_events_to_seal(company, limit)`, `audit.seal_read_batch(...)` | definer | app | Seal read events into Merkle batches; refuse an actor-bound transaction; batches never overlap or skip an event |
+| `audit.checkpoint_inputs()`, `audit.record_anchor(body, root, short_code, witnesses)` | definer | app | One checkpoint at a time; the database re-checks hash, short code, link to the previous anchor, heads and batches |
+| `audit.short_code(root)` | invoker | owner | First 80 bits of a root hash in Crockford base32 |
+
+### Triggers
+
+| Trigger | On | Enforces |
+|---|---|---|
+| `*_insert_only`, `*_no_truncate` (`ENABLE ALWAYS`) | `audit.entries`, `audit.read_events`, `audit.read_batches`, `audit.anchors`, `tema.dictionary_revisions`, `tema.config_versions`, `tema.config_approvals`, `tema.access_code_redemptions` | No update, delete or truncate, even in replica mode |
+| `chain_heads_forward_only`, `chain_heads_no_truncate` (`ENABLE ALWAYS`) | `audit.chain_heads` | A head starts at genesis and moves one entry forward to an entry that exists |
+| `*_no_delete`, `*_touch`, `*_revision_step` | the six dictionaries | No delete (deactivate instead); `updated_at`; revision 1 on insert and exactly +1 on every update |
+| `dictionary_revisions_match_row` (`ENABLE ALWAYS`) | `tema.dictionary_revisions` | A history row equals the live row at that revision; sets `changed_at` |
+| `memberships_only_end` | `tema.memberships` | No delete; only `valid_to` may change |
+| `users_guard` | `tema.users` | The authentication role creates powerless accounts and cannot change kind, status, level, sponsor or locale, nor turn off a staff member's second factor; the application cannot set a sponsor; nobody raises their own kind, status or level |
+| `users_audit_two_factor`, `auth_accounts_audit_password`, `auth_passkeys_audit`, `auth_passkeys_audit_rename`, `auth_two_factors_audit_backup_codes`, `auth_sessions_audit_end` | users and `tema.auth_*` | Account-security events written to the log in the same transaction as the change |
+| `access_codes_guard` | `tema.access_codes` | Terms are immutable, revocation is final, the use count never decreases, no delete |
+
+### Database invariants enforced in Stage 0
+
+Section 5 lists the invariants of the whole model. In Stage 0 the database enforces:
+
+1. **Insert-only log and history** (§5 item 1): audit tables, dictionary history, configuration versions and
+   approvals, and redemptions refuse update, delete and truncate; chain heads move forward only.
+2. **Writes to the log only through checked functions**: an entry names the transaction's actor (or a
+   system job), a company in that actor's role scope, and is chained under a lock.
+3. **Company scope on every readable row** (§5 item 7): policies above; staff roles count only with the
+   second factor on. Tested in `tests/access-policy.test.ts`, `tests/audit-scope.test.ts` and `e2e/isolation.spec.ts`.
+4. **One holding root** (`companies_single_root`) and no company is its own parent.
+5. **One open membership per user, role and scope** (`memberships_one_open`); a membership only ends.
+6. **Settings are approved by a second person** (`config_approvals` policy; one approval per version); a
+   version is never rewritten. Until a version is approved, `tema.effective_settings` returns the draft
+   marked `approved = false` and the screens label it "Draft — to be approved".
+7. **Dictionary history matches the live rows** at every revision; codes are permanent.
+8. **Access codes**: only an HMAC is stored, terms never change, use count never exceeds `max_uses` and
+   never decreases, a revoked code stays revoked, a code is locked after repeated failures.
+9. **Consents**: inserted by the person themselves, time set by the database, withdrawal never before
+   the grant.
+10. **Labels** are objects with an English value (`tema.is_i18n_name`); codes match fixed patterns.
+
+### Not built yet
+
+Entities of sections 2–3 without a table: ChannelIdentity, EntryLink (beyond access codes), Submission,
+Attachment, Transcript, DocumentChunk, Clarification, Topic, Translation, Score, Embedding, TopicLink,
+StageTransition, Assignment, Decision, Approval, Reminder, OutboundMessage, MoneyEvent, Attribution,
+RatingSnapshot, ConflictDeclaration, AffiliationLink, OutsideProtocolReport, EvalRun. They arrive with the
+stages in `docs/ROADMAP.md`, each in the migration that first needs it.
+

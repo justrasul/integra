@@ -117,8 +117,10 @@
     "intakeNextAuthor": "‏‮Submitting‬‏ ‏‮a‬‏ ‏‮topic‬‏ ‏‮opens‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮next‬‏ ‏‮release.‬‏",
     "consentTitle": "‏‮Your‬‏ ‏‮consent‬‏",
     "consentPersonalData": "‏‮You‬‏ ‏‮consented‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮processing‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮personal‬‏ ‏‮data‬‏ ‏‮to‬‏ ‏‮review‬‏ ‏‮your‬‏ ‏‮proposals.‬‏ ‏‮The‬‏ ‏‮data‬‏ ‏‮is‬‏ ‏‮stored‬‏ ‏‮in‬‏ ‏‮Kazakhstan.‬‏",
+    "consentNotRecorded": "‏‮No‬‏ ‏‮consent‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮processing‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮personal‬‏ ‏‮data‬‏ ‏‮is‬‏ ‏‮on‬‏ ‏‮record.‬‏ ‏‮Contact‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office.‬‏",
     "choiceAi": "‏‮You‬‏ ‏‮agreed‬‏ ‏‮that‬‏ ‏‮AI‬‏ ‏‮reads‬‏ ‏‮your‬‏ ‏‮topic‬‏ ‏‮first‬‏ ‏‮and‬‏ ‏‮prepares‬‏ ‏‮a‬‏ ‏‮card.‬‏ ‏‮A‬‏ ‏‮person‬‏ ‏‮always‬‏ ‏‮decides.‬‏",
     "choiceNoAi": "‏‮You‬‏ ‏‮asked‬‏ ‏‮for‬‏ ‏‮your‬‏ ‏‮topics‬‏ ‏‮to‬‏ ‏‮be‬‏ ‏‮reviewed‬‏ ‏‮without‬‏ ‏‮AI.‬‏ ‏‮A‬‏ ‏‮staff‬‏ ‏‮member‬‏ ‏‮fills‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮card‬‏ ‏‮by‬‏ ‏‮hand.‬‏",
+    "choiceNotRecorded": "‏‮No‬‏ ‏‮choice‬‏ ‏‮about‬‏ ‏‮AI‬‏ ‏‮is‬‏ ‏‮on‬‏ ‏‮record,‬‏ ‏‮so‬‏ ‏‮your‬‏ ‏‮topics‬‏ ‏‮are‬‏ ‏‮reviewed‬‏ ‏‮without‬‏ ‏‮AI.‬‏ ‏‮To‬‏ ‏‮change‬‏ ‏‮this,‬‏ ‏‮contact‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office.‬‏",
     "changeChoice": "‏‮To‬‏ ‏‮change‬‏ ‏‮these‬‏ ‏‮choices,‬‏ ‏‮contact‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office.‬‏"
   }
 }

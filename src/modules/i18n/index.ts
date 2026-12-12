@@ -11,6 +11,8 @@
 //   - t(locale, 'errors.not_found'), translateError(locale, err); string values are bidi-isolated.
 // Who is signed in
 //   - The access module calls registerUserPreferencesSource() once; request.ts asks it per request.
+//   - The config module calls registerDefaultLocaleSource() once (settings.defaultLocale), asked only
+//     when neither the person nor their browser names a locale we have.
 
 export { FSI, isolate, isolateLtr, LRI, PDI, RLI, stripIsolates } from './bidi';
 export { DEFAULT_TIME_ZONE, I18N_DEFAULTS } from './defaults';
@@ -42,6 +44,8 @@ export {
 } from './locales';
 export { loadMessages, type Messages, NAMESPACES, type Namespace } from './messages';
 export {
+  chosenLocale,
+  fallbackLocale,
   LOCALE_COOKIE,
   type LocaleSources,
   localeCookieOptions,
@@ -59,6 +63,9 @@ export {
   translateError,
 } from './translate';
 export {
+  type DefaultLocaleSource,
+  getDefaultLocaleSource,
+  registerDefaultLocaleSource,
   registerUserPreferencesSource,
   type UserPreferences,
   type UserPreferencesSource,

@@ -295,7 +295,11 @@ export function SignInForm({
         <div className="mt-6 border-t border-line-soft pt-4 text-[0.9375rem]">
           <p className="text-muted">{t('signIn.noAccount')}</p>
           <p className="mt-2">
-            <Link href="/join" className="font-semibold" data-testid="join-link">
+            <Link
+              href="/join"
+              className="inline-flex min-h-11 items-center font-semibold"
+              data-testid="join-link"
+            >
               {t('signIn.haveCode')}
             </Link>
           </p>

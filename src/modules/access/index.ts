@@ -13,6 +13,7 @@
 //   - authorize(actor, action, resource) first; row-level security is the backstop.
 //   - issueAccessCode / listAccessCodes / revokeAccessCode, grantMembership / endMembership,
 //     setUserLocale: each authorises, writes and logs in one transaction.
+//   - getOwnConsents: the signed-in person's recorded consent choices (own rows only).
 
 export {
   AccessDeniedError,
@@ -79,6 +80,8 @@ export type { RateLimitDecision, RateLimitRule, RateLimitStore } from './rate-li
 export {
   type ConsentChoices,
   checkAccessCode,
+  type JoinFieldIssue,
+  JoinValidationError,
   type RedeemAccessCodeInput,
   type RedeemAccessCodeResult,
   type RedeemDeps,
@@ -88,4 +91,4 @@ export { type AuthService, createAuthService, getAuthService, registerSessionPre
 export { ACCESS_DEFAULTS, ACCESS_LIMITS } from './settings';
 export { getSsoAdapter, type SsoAdapter, type SsoIdentity } from './sso';
 export { type Actor, type ActorRole, isStaff } from './types';
-export { setUserLocale } from './users';
+export { getOwnConsents, type OwnConsents, setUserLocale } from './users';

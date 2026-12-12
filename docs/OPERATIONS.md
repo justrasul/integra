@@ -16,7 +16,12 @@ pnpm worker --run-now    # also run every job once right after start: checkpoint
 ```
 
 In Docker Compose the `worker` service runs `pnpm worker` (the `tools` image) and shares the
-`witness` volume with the setup job.
+`witness` volume with the setup job; the `app` service mounts the same volume read-only for "Verify
+now" on the audit screen. The `tools` image creates `/witness` owned by the unprivileged `node` user,
+and a new named volume copies that ownership. A volume created by an older image may still belong to
+root, and the worker then stops with "unwritable witness directory": in development remove it
+(`docker compose down && docker volume rm <project>_witness`), elsewhere change its owner once
+(`docker compose run --rm --user root worker chown node:node /witness`).
 
 | Variable | Used for |
 |---|---|
@@ -31,7 +36,9 @@ Exit codes: **0** after a clean stop, **1** when the worker cannot start (bad en
 migration, unwritable witness directory, database unreachable) or crashes, **2** on bad arguments.
 On SIGTERM or SIGINT the worker takes no new jobs, waits up to 30 seconds for running ones, then
 closes its connections; pg-boss fails a job still running at that point and retries it later. A
-second signal exits at once.
+second signal exits at once. Compose gives the worker 45 seconds (`stop_grace_period`) before it
+sends SIGKILL, so the 30-second wait can finish; keep the grace period above 30 seconds in any other
+orchestrator. A job cut off by SIGKILL stays active in pg-boss until its expiry and is retried then.
 
 ### Database role and the `pgboss` schema
 
@@ -87,6 +94,11 @@ Until notifications exist, an alert reaches nobody by itself: route `level >= 50
 `alert` field to the on-call person and the auditor in the log pipeline. Search a local log with
 `grep '"alert":' worker.log`.
 
+A worker that has stopped logs nothing at all. Run the verifier from a monitor outside the server as
+well, with a limit on the age of the newest checkpoint (26 hours fits the daily schedule):
+`pnpm audit:verify --witness-dir <dir> --max-anchor-age-hours 26`. It exits 1 with `anchor.stale`
+when checkpoints have stopped, and 1 with other problem codes when the log does not verify.
+
 ### Checking it by hand
 
 ```sh
@@ -94,9 +106,50 @@ pnpm worker --run-now                         # watch for "audit checkpoint crea
 pnpm audit:verify --witness-dir .data/witness # the same verification from the auditor's side
 ```
 
-The witness directory belongs to one database. After `pnpm db:reset` the old files no longer match
-any anchor, and verification reports `witness.anchor_missing`; empty the directory when you reset a
-development database.
+The witness directory belongs to one database. `pnpm db:reset` removes the checkpoint files of the
+dropped database from `AUDIT_WITNESS_DIR` (only file names of the form `<time>-<root hash>.json`), so
+the new database starts with an empty witness. It refuses to run unless `TEMA_DEPLOYMENT` is
+`development`, `test` or `demo` and `NODE_ENV` is not `production`, and exits 2 without dropping
+anything otherwise.
+
+## Deployment safety
+
+### Database credentials
+
+Only the one-off `setup` service (bootstrap, migrations, seed) receives `DATABASE_ADMIN_URL` and
+`DATABASE_OWNER_URL` in `compose.yaml`. The `app` and `worker` services get the application,
+authentication and auditor URLs only, so a compromised web or worker process cannot reach the
+superuser or the schema owner. Keep the same split in any other deployment.
+
+`pnpm db:bootstrap` creates missing roles but never changes an existing role's password. When a role
+exists with a password that differs from its URL (for example a new `.env` against an old database
+volume), it stops with "role tema_… exists with a different password than its configured URL";
+change the password as the administrator (`ALTER ROLE … PASSWORD …`) or reset the development volume.
+
+### Rollback
+
+Migrations are forward-only (skill `db-migrations`). Every migration since `20261212150000` has a down
+section that fails on purpose, so `dbmate rollback` exits non-zero and changes nothing. To undo a
+release, restore the database from the backup taken before it and deploy the previous image; to fix
+a bad migration, write a new one.
+
+### Client address
+
+Rate limits on sign-in and on access-code checks key on the client address. Behind a reverse proxy,
+set one of these for the web process, or a client can choose its own address in `X-Forwarded-For`:
+
+| Variable | Meaning |
+|---|---|
+| `AUTH_TRUSTED_PROXIES` | Comma-separated IP addresses or CIDR ranges of the proxies whose `X-Forwarded-For` is trusted |
+| `AUTH_IP_HEADER` | One header that the proxy always sets and overwrites, for example `x-real-ip` |
+
+A `staging` or `production` web process refuses to start when neither is set. The application must
+be reachable only through that proxy.
+
+### AUTH_SECRET
+
+Access codes are stored as an HMAC keyed from `AUTH_SECRET` (ADR 0010, Implementation notes).
+Rotating the secret invalidates every unused access code; issue them again after a rotation.
 
 ## Co-brand pack
 

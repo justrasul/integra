@@ -31,8 +31,16 @@ test('an author joins with the seeded access code, which then no longer works', 
     await page.getByTestId('join-email').fill(author.email);
     await page.getByTestId('join-password').fill(author.password);
     await page.getByTestId('join-consent-personal').check();
-    // AI review stays allowed: the "no AI" choice is left unticked.
+    // Neither way of reading the topic is preselected, and joining without a choice is refused.
+    await expect(page.getByTestId('join-ai-yes')).not.toBeChecked();
     await expect(page.getByTestId('join-no-ai')).not.toBeChecked();
+    await page.getByTestId('join-submit').click();
+    await expect(page.locator('#join-ai-msg')).toHaveText(
+      message('en', 'errors', 'access.ai_choice_required'),
+    );
+    await expect(page.getByTestId('join-ai-choice')).toHaveAttribute('aria-invalid', 'true');
+    // The explicit choice: review with AI.
+    await page.getByTestId('join-ai-yes').check();
     await page.getByTestId('join-submit').click();
   });
 
@@ -41,6 +49,13 @@ test('an author joins with the seeded access code, which then no longer works', 
     await expect(page.getByTestId('author-consent')).toBeVisible();
     await expect(page.getByTestId('author-ai-choice')).toHaveAttribute('data-choice', 'ai');
     await expect(page.getByTestId('nav-dictionaries')).toHaveCount(0);
+    // The start page reads the recorded consents, not a copy in the browser: same after a reload.
+    expect((await page.context().cookies()).map((c) => c.name)).not.toContain('tema_join_choice');
+    await page.reload();
+    await expect(page.getByTestId('author-personal-data')).toHaveText(
+      message('en', 'common', 'home.consentPersonalData'),
+    );
+    await expect(page.getByTestId('author-ai-choice')).toHaveAttribute('data-choice', 'ai');
 
     const joined = await queryE2e<{
       company_id: string;

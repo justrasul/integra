@@ -5,6 +5,29 @@ People are referred to by role. Real company names are kept out of the repositor
 git-ignored `docs/private/` folder and, at runtime, in the deployment's dictionaries.
 "Delegated" means the owner asked the team to propose a default that can be changed quickly.
 
+## 2026-12-12 — open questions raised by the Stage 0 review
+
+No answers yet. Until each is answered the system takes the conservative reading stated here.
+
+- **Rejection reasons hidden from the author.** The product invariant says a rejection always has
+  a dictionary reason visible to the author (`PRODUCT.md` SEC-2), but the rejection-reason
+  dictionary has a "shown to the author" switch (`DATA_MODEL.md`, `visible_to_author`). May a reason
+  ever be hidden? Meanwhile: a new reason starts as shown, the list shows which ones are hidden, and
+  the Stage 1 reject action must accept only reasons shown to the author. If the answer is "never",
+  the column becomes `CHECK (visible_to_author)` and the switch goes away.
+- **[LAWYERS] AI review: consent or notice?** The join form now asks the person to choose "review
+  with AI" or "review without AI" (neither preselected), and only an explicit "with AI" is recorded
+  as a granted `ai_processing` consent. Is AI analysis of a proposal a separate consent purpose, or is
+  it covered by the AI notice plus the right to refuse (AI Law Art. 16(1)(6))? If the latter, the
+  record becomes a preference, not a consent. Either way, cross-border transfer to the model vendor
+  needs its own tick-box before Stage 1 sends any text abroad (research 03, Art. 7(6)).
+- **Weight of the author's track record in the Tema-meter.** `PRODUCT.md` §8 item 4 says the
+  track-record weight is "small and visible"; §9 says "equal weights across the 7 criteria". The draft
+  settings follow §9 (weight 1 of 7). Which applies? The settings screen marks this weight as pending.
+- **Approval of stage deadlines.** The draft stage deadlines and escalation roles (§9) live in the
+  deadlines dictionary, which has no approval step; the screen labels every deadline "draft — to be
+  approved". Should they move into the approvable settings document, or get their own approval?
+
 ## 2026-12-12 — co-brand with the parent brand
 
 The owner asked for the parent brand of the holding to appear as "Powered by <parent brand>", using

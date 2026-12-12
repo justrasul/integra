@@ -1,19 +1,10 @@
-import Link from 'next/link';
-import { getTranslations } from 'next-intl/server';
+import { NotFoundCard } from '@/components/NotFoundCard';
 
-export default async function NotFound() {
-  const t = await getTranslations();
+// Unknown paths outside any layout that has a <main>; inside the signed-in area see (app)/not-found.tsx.
+export default function NotFound() {
   return (
     <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
-      <section className="card mx-auto mt-6 max-w-xl" data-testid="not-found">
-        <h1 className="text-xl font-bold">{t('common.pages.notFound.title')}</h1>
-        <p className="mt-2 text-text-2">{t('errors.not_found')}</p>
-        <p className="mt-4">
-          <Link href="/" className="btn btn-secondary">
-            {t('nav.home')}
-          </Link>
-        </p>
-      </section>
+      <NotFoundCard />
     </main>
   );
 }

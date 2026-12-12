@@ -1,10 +1,13 @@
+import { createHash } from 'node:crypto';
 import { canonicalize, type JsonValue } from '@/modules/audit';
 import type { KindSpec } from './dictionary-kinds';
 
 // What a dictionary change records in the audit log. Entries carry ids, codes, flags and numbers only:
-// the localised name is never copied, a change to it is recorded as `label_changed: true`. The audit
-// guard refuses keys named `code` or `name` (they usually mean access codes and personal names), so the
-// permanent dictionary code is recorded under `key`.
+// the localised name is never copied. It is bound into the chain as `label_sha256`, the SHA-256 of its
+// canonical JSON (RFC 8785), so rewriting what a rejection reason says, even together with its stored
+// revisions, no longer matches the anchored log (entry version 2 of dictionary.created and
+// dictionary.updated). The audit guard refuses keys named `code` or `name` (they usually mean access
+// codes and personal names), so the permanent dictionary code is recorded under `key`.
 
 type JsonObject = { [key: string]: JsonValue };
 type Values = Record<string, unknown>;
@@ -29,11 +32,19 @@ function json(value: unknown): JsonValue {
   throw new Error('a dictionary audit value must be a string, number, boolean or null');
 }
 
-/** The audited state of a new row: every non-text field, plus active and revision. */
+/** SHA-256 (hex) of the canonical JSON of a localised label, as recorded in `label_sha256`. */
+export function labelHash(name: unknown): string {
+  return createHash('sha256')
+    .update(canonicalize(name as JsonValue), 'utf8')
+    .digest('hex');
+}
+
+/** The audited state of a new row: every non-text field, the label's hash, active and revision. */
 export function createdState(spec: KindSpec, entry: Values): JsonObject {
   const after: JsonObject = {};
   for (const field of Object.keys(spec.columns)) {
-    if (field !== 'name') after[auditKey(spec, field)] = json(entry[field]);
+    if (field === 'name') after.label_sha256 = labelHash(entry.name);
+    else after[auditKey(spec, field)] = json(entry[field]);
   }
   after.active = json(entry.active);
   after.revision = json(entry.revision);
@@ -59,7 +70,8 @@ export function changeStates(
   const a: JsonObject = { revision: json(after.revision) };
   for (const field of fields) {
     if (field === 'name') {
-      a.label_changed = true;
+      b.label_sha256 = labelHash(before.name);
+      a.label_sha256 = labelHash(after.name);
       continue;
     }
     const key = auditKey(spec, field);

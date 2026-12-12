@@ -17,12 +17,18 @@ export const AUDIT_ACTIONS = {
   'auth.passkey_added': { version: 1, lane: 'decision' },
   'auth.passkey_removed': { version: 1, lane: 'decision' },
   'auth.password_changed': { version: 1, lane: 'decision' },
+  // Written by database triggers in the changing transaction (20261212170000_account_audit.sql).
+  'auth.session_ended': { version: 1, lane: 'decision' },
+  'auth.backup_codes_changed': { version: 1, lane: 'decision' },
+  'auth.passkey_renamed': { version: 1, lane: 'decision' },
 
   // Access codes for authors (subject: access_code)
   'access_code.issued': { version: 1, lane: 'decision' },
   'access_code.redeemed': { version: 1, lane: 'decision' },
   'access_code.revoked': { version: 1, lane: 'decision' },
   'access_code.locked': { version: 1, lane: 'decision' },
+  // A counted wrong guess below the lock-out threshold (20261212190000_access_attempt_audit.sql).
+  'access_code.attempt_failed': { version: 1, lane: 'decision' },
 
   // People and access (subject: user, membership, consent)
   'user.created': { version: 1, lane: 'decision' },
@@ -35,8 +41,9 @@ export const AUDIT_ACTIONS = {
 
   // Dictionaries (subject_type = dictionary kind: company, business_line, department, stage, sla,
   // rejection_reason)
-  'dictionary.created': { version: 1, lane: 'decision' },
-  'dictionary.updated': { version: 1, lane: 'decision' },
+  // Version 2 (2026-12-12): the label is bound as label_sha256 (version 1 had label_changed: true).
+  'dictionary.created': { version: 2, lane: 'decision' },
+  'dictionary.updated': { version: 2, lane: 'decision' },
   'dictionary.deactivated': { version: 1, lane: 'decision' },
   'dictionary.reactivated': { version: 1, lane: 'decision' },
 

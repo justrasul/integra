@@ -71,6 +71,9 @@ async function scenario(opts: { checkpoints?: number } = {}): Promise<Scenario> 
       image: null,
       sso_subject: null,
       sponsor_id: null,
+      // Staff act in their role only with a second factor; the database checks it (audit.append,
+      // read_events policy: 20261212150000_audit_scope.sql).
+      two_factor_enabled: true,
     })
     .returning('id')
     .executeTakeFirstOrThrow();
@@ -575,6 +578,22 @@ describe('scope and the command line', () => {
     expect(codes(await verify(s.t, { companyIds: [s.a] }))).toEqual(['chain.at_mismatch']);
   });
 
+  it('reports a missing or stale newest checkpoint when asked for a maximum age', async () => {
+    const none = await scenario();
+    expect((await verify(none.t)).ok).toBe(true);
+    expect(codes(await verify(none.t, { maxAnchorAgeHours: 26 }))).toEqual(['anchor.stale']);
+
+    const s = await scenario({ checkpoints: 1 });
+    const at = Date.parse('2026-12-12T00:00:00.000Z');
+    const within = await verify(s.t, { maxAnchorAgeHours: 26, now: new Date(at + 25 * 3_600_000) });
+    expect(within.problems).toEqual([]);
+    const stale = await verify(s.t, { maxAnchorAgeHours: 26, now: new Date(at + 27 * 3_600_000) });
+    expect(stale.problems).toEqual([
+      expect.objectContaining({ code: 'anchor.stale', ref: stale.anchors.latest?.id }),
+    ]);
+    expect(stale.ok).toBe(false);
+  });
+
   it('exits 0 when the log verifies, 1 when it does not, 2 when it cannot run', async () => {
     const s = await scenario({ checkpoints: 1 });
     const run = (...args: string[]) =>
@@ -587,6 +606,11 @@ describe('scope and the command line', () => {
     const ok = run('--url', s.t.urls.auditor, '--witness-dir', s.witnessDir);
     expect(ok.status, ok.stderr).toBe(0);
     expect(ok.stdout).toContain('RESULT: VERIFIED');
+    // The scenario's checkpoint is dated 2026-12-12T00:00Z: older than a tenth of an hour today.
+    const stale = run('--url', s.t.urls.auditor, '--max-anchor-age-hours', '0.1', '--json');
+    expect(stale.status, stale.stderr).toBe(1);
+    expect((JSON.parse(stale.stdout) as VerifyReport).problems.map((p) => p.code)).toEqual(['anchor.stale']);
+    expect(run('--url', s.t.urls.auditor, '--max-anchor-age-hours', 'soon').status).toBe(2);
 
     await tamper(
       s.t,

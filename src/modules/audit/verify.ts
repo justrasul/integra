@@ -2,14 +2,18 @@ import pg from 'pg';
 import { type VerifyReport, verifyAll } from '@/cli/audit-verifier';
 import { authorize, rolesFor } from '@/modules/access/policy';
 import type { Actor } from '@/modules/access/types';
-import { db as appDb, type Db, sql, withActor } from '@/platform/db';
+import { db as appDb, type Db, logClientErrors, sql, withActor } from '@/platform/db';
 import { env } from '@/platform/env';
 import { type AppendedEntry, appendAudit } from './append';
 
 export interface VerifyNowOptions {
   /** Verify one company's chain and read batches; default: the whole log (holding-level right). */
   companyId?: string;
-  /** Also compare with a witness directory (development and the auditor's archive). */
+  /**
+   * Witness directory to compare the anchors with; default AUDIT_WITNESS_DIR, the directory the
+   * checkpoint job writes to. Always checked: without it a deleted or replaced newest checkpoint
+   * goes unnoticed, so an unreadable directory makes the result not ok.
+   */
   witnessDir?: string;
   /** Application database for the result entry; default the process-wide pool. */
   db?: Db;
@@ -23,9 +27,10 @@ export interface VerifyNowResult {
 }
 
 /**
- * "Verify now": runs the independent verifier over the auditor's read-only connection and records
- * the outcome as `audit.chain_verified` on the verified chain (the holding's for a full run). The
- * result is recorded whether or not the log verifies.
+ * "Verify now": runs the independent verifier over the auditor's read-only connection, compares the
+ * anchors with the witness directory, and records the outcome as `audit.chain_verified` on the
+ * verified chain (the holding's for a full run). The result is recorded whether or not the log
+ * verifies.
  */
 export async function verifyNow(actor: Actor, opts: VerifyNowOptions = {}): Promise<VerifyNowResult> {
   const database = opts.db ?? appDb();
@@ -37,13 +42,14 @@ export async function verifyNow(actor: Actor, opts: VerifyNowOptions = {}): Prom
 
   const auditorUrl = opts.auditorUrl ?? env().DATABASE_AUDITOR_URL;
   if (!auditorUrl) throw new Error('DATABASE_AUDITOR_URL is not configured');
-  const client = new pg.Client({ connectionString: auditorUrl });
+  const witnessDir = opts.witnessDir ?? env().AUDIT_WITNESS_DIR;
+  const client = logClientErrors(new pg.Client({ connectionString: auditorUrl }), 'audit');
   await client.connect();
   let report: VerifyReport;
   try {
     report = await verifyAll(client, {
       companyIds: opts.companyId === undefined ? undefined : [opts.companyId],
-      witnessDir: opts.witnessDir,
+      witnessDir,
     });
   } finally {
     await client.end();

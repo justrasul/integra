@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ForbiddenError } from '../src/modules/access/policy';
 import type { Actor } from '../src/modules/access/types';
-import { AuditInputError } from '../src/modules/audit';
+import { AuditInputError, canonicalize, type JsonValue } from '../src/modules/audit';
 import { ConfigValidationError, dictionaries } from '../src/modules/config';
 import { sql, withActor } from '../src/platform/db';
 import { ConflictError } from '../src/platform/errors';
@@ -54,6 +55,18 @@ afterAll(async () => {
   await t?.close();
 });
 
+/** SHA-256 of a label's canonical JSON: what a dictionary entry binds as label_sha256. */
+const labelSha256 = (name: unknown) =>
+  createHash('sha256')
+    .update(canonicalize(name as JsonValue))
+    .digest('hex');
+/** The label hash an audit entry recorded. */
+const loggedLabelHash = (entry: { after: unknown } | undefined) =>
+  (entry?.after as { label_sha256?: string } | null | undefined)?.label_sha256;
+/** The hash of the label a stored revision holds. */
+const storedLabelHash = (revision: { data: unknown } | undefined) =>
+  labelSha256((revision?.data as { name_i18n?: unknown } | undefined)?.name_i18n);
+
 async function revisionsOf(id: string) {
   return t.owner
     .selectFrom('tema.dictionary_revisions')
@@ -100,11 +113,20 @@ describe('creating a department', () => {
         subject_type: 'department',
         subject_id: dept.id,
         before: null,
-        after: { key: 'legal', company_id: c.a, head_user_id: null, active: true, revision: 1 },
+        after: {
+          key: 'legal',
+          company_id: c.a,
+          head_user_id: null,
+          label_sha256: labelSha256({ en: 'Legal', ru: 'Юридический департамент' }),
+          active: true,
+          revision: 1,
+        },
       },
     ]);
-    // Names are dictionary labels, but they still never enter the log.
+    // Names are dictionary labels, but they still never enter the log: only their hash does, which
+    // binds the stored revision's wording to the chain.
     expect(JSON.stringify(entries)).not.toContain('Legal');
+    expect(loggedLabelHash(entries[0])).toBe(storedLabelHash(revisions[0]));
 
     const report = await verifyLog(t);
     expect(report.problems).toEqual([]);
@@ -304,12 +326,28 @@ describe('changing an entry', () => {
       [
         'dictionary.created',
         null,
-        { key: 'treasury', company_id: c.a, head_user_id: null, active: true, revision: 1 },
+        {
+          key: 'treasury',
+          company_id: c.a,
+          head_user_id: null,
+          label_sha256: labelSha256({ en: 'Treasury' }),
+          active: true,
+          revision: 1,
+        },
       ],
-      ['dictionary.updated', { revision: 1 }, { revision: 2, label_changed: true }],
+      [
+        'dictionary.updated',
+        { revision: 1, label_sha256: labelSha256({ en: 'Treasury' }) },
+        { revision: 2, label_sha256: labelSha256({ en: 'Treasury and cash' }) },
+      ],
       ['dictionary.updated', { revision: 2, head_user_id: null }, { revision: 3, head_user_id: u.curatorA }],
     ]);
-    expect((await revisionsOf(dept.id)).map((r) => r.revision)).toEqual([1, 2, 3]);
+    const revisions = await revisionsOf(dept.id);
+    expect(revisions.map((r) => r.revision)).toEqual([1, 2, 3]);
+    // Each logged label hash is the hash of the stored revision's label: rewriting the wording of a
+    // revision afterwards no longer matches the anchored chain.
+    expect(loggedLabelHash(entries[1])).toBe(storedLabelHash(revisions[1]));
+    expect(labelSha256({ en: 'Rewritten wording' })).not.toBe(loggedLabelHash(entries[1]));
   });
 
   it('keeps codes and owners permanent: unknown fields are refused, and the database refuses them too', async () => {

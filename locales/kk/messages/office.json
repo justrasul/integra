@@ -12,7 +12,8 @@
   "kindSingular": "{kind, select, company {Компания} business_line {Бизнес бағыты} department {Департамент} rejection_reason {Бас тарту себебі} stage {Кезең} sla {Мерзім} other {Жазба}}",
   "add": "{kind, select, company {Компания қосу} business_line {Бизнес бағытын қосу} department {Департамент қосу} rejection_reason {Бас тарту себебін қосу} stage {Кезең қосу} sla {Мерзім қосу} other {Жазба қосу}}",
   "editTitle": "{kind, select, company {Компанияны өзгерту} business_line {Бизнес бағытын өзгерту} department {Департаментті өзгерту} rejection_reason {Бас тарту себебін өзгерту} stage {Кезеңді өзгерту} sla {Мерзімді өзгерту} other {Жазбаны өзгерту}}",
-  "empty": "Әзірге жазба жоқ. Біріншісін қосыңыз.",
+  "emptyWriter": "Әзірге жазба жоқ. Біріншісін осы беттегі пішін арқылы қосыңыз.",
+  "emptyReader": "Әзірге жазба жоқ. Оларды аппарат қосады.",
   "showInactive": "Өшірілген жазбаларды көрсету",
   "columns": {
     "code": "Код",
@@ -56,6 +57,15 @@
     "minutes": "Минуттар",
     "working_days": "Жұмыс күндері",
     "calendar_days": "Күнтізбелік күндер"
+  },
+  "visibility": {
+    "shown": "Көрінеді",
+    "hidden": "Автордан жасырын"
+  },
+  "sla": {
+    "draftNotice": "Жоба — бекітуге. Бұл мерзімдер мен эскалация рөлдері — ұсыныстар; олар бекітілгенге дейін күшіне енбейді.",
+    "draftBadge": "Жоба — бекітуге",
+    "escalation": "{duration} → {role}"
   },
   "actions": {
     "deactivate": "Өшіру",

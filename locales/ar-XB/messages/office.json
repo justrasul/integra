@@ -12,7 +12,8 @@
   "kindSingular": "{kind,select,business_line{‏‮Business‬‏ ‏‮line‬‏} company{‏‮Company‬‏} department{‏‮Department‬‏} other{‏‮Entry‬‏} rejection_reason{‏‮Rejection‬‏ ‏‮reason‬‏} sla{‏‮Deadline‬‏} stage{‏‮Stage‬‏}}",
   "add": "{kind,select,business_line{‏‮Add‬‏ ‏‮a‬‏ ‏‮business‬‏ ‏‮line‬‏} company{‏‮Add‬‏ ‏‮a‬‏ ‏‮company‬‏} department{‏‮Add‬‏ ‏‮a‬‏ ‏‮department‬‏} other{‏‮Add‬‏ ‏‮an‬‏ ‏‮entry‬‏} rejection_reason{‏‮Add‬‏ ‏‮a‬‏ ‏‮rejection‬‏ ‏‮reason‬‏} sla{‏‮Add‬‏ ‏‮a‬‏ ‏‮deadline‬‏} stage{‏‮Add‬‏ ‏‮a‬‏ ‏‮stage‬‏}}",
   "editTitle": "{kind,select,business_line{‏‮Edit‬‏ ‏‮the‬‏ ‏‮business‬‏ ‏‮line‬‏} company{‏‮Edit‬‏ ‏‮the‬‏ ‏‮company‬‏} department{‏‮Edit‬‏ ‏‮the‬‏ ‏‮department‬‏} other{‏‮Edit‬‏ ‏‮the‬‏ ‏‮entry‬‏} rejection_reason{‏‮Edit‬‏ ‏‮the‬‏ ‏‮rejection‬‏ ‏‮reason‬‏} sla{‏‮Edit‬‏ ‏‮the‬‏ ‏‮deadline‬‏} stage{‏‮Edit‬‏ ‏‮the‬‏ ‏‮stage‬‏}}",
-  "empty": "‏‮No‬‏ ‏‮entries‬‏ ‏‮yet.‬‏ ‏‮Add‬‏ ‏‮the‬‏ ‏‮first‬‏ ‏‮one.‬‏",
+  "emptyWriter": "‏‮No‬‏ ‏‮entries‬‏ ‏‮yet.‬‏ ‏‮Add‬‏ ‏‮the‬‏ ‏‮first‬‏ ‏‮one‬‏ ‏‮with‬‏ ‏‮the‬‏ ‏‮form‬‏ ‏‮on‬‏ ‏‮this‬‏ ‏‮page.‬‏",
+  "emptyReader": "‏‮No‬‏ ‏‮entries‬‏ ‏‮yet.‬‏ ‏‮The‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮adds‬‏ ‏‮them.‬‏",
   "showInactive": "‏‮Show‬‏ ‏‮inactive‬‏ ‏‮entries‬‏",
   "columns": {
     "code": "‏‮Code‬‏",
@@ -56,6 +57,15 @@
     "minutes": "‏‮Minutes‬‏",
     "working_days": "‏‮Working‬‏ ‏‮days‬‏",
     "calendar_days": "‏‮Calendar‬‏ ‏‮days‬‏"
+  },
+  "visibility": {
+    "shown": "‏‮Shown‬‏",
+    "hidden": "‏‮Hidden‬‏ ‏‮from‬‏ ‏‮the‬‏ ‏‮author‬‏"
+  },
+  "sla": {
+    "draftNotice": "‏‮Draft‬‏ ‏‮—‬‏ ‏‮to‬‏ ‏‮be‬‏ ‏‮approved.‬‏ ‏‮These‬‏ ‏‮deadlines‬‏ ‏‮and‬‏ ‏‮escalation‬‏ ‏‮roles‬‏ ‏‮are‬‏ ‏‮proposals‬‏ ‏‮and‬‏ ‏‮are‬‏ ‏‮not‬‏ ‏‮in‬‏ ‏‮force‬‏ ‏‮until‬‏ ‏‮they‬‏ ‏‮are‬‏ ‏‮approved.‬‏",
+    "draftBadge": "‏‮Draft‬‏ ‏‮—‬‏ ‏‮to‬‏ ‏‮be‬‏ ‏‮approved‬‏",
+    "escalation": "{duration} ‏‮←‬‏ {role}"
   },
   "actions": {
     "deactivate": "‏‮Deactivate‬‏",

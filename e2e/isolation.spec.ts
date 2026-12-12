@@ -48,6 +48,8 @@ test('a curator of company A sees nothing of company B, on screen or by a direct
 
     await page.goto(`/office/dictionaries/department/${departmentId(B, 'geology')}`);
     await expect(page.getByTestId('not-found')).toBeVisible();
+    // Inside the app shell the not-found card sits in the shell's one <main> landmark.
+    await expect(page.locator('main')).toHaveCount(1);
     await expect(page.getByTestId('entry-revision')).toHaveCount(0);
     // Nothing of B's department reaches the page, not even its name.
     await expect(page.locator('body')).not.toContainText(departmentName(B, 'geology'));
@@ -60,6 +62,8 @@ test('a curator of company A sees nothing of company B, on screen or by a direct
     for (const path of ['/audit', `/audit?company=${companyId(B)}`]) {
       await page.goto(path);
       await expect(page.getByTestId('forbidden')).toBeVisible();
+      // The tab title announces the refusal, not the protected page.
+      await expect(page).toHaveTitle(new RegExp(`^${message('en', 'common', 'pages.forbidden.title')} · `));
       await expect(page.getByTestId('audit-entries')).toHaveCount(0);
       await expect(page.getByTestId('audit-chains')).toHaveCount(0);
     }

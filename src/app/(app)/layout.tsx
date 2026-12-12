@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { currentActor } from '@/app/_lib/session';
+import { AnnouncerProvider } from '@/components/Announcer';
 import { AppHeader } from '@/components/AppHeader';
 import { PublicHeader } from '@/components/PublicHeader';
 import { needsSecondFactor } from '@/modules/access';
@@ -12,7 +13,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <>
       {actor ? <AppHeader actor={actor} showNav={!needsSecondFactor(actor)} /> : <PublicHeader />}
       <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">
-        {children}
+        <AnnouncerProvider>{children}</AnnouncerProvider>
       </main>
     </>
   );

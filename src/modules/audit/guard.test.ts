@@ -32,6 +32,23 @@ describe('personal-data guard', () => {
     ['secret', { client_secret: 's' }],
     ['IIN', { IIN: '1' }],
     ['an e-mail address as a value', { note: 'someone@example.test' }],
+    ['fullname', { fullname: 'x' }],
+    ['surname', { surname: 'x' }],
+    ['firstName', { firstName: 'x' }],
+    ['lastname', { lastname: 'x' }],
+    ['patronymic', { patronymic: 'x' }],
+    ['fio', { fio: 'x' }],
+    ['username', { username: 'x' }],
+    ['telephone', { telephone: 'x' }],
+    ['mobile', { mobile: 'x' }],
+    ['author_bin', { author_bin: 'x' }],
+    ['a formatted phone number as a value', { note: '+7 701 234 56 78' }],
+    ['a phone number with brackets', { ref: '8 (701) 234-56-78' }],
+    ['a plain eleven-digit phone number', { ref: '87012345678' }],
+    ['a foreign phone number with +', { items: ['+44 20 7946 0958'] }],
+    ['a 12-digit IIN as a value', { ref: '900101300123' }],
+    ['a 12-digit IIN as a number', { ref: 900101300123 }],
+    ['a phone number in an amount-free nested value', { nested: { contact_ref: '+77012345678' } }],
   ])('rejects %s', (_label, value) => {
     expect(() => assertNoPersonalData(value, 'after')).toThrow(AuditInputError);
   });
@@ -48,6 +65,23 @@ describe('personal-data guard', () => {
           ids: [user],
           role: 'curator',
           nested: { company_id: company, valid_to: null },
+        },
+        'after',
+      ),
+    ).not.toThrow();
+  });
+
+  it('accepts hashes, public IDs and 12-digit amounts in minor units', () => {
+    expect(() =>
+      assertNoPersonalData(
+        {
+          root_hash: 'a1234567890123b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c',
+          public_id: 'T-2026-000123',
+          amount_minor: '100000000000',
+          total_minor: 900101300123,
+          amounts_minor: ['87012345678'],
+          revision: 12,
+          checkpoint_ref: '7012-3456',
         },
         'after',
       ),
@@ -94,6 +128,9 @@ describe('entry body', () => {
     ['a subject type that is not a code', input({ subject: { type: 'Topic Card', id: null } })],
     ['a subject id with spaces', input({ subject: { type: 'topic', id: 'T 1' } })],
     ['a request id with a slash', input({ requestId: 'a/b' })],
+    ['a subject id that is a phone number', input({ subject: { type: 'topic', id: '+77012345678' } })],
+    ['a subject id that is an IIN', input({ subject: { type: 'user', id: '900101300123' } })],
+    ['a request id that is an IIN', input({ requestId: '900101300123' })],
     ['personal data in after', input({ after: { email: 'a@b.c' } })],
     ['a NaN amount', input({ after: { ratio: Number.NaN } })],
   ])('rejects %s', (_label, bad) => {

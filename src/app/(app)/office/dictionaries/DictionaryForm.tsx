@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { type FormField, NAME_LANGUAGES } from '@/app/_lib/dictionary-form';
 import { FieldError, FormMessage } from '@/components/FormMessage';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -25,7 +25,11 @@ const IDLE: DictionaryFormState = { status: 'idle' };
 
 const NAME_LABEL = { en: 'nameEn', ru: 'nameRu', kk: 'nameKk' } as const;
 
-/** Add or edit form of one dictionary, built from the field list in _lib/dictionary-form. */
+/**
+ * Add or edit form of one dictionary, built from the field list in _lib/dictionary-form. An edit sends
+ * `revision` as the expected revision; the entry page keeps it (EntryEditor) and moves it on through
+ * `onSaved` and the page's own deactivate/reactivate, never from a re-render.
+ */
 export function DictionaryForm({
   mode,
   kind,
@@ -34,6 +38,7 @@ export function DictionaryForm({
   values = {},
   id,
   revision,
+  onSaved,
 }: {
   mode: 'create' | 'update';
   kind: DictionaryKind;
@@ -42,20 +47,22 @@ export function DictionaryForm({
   values?: Record<string, string | boolean>;
   id?: string;
   revision?: number;
+  onSaved?: (revision: number) => void;
 }) {
   const t = useTranslations('office');
   const tc = useTranslations('common');
   const [state, onSubmit, pending] = useFormAction(
     mode === 'create' ? createEntryAction : updateEntryAction,
     IDLE,
+    {
+      onOk: (next) => {
+        if (next.data) onSaved?.(next.data.revision);
+      },
+    },
   );
   const formRef = useRef<HTMLFormElement>(null);
   const errors = state.fields ?? {};
-  // The revision this form was loaded with, moved on only by this form's own successful save. The
-  // page re-renders with the latest revision after any change; sending that one would overwrite a
-  // colleague's edit without the conflict check, so the prop is read once.
-  const [loadedRevision] = useState(revision);
-  const expectedRevision = state.status === 'ok' && state.data ? state.data.revision : loadedRevision;
+  const expectedRevision = revision;
 
   useEffect(() => {
     if (mode === 'create' && state.status === 'ok' && state.at) formRef.current?.reset();

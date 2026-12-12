@@ -2,6 +2,7 @@ import { Kysely, PostgresDialect, sql, type Transaction } from 'kysely';
 import pg from 'pg';
 import { env } from './env';
 import { isUuid } from './ids';
+import { logger } from './logger';
 import type { Database } from './schema';
 
 export type Db = Kysely<Database>;
@@ -13,11 +14,32 @@ export function createPool(
   connectionString: string,
   opts: { searchPath?: string; max?: number } = {},
 ): pg.Pool {
-  return new pg.Pool({
+  const pool = new pg.Pool({
     connectionString,
     max: opts.max ?? 10,
     ...(opts.searchPath ? { options: `-c search_path=${opts.searchPath}` } : {}),
   });
+  // An idle client whose connection ends (server restart, failover, idle kill) emits 'error' on the
+  // pool; without a listener Node treats it as an uncaught exception and the process dies. The pool
+  // drops that client and connects a new one on the next query (review finding security-06).
+  pool.on('error', (err) => {
+    logger.warn({ err: dbErrorSummary(err), component: 'db' }, 'idle database client error');
+  });
+  return pool;
+}
+
+/** Logs an 'error' event of a standalone pg.Client instead of letting it crash the process. */
+export function logClientErrors(client: pg.Client, component: string): pg.Client {
+  client.on('error', (err) => {
+    logger.warn({ err: dbErrorSummary(err), component }, 'database client error');
+  });
+  return client;
+}
+
+function dbErrorSummary(err: unknown): { name: string; message: string; code?: string } {
+  if (!(err instanceof Error)) return { name: 'unknown', message: String(err) };
+  const code = (err as { code?: unknown }).code;
+  return { name: err.name, message: err.message, ...(typeof code === 'string' ? { code } : {}) };
 }
 
 export function createDb(connectionString: string, opts: { max?: number } = {}): Db {

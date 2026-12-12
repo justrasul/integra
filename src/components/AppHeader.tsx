@@ -10,8 +10,8 @@ import { UserMenu } from './UserMenu';
 
 /**
  * Header of the signed-in area: mark, the co-brand lockup beside it on wide screens (a phone has no
- * room for it next to the language and account menus), navigation filtered by policy, language,
- * account menu.
+ * room for it next to the language and account menus), language, account menu, and below them the
+ * navigation filtered by policy.
  */
 export async function AppHeader({ actor, showNav = true }: { actor: Actor; showNav?: boolean }) {
   const t = await getTranslations('nav');
@@ -23,13 +23,17 @@ export async function AppHeader({ actor, showNav = true }: { actor: Actor; showN
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
         <ProductMark href="/home" />
         <CoBrandLockup tone="dark" size="sm" showFrom="xl" className="border-s border-ink-600 py-1 ps-4" />
-        <div className="order-3 w-full lg:order-2 lg:w-auto lg:flex-1">
-          {items.length > 0 ? <NavLinks items={items} label={t('mainLabel')} /> : null}
-        </div>
-        <div className="order-2 ms-auto flex items-center gap-2 lg:order-3">
+        {/* The DOM order is the visual order at every width (WCAG 2.4.3): language and account on
+            the first row, the navigation on its own row below. */}
+        <div className="ms-auto flex items-center gap-2">
           <LanguageSwitcher />
           <UserMenu actor={actor} />
         </div>
+        {items.length > 0 ? (
+          <div className="w-full">
+            <NavLinks items={items} label={t('mainLabel')} />
+          </div>
+        ) : null}
       </div>
       <LocaleNotice />
     </header>

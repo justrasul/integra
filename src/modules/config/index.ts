@@ -33,6 +33,7 @@ export {
   listSettingsVersions,
   NOTE_MAX_LENGTH,
   proposeSettings,
+  registerSettingsDefaultLocale,
   type SettingsVersion,
 } from './settings';
 export { DRAFT_SETTINGS_V1, type Settings, settingsSchema } from './settings-schema';

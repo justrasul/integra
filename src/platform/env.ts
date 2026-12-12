@@ -15,6 +15,11 @@ const schema = z.object({
   DATABASE_AUDITOR_URL: pgUrl.optional(),
   DATABASE_ADMIN_URL: pgUrl.optional(),
   AUTH_SECRET: z.string().min(32, 'AUTH_SECRET must be at least 32 characters'),
+  // Client address behind a reverse proxy (src/modules/access/auth.ts clientAddressConfig): the
+  // proxies' addresses or CIDR ranges, comma-separated, and/or the one header the proxy sets or
+  // overwrites with the client address. A production or staging web process needs one of them.
+  AUTH_TRUSTED_PROXIES: z.string().optional(),
+  AUTH_IP_HEADER: z.string().optional(),
   APP_BASE_URL: z.url().default('http://localhost:3000'),
   TEMA_DEMO: z
     .enum(['0', '1'])

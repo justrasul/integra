@@ -5,26 +5,27 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { UPDATE_FIELDS } from '@/app/_lib/dictionary-form';
 import { localizedName, shortId } from '@/app/_lib/names';
+import { guardedTitle } from '@/app/_lib/page-title';
 import { requestFormat } from '@/app/_lib/request-format';
 import { requirePageActor } from '@/app/_lib/session';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
-import { can } from '@/modules/access';
+import { type Actor, can } from '@/modules/access';
 import { type DictionaryEntry, type DurationUnit, dictionaries, isDictionaryKind } from '@/modules/config';
 import { loadMessages } from '@/modules/i18n';
 import { db } from '@/platform/db';
 import { isDomainError } from '@/platform/errors';
 import { isUuid } from '@/platform/ids';
-import { ActiveToggle } from '../../ActiveToggle';
-import { DictionaryForm } from '../../DictionaryForm';
 import { formValues, writePermission } from '../../display';
 import { loadLookups } from '../../options';
+import { EntryEditor } from './EntryEditor';
 
 type Params = Promise<{ kind: string; id: string }>;
 
+const allowed = (actor: Actor) => can(actor, 'dictionary.read');
+
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations('office');
-  return { title: t('title') };
+  return guardedTitle(allowed, async () => (await getTranslations('office'))('title'));
 }
 
 function summary(
@@ -40,7 +41,7 @@ function summary(
 export default async function DictionaryEntryPage({ params }: { params: Params }) {
   const { kind, id } = await params;
   const actor = await requirePageActor(`/office/dictionaries/${kind}/${id}`);
-  if (!can(actor, 'dictionary.read')) return <Forbidden />;
+  if (!allowed(actor)) return <Forbidden />;
   if (!isDictionaryKind(kind) || !isUuid(id)) notFound();
 
   let entry: DictionaryEntry;
@@ -63,7 +64,11 @@ export default async function DictionaryEntryPage({ params }: { params: Params }
   return (
     <NextIntlClientProvider messages={loadMessages(fmt.locale, ['common', 'errors', 'nav', 'office'])}>
       <p className="mb-3">
-        <Link href={`/office/dictionaries?kind=${kind}`} className="font-semibold">
+        <Link
+          href={`/office/dictionaries?kind=${kind}`}
+          className="inline-flex min-h-11 items-center font-semibold"
+          data-testid="entry-breadcrumb"
+        >
           {t(`kinds.${kind}`)}
         </Link>
       </p>
@@ -77,6 +82,11 @@ export default async function DictionaryEntryPage({ params }: { params: Params }
             <span className="badge badge-neutral" data-testid="entry-revision">
               {t('revision', { revision: entry.revision })}
             </span>
+            {kind === 'sla' ? (
+              <span className="badge badge-warn" data-testid="sla-draft-badge">
+                {t('sla.draftBadge')}
+              </span>
+            ) : null}
           </>
         }
         subtitle={'code' in entry ? entry.code : undefined}
@@ -88,25 +98,16 @@ export default async function DictionaryEntryPage({ params }: { params: Params }
             <h2 id="edit-title" className="mb-4 text-lg font-bold">
               {t('editTitle', { kind })}
             </h2>
-            <DictionaryForm
-              mode="update"
+            <EntryEditor
               kind={kind}
+              id={entry.id}
+              revision={entry.revision}
+              active={entry.active}
+              name={title}
               fields={UPDATE_FIELDS[kind]}
               options={lookups.options}
               values={formValues(entry)}
-              id={entry.id}
-              revision={entry.revision}
             />
-            <div className="mt-5 border-t border-line-soft pt-4">
-              <ActiveToggle
-                key={entry.revision}
-                kind={kind}
-                id={entry.id}
-                revision={entry.revision}
-                active={entry.active}
-                name={title}
-              />
-            </div>
           </section>
         ) : null}
 

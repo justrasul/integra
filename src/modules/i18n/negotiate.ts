@@ -91,11 +91,21 @@ function fromAcceptLanguage(header: string | null | undefined): string | undefin
   return undefined;
 }
 
-export function resolveLocale(sources: LocaleSources): string {
+/** The person's own choice or their browser's; undefined when none of them matches a locale. */
+export function chosenLocale(sources: LocaleSources): string | undefined {
   return (
     matchLocale(sources.userLocale) ??
     matchLocale(sources.cookie) ??
-    fromAcceptLanguage(sources.acceptLanguage) ??
-    DEFAULT_LOCALE
+    fromAcceptLanguage(sources.acceptLanguage)
   );
+}
+
+/** A configured default (settings.defaultLocale): only an offered, non-pseudo locale counts. */
+export function fallbackLocale(tag: string | null | undefined): string | undefined {
+  const match = matchLocale(tag);
+  return match && getLocaleInfo(match).status !== 'pseudo' ? match : undefined;
+}
+
+export function resolveLocale(sources: LocaleSources, configuredDefault?: string | null): string {
+  return chosenLocale(sources) ?? fallbackLocale(configuredDefault) ?? DEFAULT_LOCALE;
 }

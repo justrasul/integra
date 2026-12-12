@@ -144,8 +144,14 @@ describe('password sign-in', () => {
     expect(await sessionsOf(userId)).toBe(0);
     expect(await h.runtime.auth.api.getSession({ headers: s.headers })).toBeNull();
     const entries = await entriesFor(t, userId);
-    expect(entries.map((e) => e.action)).toEqual(['auth.signed_in', 'auth.signed_out']);
-    expect(entries[1]?.after).toEqual({ reason: 'signed_out', session_id: session?.session.id });
+    // The database logs the deleted row with the delete; the plugin adds the reason afterwards.
+    expect(entries.map((e) => e.action)).toEqual(['auth.signed_in', 'auth.session_ended', 'auth.signed_out']);
+    expect(entries[1]).toMatchObject({
+      actor_id: userId,
+      actor_role: null,
+      after: { expired: false, session_id: session?.session.id },
+    });
+    expect(entries[2]?.after).toEqual({ reason: 'signed_out', session_id: session?.session.id });
     await expectChainsValid(t);
   });
 
@@ -242,8 +248,12 @@ describe('staff and the second factor', () => {
       .executeTakeFirstOrThrow();
     expect(user.two_factor_enabled).toBe(true);
     const entries = await entriesFor(t, staffId);
-    // Setting up the factor during a session is not a sign-in.
-    expect(entries.map((e) => e.action)).toEqual(['auth.signed_in', 'auth.two_factor_enabled']);
+    // Setting up the factor during a session is not a sign-in; the library replaces the session.
+    expect(entries.map((e) => e.action)).toEqual([
+      'auth.signed_in',
+      'auth.two_factor_enabled',
+      'auth.session_ended',
+    ]);
     expect(entries[1]).toMatchObject({
       company_id: holding,
       actor_id: staffId,
@@ -343,9 +353,11 @@ describe('staff and the second factor', () => {
     expect(entries.map((e) => e.action)).toEqual([
       'auth.signed_in',
       'auth.two_factor_enabled',
+      'auth.session_ended',
       'auth.two_factor_disabled',
+      'auth.session_ended',
     ]);
-    expect(entries[2]).toMatchObject({ actor_id: authorId, after: { two_factor_enabled: false } });
+    expect(entries[3]).toMatchObject({ actor_id: authorId, after: { two_factor_enabled: false } });
     await expectChainsValid(t);
   });
 });

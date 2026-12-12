@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { verifyAll } from '../src/cli/audit-verifier';
 import { ForbiddenError } from '../src/modules/access/policy';
 import type { Actor } from '../src/modules/access/types';
@@ -21,8 +21,9 @@ import {
 } from '../src/modules/audit';
 import { sha256Hex } from '../src/modules/audit/hashing';
 import { fixedClock } from '../src/platform/clock';
-import { sql, withActor } from '../src/platform/db';
+import { createDb, sql, withActor } from '../src/platform/db';
 import { withDatabase } from '../src/platform/dbadmin';
+import { resetEnvForTests } from '../src/platform/env';
 import type { RoleCode } from '../src/platform/schema';
 import { createTestDatabase, type TestDatabase, testUrls } from './helpers/test-db';
 
@@ -161,8 +162,8 @@ describe('appendAudit', () => {
     expect(rows[1]?.prev_hash).toBe(first.hash);
     const body = JSON.parse(rows[1]?.body ?? '');
     expect(canonicalize(body)).toBe(rows[1]?.body);
-    expect(body).toMatchObject({ v: 1, action: 'dictionary.updated', actor_id: w.officeA, request_id: null });
-    expect(rows[1]).toMatchObject({ actor_id: w.officeA, actor_role: 'protocol_office', entry_version: 1 });
+    expect(body).toMatchObject({ v: 2, action: 'dictionary.updated', actor_id: w.officeA, request_id: null });
+    expect(rows[1]).toMatchObject({ actor_id: w.officeA, actor_role: 'protocol_office', entry_version: 2 });
     expect((await verify()).ok).toBe(true);
   });
 
@@ -687,6 +688,7 @@ describe('verifyNow', () => {
       db: t.app,
       auditorUrl: t.urls.auditor,
       companyId: w.a,
+      witnessDir,
     });
     expect(report.ok).toBe(true);
     expect(report.chains.chains).toBe(1);
@@ -699,5 +701,157 @@ describe('verifyNow', () => {
     await expect(
       verifyNow(curatorActor(), { db: t.app, auditorUrl: t.urls.auditor, companyId: w.b }),
     ).rejects.toThrow(ForbiddenError);
+  });
+
+  describe('with the configured witness directory (no witnessDir given, as the audit screen calls it)', () => {
+    const saved = process.env.AUDIT_WITNESS_DIR;
+    afterEach(() => {
+      if (saved === undefined) delete process.env.AUDIT_WITNESS_DIR;
+      else process.env.AUDIT_WITNESS_DIR = saved;
+      resetEnvForTests();
+    });
+
+    function configureWitnessDir(dir: string): void {
+      process.env.AUDIT_WITNESS_DIR = dir;
+      resetEnvForTests();
+    }
+
+    it('is ok when the configured witness matches the anchors', async () => {
+      configureWitnessDir(witnessDir);
+      const { report, entry } = await verifyNow(auditorActor(), { db: t.app, auditorUrl: t.urls.auditor });
+      expect(report.problems).toEqual([]);
+      expect(report.witness?.dir).toBe(witnessDir);
+      const row = await t.auditor
+        .selectFrom('audit.entries')
+        .select('after')
+        .where('hash', '=', entry.hash)
+        .executeTakeFirstOrThrow();
+      expect(row.after).toMatchObject({ ok: true, witness_files: report.witness?.files });
+    });
+
+    it('is not ok when the witness holds a checkpoint the database no longer has', async () => {
+      // The newest checkpoint as the witness recorded it, then deleted from the database with its
+      // audit entry: the database alone still verifies, the outside copy does not.
+      const dir = await mkdtemp(path.join(tmpdir(), 'tema-witness-'));
+      for (const name of await readdir(witnessDir)) {
+        if (name.endsWith('.json')) await copyFile(path.join(witnessDir, name), path.join(dir, name));
+      }
+      const createdAt = '2026-12-12T12:00:00.000Z';
+      const body = JSON.stringify({ v: 1, created_at: createdAt, prev_root_hash: null });
+      const rootHash = sha256Hex(body);
+      await new FilesystemWitness(dir).write({
+        createdAt,
+        rootHash,
+        shortCode: shortCode(rootHash),
+        body,
+      });
+      expect((await verify()).ok).toBe(true);
+
+      configureWitnessDir(dir);
+      const { report, entry } = await verifyNow(auditorActor(), { db: t.app, auditorUrl: t.urls.auditor });
+      expect(report.ok).toBe(false);
+      expect(report.problems.map((p) => p.code)).toContain('witness.anchor_missing');
+      const row = await t.auditor
+        .selectFrom('audit.entries')
+        .select('after')
+        .where('hash', '=', entry.hash)
+        .executeTakeFirstOrThrow();
+      expect(row.after).toMatchObject({ ok: false, scope: 'holding' });
+    });
+
+    it('fails closed when the configured witness directory cannot be read', async () => {
+      configureWitnessDir(path.join(tmpdir(), `tema-witness-missing-${process.pid}-${Date.now()}`));
+      const { report } = await verifyNow(officeActor(), {
+        db: t.app,
+        auditorUrl: t.urls.auditor,
+        companyId: w.a,
+      });
+      expect(report.ok).toBe(false);
+      expect(report.problems.map((p) => p.code)).toEqual(['witness.dir_unreadable']);
+    });
+  });
+});
+
+describe('concurrent appends to one chain', () => {
+  // The chain head row is locked per append, so parallel transactions queue on it: seq stays
+  // contiguous, every entry links to the one before, `at` never decreases along the chain, and a
+  // caller at REPEATABLE READ fails with a serialization error rather than forking the chain.
+  const clients = 8;
+  const perClient = 10;
+
+  async function chainOf(companyId: string) {
+    return t.auditor
+      .selectFrom('audit.entries')
+      .select(['seq', 'prev_hash', 'hash', 'at'])
+      .where('company_id', '=', companyId)
+      .orderBy('seq')
+      .execute();
+  }
+
+  function systemEntry(companyId: string, n: number) {
+    return {
+      companyId,
+      action: 'access_code.locked' as const,
+      actor: { id: null, role: 'system' as const },
+      subject: { type: 'access_code', id: `probe-${n}` },
+    };
+  }
+
+  function expectLinked(chain: Awaited<ReturnType<typeof chainOf>>, length: number) {
+    expect(chain.map((e) => Number(e.seq))).toEqual(Array.from({ length }, (_, i) => i + 1));
+    chain.forEach((e, i) => {
+      if (i === 0) return;
+      expect(e.prev_hash).toBe(chain[i - 1]?.hash);
+      expect(new Date(e.at).getTime()).toBeGreaterThanOrEqual(new Date(chain[i - 1]?.at ?? 0).getTime());
+    });
+  }
+
+  it('serialises parallel READ COMMITTED transactions, the first append of a new company included', async () => {
+    const companyId = await company('co-parallel', w.root);
+    const pool = createDb(t.urls.app, { max: clients + 2 });
+    try {
+      await Promise.all(
+        Array.from({ length: clients }, (_, c) =>
+          pool.transaction().execute(async (tx) => {
+            for (let i = 0; i < perClient; i++)
+              await appendAudit(tx, systemEntry(companyId, c * perClient + i));
+          }),
+        ),
+      );
+    } finally {
+      await pool.destroy();
+    }
+    expectLinked(await chainOf(companyId), clients * perClient);
+    const report = await verify();
+    expect(report.problems).toEqual([]);
+  });
+
+  it('refuses REPEATABLE READ appends that lost the race with a serialization failure, never a fork', async () => {
+    const companyId = await company('co-repeatable', w.root);
+    await appendAudit(t.app, systemEntry(companyId, 0));
+    const pool = createDb(t.urls.app, { max: clients + 2 });
+    let results: PromiseSettledResult<void>[];
+    try {
+      results = await Promise.allSettled(
+        Array.from({ length: clients }, (_, c) =>
+          pool
+            .transaction()
+            .setIsolationLevel('repeatable read')
+            .execute(async (tx) => {
+              for (let i = 0; i < perClient; i++) {
+                await appendAudit(tx, systemEntry(companyId, 1 + c * perClient + i));
+              }
+            }),
+        ),
+      );
+    } finally {
+      await pool.destroy();
+    }
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    const committed = results.length - failed.length;
+    expect(committed).toBeGreaterThanOrEqual(1);
+    expect(failed.map((r) => (r.reason as { code?: string }).code)).toEqual(failed.map(() => '40001'));
+    expectLinked(await chainOf(companyId), 1 + committed * perClient);
+    expect((await verify()).problems).toEqual([]);
   });
 });

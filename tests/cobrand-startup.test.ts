@@ -43,8 +43,10 @@ vi.mock('node:fs', async (importOriginal) => {
   return { ...actual, ...wrapped, default: { ...actual, ...wrapped } };
 });
 
-// The start-up hook registers the session preference source first; that needs no database here.
+// The start-up hook registers the session preference and default locale sources first; that needs no
+// database here.
 vi.mock('@/modules/access', () => ({ registerSessionPreferences: () => undefined }));
+vi.mock('@/modules/config', () => ({ registerSettingsDefaultLocale: () => undefined }));
 
 function deny(call: 'open' | 'stat' | 'scandir' | 'realpath', file: string): void {
   const set = denied.get(call) ?? new Set<string>();

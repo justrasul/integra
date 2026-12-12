@@ -2,13 +2,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { NextIntlClientProvider } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
+import { cellText, subjectTypeLabel } from '@/app/_lib/audit-labels';
 import { localizedName, shortHash, shortId } from '@/app/_lib/names';
+import { guardedTitle } from '@/app/_lib/page-title';
 import { requestFormat } from '@/app/_lib/request-format';
 import { isRoleCode } from '@/app/_lib/roles';
 import { requirePageActor } from '@/app/_lib/session';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
-import { can } from '@/modules/access';
+import { type Actor, can } from '@/modules/access';
 import { type AuditEntrySummary, listEntries, shortCode } from '@/modules/audit';
 import { dictionaries } from '@/modules/config';
 import { isMessageKey, loadMessages, t as translate } from '@/modules/i18n';
@@ -17,9 +19,10 @@ import { isUuid } from '@/platform/ids';
 import { PrintButton } from './PrintButton';
 import { VerifyPanel } from './VerifyPanel';
 
+const allowed = (actor: Actor) => can(actor, 'audit.read');
+
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations('audit');
-  return { title: t('title') };
+  return guardedTitle(allowed, async () => (await getTranslations('audit'))('title'));
 }
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -51,7 +54,7 @@ function verifiedOk(after: unknown): boolean | null {
  */
 export default async function AuditPage({ searchParams }: { searchParams: SearchParams }) {
   const actor = await requirePageActor('/audit');
-  if (!can(actor, 'audit.read')) return <Forbidden />;
+  if (!allowed(actor)) return <Forbidden />;
   const params = await searchParams;
   const t = await getTranslations('audit');
   const tc = await getTranslations('common');
@@ -110,14 +113,25 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
   const actorLabel = (e: AuditEntrySummary) =>
     e.actorId === null
       ? t('entry.system')
-      : `${e.actorRole && isRoleCode(e.actorRole) ? tc(`roles.${e.actorRole}`) : (e.actorRole ?? '')} · ${shortId(e.actorId)}`;
+      : cellText(
+          e.actorRole && isRoleCode(e.actorRole) ? tc(`roles.${e.actorRole}`) : e.actorRole,
+          shortId(e.actorId),
+        );
+  const subjectLabel = (e: AuditEntrySummary) =>
+    e.subjectType
+      ? cellText(
+          subjectTypeLabel(e.subjectType, isMessageKey, (key) => translate(fmt.locale, key)),
+          shortId(e.subjectId),
+        )
+      : '—';
 
   return (
     <NextIntlClientProvider messages={loadMessages(fmt.locale, ['common', 'errors', 'nav', 'audit'])}>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
 
-      <div className="grid gap-6 xl:grid-cols-3 xl:items-start">
-        <section className="card p-5 xl:col-span-2" aria-labelledby="chain-title">
+      {/* One shrinkable column below xl: the hash tables scroll inside their cards, not the page. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-3 xl:items-start">
+        <section className="card min-w-0 p-5 xl:col-span-2" aria-labelledby="chain-title">
           <h2 id="chain-title" className="text-lg font-bold">
             {t('chain.title')}
           </h2>
@@ -149,7 +163,10 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
                 {heads.map(({ company, head }) => (
                   <tr key={company.id}>
                     <td>
-                      <Link href={`/audit?company=${company.id}`}>
+                      <Link
+                        href={`/audit?company=${company.id}`}
+                        className="inline-flex min-h-11 items-center"
+                      >
                         <bdi>{names[company.id]}</bdi>
                       </Link>
                     </td>
@@ -168,7 +185,11 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
           </div>
         </section>
 
-        <section className="card p-5" aria-labelledby="checkpoint-title" data-testid="audit-checkpoint">
+        <section
+          className="card min-w-0 p-5"
+          aria-labelledby="checkpoint-title"
+          data-testid="audit-checkpoint"
+        >
           <h2 id="checkpoint-title" className="text-lg font-bold">
             {t('checkpoint.last')}
           </h2>
@@ -249,9 +270,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
                     <td className="whitespace-nowrap">{fmt.dateTime(e.at)}</td>
                     <td>{actionLabel(e)}</td>
                     <td className="whitespace-nowrap">{actorLabel(e)}</td>
-                    <td className="mono">
-                      {e.subjectType ? `${e.subjectType} · ${shortId(e.subjectId)}` : '—'}
-                    </td>
+                    <td className="mono">{subjectLabel(e)}</td>
                     <td className="mono" title={e.hash}>
                       {shortHash(e.hash)}
                     </td>
@@ -259,7 +278,10 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
                       {e.seq === '1' ? (
                         shortHash(e.prevHash)
                       ) : (
-                        <Link href={`/audit?company=${e.companyId}&before=${e.seq}`}>
+                        <Link
+                          href={`/audit?company=${e.companyId}&before=${e.seq}`}
+                          className="inline-flex min-h-11 items-center"
+                        >
                           {shortHash(e.prevHash)}
                         </Link>
                       )}

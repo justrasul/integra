@@ -5,6 +5,7 @@ import {
   listLocales,
   loadMessages,
   NAMESPACES,
+  registerDefaultLocaleSource,
   registerUserPreferencesSource,
   stripIsolates,
   t,
@@ -29,6 +30,7 @@ afterEach(() => {
   request.cookie = undefined;
   request.acceptLanguage = '';
   registerUserPreferencesSource(null);
+  registerDefaultLocaleSource(null);
 });
 
 function keysOf(value: unknown, prefix = ''): string[] {
@@ -167,6 +169,25 @@ describe('next-intl request configuration', () => {
       throw new Error('session store down');
     });
     expect((await createRequestConfig({})).locale).toBe('ru');
+  });
+
+  it('falls back to the configured default language, and asks for it only then', async () => {
+    const source = vi.fn(async () => 'kk');
+    registerDefaultLocaleSource(source);
+    request.acceptLanguage = 'fr-FR,de;q=0.8';
+    expect((await createRequestConfig({})).locale).toBe('kk');
+    request.cookie = 'ru';
+    expect((await createRequestConfig({})).locale).toBe('ru');
+    expect(source).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a configured default that is not offered, or a source that fails', async () => {
+    registerDefaultLocaleSource(() => 'en-XA');
+    expect((await createRequestConfig({})).locale).toBe('en');
+    registerDefaultLocaleSource(() => {
+      throw new Error('settings unavailable');
+    });
+    expect((await createRequestConfig({})).locale).toBe('en');
   });
 
   it('lets an explicit locale win, e.g. to render in a recipient’s language', async () => {

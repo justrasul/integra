@@ -13,7 +13,8 @@ import { ACCESS_DEFAULTS, ACCESS_LIMITS } from './settings';
 // Joining by access code (ADR 0010), without being signed in:
 //
 //   1. per-address rate limit;
-//   2. tema.check_access_code: status only, counts failed attempts and locks a code under attack;
+//   2. tema.check_access_code: status only, counts failed attempts (each one logged as
+//      access_code.attempt_failed) and locks a code under attack (access_code.locked);
 //   3. the authentication library creates the account (users + credential account, one transaction
 //      of its own, as the tema_auth role);
 //   4. tema.consume_access_code, one transaction as the application role: re-checks the code under
@@ -26,7 +27,12 @@ import { ACCESS_DEFAULTS, ACCESS_LIMITS } from './settings';
 // account that never joined (no sponsor), and memberships, consents and redemptions reference users
 // without cascade, so a joined account can never be removed this way.
 
-export type ConsentChoices = { personalData: boolean; aiProcessing: boolean };
+/**
+ * The person's explicit choices on the join form. `aiProcessing` is null when they chose neither
+ * "with AI" nor "without AI": a consent is recorded only for an explicit act (research 03, proof of
+ * consent), so that is refused (errors.access.ai_choice_required), never read as a yes.
+ */
+export type ConsentChoices = { personalData: boolean; aiProcessing: boolean | null };
 
 export interface RedeemAccessCodeInput {
   code: string;
@@ -85,34 +91,66 @@ function fieldError(field: string, code: string, values: Record<string, string |
   return new DomainError(code, { field, ...values });
 }
 
+/** One problem of the account step, on the form control it belongs to. */
+export interface JoinFieldIssue {
+  path: string;
+  code: string;
+  values: Record<string, string | number>;
+}
+
+/**
+ * Several problems of the account step at once (errors.validation), one issue per field, so the person
+ * fixes them in one go. A single problem stays a DomainError with `values.field`. Only checks of the
+ * input itself are reported this way: whether a code or an e-mail exists is checked afterwards and
+ * never reported here.
+ */
+export class JoinValidationError extends DomainError {
+  constructor(public readonly issues: JoinFieldIssue[]) {
+    super('errors.validation');
+    this.name = 'JoinValidationError';
+  }
+}
+
 function validate(input: RedeemAccessCodeInput) {
+  const issues: JoinFieldIssue[] = [];
+  const problem = (path: string, code: string, values: Record<string, string | number> = {}) => {
+    issues.push({ path, code, values });
+  };
   const displayName = typeof input.displayName === 'string' ? input.displayName.trim() : '';
-  if (displayName.length === 0) throw fieldError('displayName', 'errors.field.required');
-  if (displayName.length > ACCESS_LIMITS.displayNameMaxLength) {
-    throw fieldError('displayName', 'errors.field.too_long', { max: ACCESS_LIMITS.displayNameMaxLength });
+  if (displayName.length === 0) problem('displayName', 'errors.field.required');
+  else if (displayName.length > ACCESS_LIMITS.displayNameMaxLength) {
+    problem('displayName', 'errors.field.too_long', { max: ACCESS_LIMITS.displayNameMaxLength });
   }
   const address = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
-  if (address.length === 0) throw fieldError('email', 'errors.field.required');
-  if (!email.safeParse(address).success) throw fieldError('email', 'errors.field.invalid_email');
+  if (address.length === 0) problem('email', 'errors.field.required');
+  else if (!email.safeParse(address).success) problem('email', 'errors.field.invalid_email');
   const password = typeof input.password === 'string' ? input.password : '';
   if (password.length < ACCESS_DEFAULTS.passwordMinLength) {
-    throw fieldError('password', 'errors.access.password_too_short', {
-      min: ACCESS_DEFAULTS.passwordMinLength,
-    });
+    problem('password', 'errors.access.password_too_short', { min: ACCESS_DEFAULTS.passwordMinLength });
+  } else if (password.length > ACCESS_DEFAULTS.passwordMaxLength) {
+    problem('password', 'errors.field.too_long', { max: ACCESS_DEFAULTS.passwordMaxLength });
   }
-  if (password.length > ACCESS_DEFAULTS.passwordMaxLength) {
-    throw fieldError('password', 'errors.field.too_long', { max: ACCESS_DEFAULTS.passwordMaxLength });
+  if (input.consents?.personalData !== true) problem('consents', 'errors.access.consent_required');
+  if (typeof input.consents?.aiProcessing !== 'boolean') {
+    problem('aiProcessing', 'errors.access.ai_choice_required');
   }
-  if (input.consents?.personalData !== true) throw fieldError('consents', 'errors.access.consent_required');
-  if (typeof input.consents.aiProcessing !== 'boolean') throw fieldError('consents', 'errors.field.required');
   const locale = input.locale ?? null;
-  if (locale !== null && !isSupportedLocale(locale))
-    throw fieldError('locale', 'errors.field.invalid_format');
+  if (locale !== null && !isSupportedLocale(locale)) problem('locale', 'errors.field.invalid_format');
   const requestId = input.requestId ?? null;
   if (requestId !== null && !/^[A-Za-z0-9._:-]{1,128}$/.test(requestId)) {
-    throw fieldError('requestId', 'errors.field.invalid_format');
+    problem('requestId', 'errors.field.invalid_format');
   }
-  return { displayName, email: address, password, locale, requestId };
+  const [first] = issues;
+  if (first && issues.length === 1) throw fieldError(first.path, first.code, first.values);
+  if (issues.length > 1) throw new JoinValidationError(issues);
+  return {
+    displayName,
+    email: address,
+    password,
+    locale,
+    requestId,
+    aiProcessing: input.consents.aiProcessing === true,
+  };
 }
 
 /** Checks a code's status without redeeming it (the join form's first step). Counts failures. */
@@ -205,7 +243,7 @@ export async function redeemAccessCode(
       select membership_id, company_id, access_code_id
         from tema.consume_access_code(
           ${hashAccessCode(symbols)}, ${userId}::uuid,
-          ${JSON.stringify({ personal_data: true, ai_processing: input.consents.aiProcessing })}::jsonb,
+          ${JSON.stringify({ personal_data: true, ai_processing: v.aiProcessing })}::jsonb,
           ${ACCESS_DEFAULTS.consentTextVersion}, ${v.locale}, 'web',
           ${ACCESS_LIMITS.newAccountMaxAgeSeconds}::integer, ${v.requestId})`.execute(deps.appDb);
     const row = r.rows[0];

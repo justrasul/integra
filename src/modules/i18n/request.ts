@@ -6,11 +6,12 @@ import { isValidTimeZone } from './format';
 import { messageFallback, onIntlError, requestFormats } from './intl-config';
 import { isSupportedLocale } from './locales';
 import { loadMessages } from './messages';
-import { LOCALE_COOKIE, resolveLocale } from './negotiate';
-import { getUserPreferencesSource, type UserPreferences } from './user-preferences';
+import { chosenLocale, LOCALE_COOKIE, resolveLocale } from './negotiate';
+import { getDefaultLocaleSource, getUserPreferencesSource, type UserPreferences } from './user-preferences';
 
 // next-intl request configuration (wired in next.config.ts). No locale segment in URLs: the locale
-// comes from the signed-in user, else the tema_locale cookie, else Accept-Language, else English.
+// comes from the signed-in user, else the tema_locale cookie, else Accept-Language, else the
+// configured default (settings.defaultLocale), else English.
 
 /** The complete next-intl configuration for one locale and time zone. */
 export function buildRequestConfig(locale: string, timeZone: string = DEFAULT_TIME_ZONE): RequestConfig {
@@ -38,6 +39,18 @@ async function currentUserPreferences(): Promise<UserPreferences | null> {
   }
 }
 
+/** The configured default locale; asked only when nothing the person chose matches. */
+async function configuredDefaultLocale(): Promise<string | null> {
+  const source = getDefaultLocaleSource();
+  if (!source) return null;
+  try {
+    return await source();
+  } catch (err) {
+    logger.warn({ err }, 'i18n: default locale source failed');
+    return null;
+  }
+}
+
 /** The locale and time zone of the current request (reads cookies and headers). */
 export async function detectRequestLocale(): Promise<{ locale: string; timeZone: string }> {
   const [prefs, cookieStore, headerStore] = await Promise.all([
@@ -45,11 +58,12 @@ export async function detectRequestLocale(): Promise<{ locale: string; timeZone:
     cookies(),
     headers(),
   ]);
-  const locale = resolveLocale({
+  const sources = {
     userLocale: prefs?.locale ?? null,
     cookie: cookieStore.get(LOCALE_COOKIE)?.value ?? null,
     acceptLanguage: headerStore.get('accept-language'),
-  });
+  };
+  const locale = chosenLocale(sources) ?? resolveLocale(sources, await configuredDefaultLocale());
   const timeZone = isValidTimeZone(prefs?.timeZone) ? prefs.timeZone : DEFAULT_TIME_ZONE;
   return { locale, timeZone };
 }

@@ -10,9 +10,9 @@
     "node": ">=26.15.0 <27"
   },
   "scripts": {
-    "dev": "next dev --port 3000",
-    "build": "next build",
-    "start": "next start --port 3000",
+    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev --port 3000",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
+    "start": "NEXT_TELEMETRY_DISABLED=1 next start --port 3000",
     "worker": "tsx src/worker/main.ts",
     "lint": "biome check .",
     "format": "biome format --write .",
@@ -29,6 +29,7 @@
     "i18n:lint": "tsx src/cli/i18n-lint.ts",
     "i18n:pseudo": "tsx src/cli/i18n-pseudo.ts",
     "audit:verify": "tsx src/cli/audit-verify.ts",
+    "consent:archive": "tsx src/cli/consent-archive.ts",
     "audit:checkpoint": "tsx src/cli/audit-checkpoint.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm i18n:lint && pnpm test && pnpm licences:check",
     "licences:check": "tsx src/cli/licences-check.ts",

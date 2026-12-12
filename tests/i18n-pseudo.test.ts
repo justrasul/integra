@@ -32,6 +32,14 @@ describe('pseudo-localisation transformer', () => {
     expect(mirrorText('Save draft')).toBe('\u200f\u202eSave\u202c\u200f \u200f\u202edraft\u202c\u200f');
   });
 
+  it('turns arrows round in the right-to-left pseudo-locale, as a translator would', () => {
+    // U+2192 is not Bidi_Mirrored: left as it is, it would point back at the duration in a deadline row.
+    expect(pseudoMessage('{duration} \u2192 {role}', arXB)).toBe(
+      '{duration} \u200f\u202e\u2190\u202c\u200f {role}',
+    );
+    expect(mirrorText('a \u2190 b')).toContain('\u2192');
+  });
+
   it('never touches ICU syntax: arguments, plural keywords, tags and escapes survive', () => {
     expect(pseudoMessage('Hello, {name}!', enXA)).toBe('[Ĥééļļöö, {name}!]');
     expect(pseudoMessage("It''s {n, number} o''clock", enXA)).toBe("[ÎÎţ''š {n, number} öö''çļööçķ]");

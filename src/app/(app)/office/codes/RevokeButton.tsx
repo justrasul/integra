@@ -1,17 +1,19 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { type FormEvent, useActionState } from 'react';
+import type { FormEvent } from 'react';
 import type { ActionState } from '@/app/_lib/action-state';
 import { SubmitButton } from '@/components/SubmitButton';
+import { useButtonAction } from '@/components/useFormAction';
 import { revokeCodeAction } from './actions';
 
 const IDLE: ActionState = { status: 'idle' };
 
+/** Revoke one code (with confirmation). The button disappears once it worked: the page confirms it. */
 export function RevokeButton({ id }: { id: string }) {
   const t = useTranslations('codes');
   const tc = useTranslations('common');
-  const [state, action] = useActionState(revokeCodeAction, IDLE);
+  const [state, action] = useButtonAction(revokeCodeAction, IDLE);
   function confirmRevoke(event: FormEvent<HTMLFormElement>) {
     if (!window.confirm(t('revoke.confirm'))) event.preventDefault();
   }
@@ -27,7 +29,7 @@ export function RevokeButton({ id }: { id: string }) {
         {t('revoke.action')}
       </SubmitButton>
       {state.status === 'error' ? (
-        <span role="alert" className="field-error max-w-60">
+        <span role="alert" className="field-error max-w-60" data-testid="code-revoke-error">
           {state.message}
         </span>
       ) : null}

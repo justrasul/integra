@@ -14,6 +14,10 @@ export interface VerifyOptions {
   maxProblems?: number;
   /** Rows fetched per query. Default 5000. */
   pageSize?: number;
+  /** Report `anchor.stale` when the newest checkpoint is older than this many hours (or missing). */
+  maxAnchorAgeHours?: number;
+  /** Reference time for maxAnchorAgeHours; default the current time. */
+  now?: Date;
 }
 
 export type ProblemCode =
@@ -44,6 +48,7 @@ export type ProblemCode =
   | 'anchor.batch_mismatch'
   | 'anchor.batch_missing'
   | 'anchor.batch_unlisted'
+  | 'anchor.stale'
   | 'witness.dir_unreadable'
   | 'witness.no_files'
   | 'witness.file_invalid'

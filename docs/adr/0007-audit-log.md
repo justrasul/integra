@@ -20,8 +20,10 @@ The log also holds personal data, while Kazakhstan law gives people rights to de
    its log entry commit in one transaction or not at all.
 2. **Prevention layers:** separate database roles for schema owner, application and auditor; the
    application role can only call an insert function; UPDATE, DELETE and TRUNCATE are revoked and
-   also blocked by always-on triggers; row-level security is forced; database-level audit (pgAudit)
-   ships to a host the application administrators cannot reach.
+   also blocked by always-on triggers; row-level security is enabled on every table (not forced: the
+   owner role runs only migrations, and its `SECURITY DEFINER` functions check their callers
+   themselves; see `docs/DATA_MODEL.md` §7); database-level audit (pgAudit) ships to a host the
+   application administrators cannot reach.
 3. **Two lanes.**
    - *Decisions lane* (status changes, amount edits, decisions, approvals, configuration changes,
      access-code issue): a SHA-256 hash chain per company, written synchronously, each entry binding
@@ -43,6 +45,79 @@ The log also holds personal data, while Kazakhstan law gives people rights to de
    come from a different person, enforced in the database.
 9. **Break-glass access** (emergency access outside one's scope) exists only as an explicit action
    with a mandatory reason, an immediate notification to the auditor and its own log entry.
+
+## Implementation note
+
+**2026-12-12, Stage 0 as built** (`db/migrations/20261212110000_audit_lanes.sql`; how each part is
+verified: `docs/audit/VERIFY.md`). The decision above is unchanged; this records how far Stage 0 takes it.
+The migration is additive and rewrites no audit row.
+
+- *Always-on guards* (§2): the insert-only and no-truncate triggers on `audit.entries`,
+  `audit.read_events`, `audit.read_batches`, `audit.anchors` and `audit.chain_heads` are `ENABLE ALWAYS`,
+  so they fire in replica mode too. Only the table owner or a superuser can switch them off, and the
+  checkpoints exist to make that detectable.
+- *Chain heads move forward only*: a head starts at sequence 0 with the all-zero genesis hash and may only
+  move one entry forward, to an entry that exists; heads are never deleted.
+- *Decisions lane* (§3): `audit.append` accepts only the ten known body keys with their types; the entry
+  names the transaction's actor, or no actor and the role `system`; the time is taken after the
+  per-company chain lock, so it never decreases along a chain. The hash formula is unchanged.
+- *Reads lane* (§3): the application role inserts only company, actor, role, subject, scope and request
+  id (the database sets id and time); check constraints admit codes and identifiers only, and a policy
+  admits only one's own views. Sealing runs in `SECURITY DEFINER` functions that refuse a transaction
+  bound to a user, waits for in-flight inserts so no event is skipped, and enforces continuous batches
+  (no overlap, no gap, exact leaf count). Each checkpoint first seals the pending read events and
+  computes their Merkle root (RFC 9162); the verifier re-computes it. There is no separate sealing job,
+  and no Stage 0 screen records views yet (there are no topic cards).
+- *Checkpoints* (§4): one at a time. The body (version 1) is canonical JSON of `created_at`, chain heads,
+  `prev_root_hash` and the newly sealed read batches; the root is SHA-256 of the body, and the printable
+  short code is its first 80 bits in Crockford base32 (`XXXX-XXXX-XXXX-XXXX`). `audit.record_anchor`
+  re-checks hash, short code, link to the previous checkpoint, heads and batches. Checkpoints are hashed
+  and chained, not yet signed.
+- *Witnesses* (§4): only a file-system witness is built (a directory outside the database; a separate
+  volume in `compose.yaml`). The time-stamp authority (RFC 3161) and write-once storage exist as
+  interfaces only and wait for the hosting decision (ADR 0008) and the "Open" items below; the
+  auditor's mailbox copy of the short code is not built; the short code is shown on the auditor screen.
+- *Verifier and schedule* (§5): `pnpm audit:verify` (independent of the application code) and the worker
+  jobs `audit.checkpoint` (daily, 02:00) and `audit.verify` (nightly, 03:00) in the holding's time zone;
+  the times are draft — to be approved (`src/worker/schedules.ts`). A mismatch writes an alert line to
+  the worker log; delivering it to a person is not built (see Amendments).
+- *Not built in Stage 0*: database-level audit (pgAudit) shipped to a separate host (§2), the auditor's
+  read-only replica (§5), and break-glass access (§9).
+
+## Amendments
+
+**2026-12-12, after the Stage 0 review** (findings named in brackets). None rewrites an existing entry;
+each is a new migration or a new entry-type version.
+
+- *Scope of a write* [audit-append-no-company-scope]: `audit.append` accepts an entry only for a company in
+  the acting user's role scope, or with no actor for system jobs (`20261212150000_audit_scope.sql`).
+- *Account events in the same transaction* [audit-session-events-not-atomic,
+  audit-2fa-backup-codes-passkey-rename-unaudited]: deleted sessions (`auth.session_ended`), backup-code
+  changes and passkey renames are logged by triggers on the authentication tables
+  (`20261212170000_account_audit.sql`). The library's own sign-out hook still adds `auth.signed_out` with
+  the reason on a best-effort basis; it is an annotation, not the record of the change.
+- *Failed attempts* [audit-failed-attempts-unaudited]: every counted wrong access-code guess is logged as
+  `access_code.attempt_failed` (system actor, counter before and after only), bounded per code by the
+  lock-out threshold (`20261212190000_access_attempt_audit.sql`). Guesses whose hint matches no live code
+  change nothing and are not logged; they are limited per client address.
+- *Personal data in entries* [audit-pd-guard-gaps]: the guard refuses more name and contact keys and
+  values that look like a phone number or a 12-digit identity number, in bodies and in references.
+- *Dictionary labels* [audit-dictionary-label-unbound]: `dictionary.created` and `dictionary.updated`
+  are version 2 and carry `label_sha256` (SHA-256 of the canonical label object) instead of a
+  `label_changed` flag, so an entry binds the exact label that was saved without copying it.
+- *Witness check* [audit-verify-now-skips-witness]: verification started from the auditor screen checks
+  the configured witness directory too; an unreadable directory makes the result fail.
+- *The window after the last checkpoint* [audit-post-checkpoint-rewrite-undetected]: entries written
+  after the newest checkpoint are protected only by the chain itself; whoever controls the database can
+  rewrite that tail without detection until the next checkpoint covers it. The promise in Consequences
+  holds for history older than the newest witnessed checkpoint. The verifier's
+  `--max-anchor-age-hours <n>` reports `anchor.stale` when the newest checkpoint is older than `n`
+  hours, so a monitor outside the server can tell when the window has grown. How often checkpoints are
+  taken (daily today) is an operations decision for the owner.
+- *Not yet built*: re-delivery of a checkpoint to a witness that failed or was interrupted (such a
+  failure stays visible as `witness.file_missing` or `witness.anchor_missing` in every later
+  verification; `docs/audit/VERIFY.md` "Limits" says how to tell it from an attack), a separate worker
+  database role, and an out-of-band alert channel.
 
 ## Consequences
 

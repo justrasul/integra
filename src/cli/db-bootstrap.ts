@@ -1,12 +1,15 @@
 // Creates database roles and the application database for local development and CI.
 //   pnpm db:bootstrap            create roles and database if missing
-//   pnpm db:bootstrap --reset    drop and recreate the database (refused in production)
+//   pnpm db:bootstrap --reset    drop and recreate the database, and empty the development witness
+//                                directory (refused unless TEMA_DEPLOYMENT is development, test or demo)
 import {
+  clearWitnessFiles,
   createDatabase,
   databaseExists,
   databaseNameOf,
   dropDatabase,
   ensureRoles,
+  resetRefusal,
 } from '../platform/dbadmin';
 import { loadDotEnv } from '../platform/env';
 
@@ -28,9 +31,16 @@ const roles = {
 const name = databaseNameOf(roles.owner);
 
 if (process.argv.includes('--reset')) {
-  if (process.env.NODE_ENV === 'production') throw new Error('--reset is refused in production');
+  const refusal = resetRefusal(process.env);
+  if (refusal) {
+    console.error(`--reset refused: ${refusal}. The database ${name} was not dropped.`);
+    process.exit(2);
+  }
   await dropDatabase(admin, name);
   console.log(`dropped database ${name}`);
+  const witnessDir = process.env.AUDIT_WITNESS_DIR ?? '.data/witness';
+  const removed = await clearWitnessFiles(witnessDir);
+  if (removed > 0) console.log(`removed ${removed} witness files of the dropped database from ${witnessDir}`);
 }
 await ensureRoles(admin, roles);
 if (await databaseExists(admin, name)) {

@@ -2,7 +2,7 @@
 // PostgreSQL connection: no application code, so an auditor can run it alone against a read-only
 // replica. The web app may call verifyAll; this directory never imports from the app.
 
-import { AnchoredHeads, checkAnchoredBatches, checkAnchors, loadAnchors } from './anchors';
+import { AnchoredHeads, checkAnchorAge, checkAnchoredBatches, checkAnchors, loadAnchors } from './anchors';
 import { verifyChains } from './chains';
 import { verifyReads } from './reads';
 import { ProblemLog, type Queryable, type VerifyOptions, type VerifyReport } from './types';
@@ -57,6 +57,9 @@ export async function verifyAll(client: Queryable, opts: VerifyOptions = {}): Pr
     throw error;
   }
 
+  if (opts.maxAnchorAgeHours !== undefined) {
+    checkAnchorAge(anchors, opts.maxAnchorAgeHours, opts.now ?? new Date(), problems);
+  }
   const witness = opts.witnessDir ? await verifyWitnessDir(opts.witnessDir, anchors, problems) : null;
   return {
     ok: problems.count === 0,

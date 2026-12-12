@@ -4,6 +4,7 @@ import { loadActor } from '../src/modules/access/actor';
 import type { Auth } from '../src/modules/access/auth';
 import {
   accessCodeHint,
+  accessCodeKey,
   CODE_ALPHABET,
   formatAccessCode,
   hashAccessCode,
@@ -11,9 +12,14 @@ import {
 } from '../src/modules/access/code-format';
 import { issueAccessCode, listAccessCodes, revokeAccessCode } from '../src/modules/access/codes';
 import { ForbiddenError } from '../src/modules/access/policy';
-import { type RedeemAccessCodeInput, redeemAccessCode } from '../src/modules/access/redeem';
+import {
+  JoinValidationError,
+  type RedeemAccessCodeInput,
+  redeemAccessCode,
+} from '../src/modules/access/redeem';
 import { ACCESS_DEFAULTS } from '../src/modules/access/settings';
 import type { Actor } from '../src/modules/access/types';
+import { getOwnConsents } from '../src/modules/access/users';
 import { sql, withActor } from '../src/platform/db';
 import { ConflictError, DomainError } from '../src/platform/errors';
 import {
@@ -136,7 +142,26 @@ describe('issuing codes', () => {
       .selectAll()
       .where('id', '=', issued.id)
       .executeTakeFirstOrThrow();
-    expect(row.code_hash).toBe(createHash('sha256').update(issued.code).digest('hex'));
+    // A keyed hash (HMAC with a key derived from the server secret), never a plain SHA-256: the
+    // table alone does not let anyone search the unknown symbols offline (security-05).
+    expect(row.code_hash).toBe(hashAccessCode(symbols));
+    expect(row.code_hash).not.toBe(createHash('sha256').update(issued.code).digest('hex'));
+    expect(hashAccessCode(symbols, accessCodeKey('another-secret-of-at-least-32-characters!'))).not.toBe(
+      row.code_hash,
+    );
+    // Neither the application nor the read-only auditor can read the hash column (security-05).
+    for (const role of ['tema_app', 'tema_auditor']) {
+      const priv = await sql<{ hash: boolean; hint: boolean }>`
+        select has_column_privilege(${role}, 'tema.access_codes', 'code_hash', 'SELECT') as hash,
+               has_column_privilege(${role}, 'tema.access_codes', 'code_hint', 'SELECT') as hint`.execute(
+        t.owner,
+      );
+      expect(priv.rows[0], role).toEqual({ hash: false, hint: true });
+    }
+    await expect(
+      sql`select code_hash from tema.access_codes`.execute(t.auditor),
+      'auditor reads code_hash',
+    ).rejects.toMatchObject({ code: '42501' });
     expect(row).toMatchObject({
       kind: 'single',
       max_uses: 1,
@@ -556,6 +581,11 @@ describe('redeeming a code', () => {
         'consents',
         'errors.access.consent_required',
       ],
+      [
+        { consents: { personalData: true, aiProcessing: null } },
+        'aiProcessing',
+        'errors.access.ai_choice_required',
+      ],
       [{ password: 'short' }, 'password', 'errors.access.password_too_short'],
       [{ displayName: ' ' }, 'displayName', 'errors.field.required'],
       [{ email: 'not-an-email' }, 'email', 'errors.field.invalid_email'],
@@ -573,6 +603,52 @@ describe('redeeming a code', () => {
       .executeTakeFirstOrThrow();
     expect(row.use_count).toBe(0);
     expect(await userByEmail('fixable@example.test')).toBeUndefined();
+  });
+
+  it('reports every field the person can fix in one answer, and creates nothing', async () => {
+    const issued = await issueAccessCode(t.app, curator, { companyId: companyA, label: 'Supplier' });
+    const e = await errorOf(
+      h.service.redeemAccessCode(
+        joinInput(issued.code, 'not-an-email', {
+          displayName: ' ',
+          password: 'short',
+          consents: { personalData: false, aiProcessing: null },
+        }),
+      ),
+    );
+    expect(e).toBeInstanceOf(JoinValidationError);
+    expect(e.code).toBe('errors.validation');
+    expect((e as JoinValidationError).issues.map((i) => [i.path, i.code])).toEqual([
+      ['displayName', 'errors.field.required'],
+      ['email', 'errors.field.invalid_email'],
+      ['password', 'errors.access.password_too_short'],
+      ['consents', 'errors.access.consent_required'],
+      ['aiProcessing', 'errors.access.ai_choice_required'],
+    ]);
+    const row = await t.owner
+      .selectFrom('tema.access_codes')
+      .select('use_count')
+      .where('id', '=', issued.id)
+      .executeTakeFirstOrThrow();
+    expect(row.use_count).toBe(0);
+  });
+
+  it('the start page reads the recorded choices: the person’s own, latest first', async () => {
+    const issued = await issueAccessCode(t.app, office, { companyId: companyA, label: 'Supplier' });
+    const joined = await h.service.redeemAccessCode(joinInput(issued.code, 'choices@example.test'));
+    const author = await loadActor(t.app, joined.userId, 'req-choices');
+    if (!author) throw new Error('actor not loaded');
+    expect(await getOwnConsents(t.app, author)).toEqual({ personalData: true, aiProcessing: false });
+    // Nobody else's record leaks in: the office member has no consents of their own.
+    expect(await getOwnConsents(t.app, office)).toEqual({ personalData: null, aiProcessing: null });
+    // A later withdrawal reads as not given.
+    await t.owner
+      .updateTable('tema.consents')
+      .set({ withdrawn_at: new Date() })
+      .where('user_id', '=', joined.userId)
+      .where('purpose', '=', 'personal_data')
+      .execute();
+    expect((await getOwnConsents(t.app, author)).personalData).toBe(false);
   });
 
   it('an existing account cannot redeem a code directly (tema.consume_access_code refuses it)', async () => {
@@ -675,12 +751,27 @@ describe('guessing codes', () => {
     expect(row.locked_until?.getTime()).toBeGreaterThan(
       Date.now() + (ACCESS_DEFAULTS.codeLockSeconds - 60) * 1000,
     );
-    expect((await entriesFor(t, issued.id)).at(-1)).toMatchObject({
+    const afterLock = await entriesFor(t, issued.id);
+    expect(afterLock.at(-1)).toMatchObject({
       action: 'access_code.locked',
       actor_id: null,
       actor_role: 'system',
       after: { failed_attempts: max, lock_seconds: ACCESS_DEFAULTS.codeLockSeconds },
     });
+    // Every counted wrong guess before the lock is on the chain too, with the counter only.
+    expect(
+      afterLock
+        .filter((e) => e.action === 'access_code.attempt_failed')
+        .map((e) => [e.actor_id, e.actor_role, e.company_id, e.before, e.after]),
+    ).toEqual(
+      Array.from({ length: max - 1 }, (_, i) => [
+        null,
+        'system',
+        companyA,
+        { failed_attempts: i },
+        { failed_attempts: i + 1 },
+      ]),
+    );
 
     // The right code and further guesses with the same hint get the same answer: no oracle.
     await expect(
@@ -706,6 +797,7 @@ describe('guessing codes', () => {
       .where('id', '=', issued.id)
       .executeTakeFirstOrThrow();
     expect(during.failed_attempts).toBe(0);
+    expect(await entriesFor(t, issued.id)).toHaveLength(afterLock.length);
     expect(
       (await listAccessCodes(t.app, office, { companyId: companyA })).find((c) => c.id === issued.id)?.status,
     ).toBe('locked');

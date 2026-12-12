@@ -1,5 +1,11 @@
 import { z } from 'zod';
+import { getLocaleInfo, isSupportedLocale } from '@/modules/i18n';
 import { durationUnit, positiveInt } from './fields';
+
+/** A locale people can be given: in the registry and not a layout-testing pseudo-locale. */
+function isOfferableLocale(tag: string): boolean {
+  return isSupportedLocale(tag) && getLocaleInfo(tag).status !== 'pseudo';
+}
 
 // The settings document: one JSON object per config_versions row (kind 'settings'). Every value that
 // docs/PRODUCT.md §9 lists and that has no dictionary of its own lives here. Stage deadlines are rows
@@ -26,8 +32,14 @@ export const settingsSchema = z.strictObject({
   schemaVersion: z.literal(1),
   /** Time zone of the working calendar (SLA arithmetic) and of quiet hours. */
   timeZone: z.string().refine(isTimeZone),
-  /** Locale of people who have not chosen one. */
-  defaultLocale: z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/),
+  /**
+   * Locale of people who have not chosen one and whose browser asks for none we have: the last
+   * fallback of the request locale (src/modules/i18n/request.ts, registered at start-up).
+   */
+  defaultLocale: z
+    .string()
+    .regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/)
+    .refine(isOfferableLocale),
   /** Decisions that need a second approver (PL-6). */
   twoKeyRule: z.strictObject({
     /** Expected amount at or above which two keys are needed, in minor units of `currency`. */
@@ -88,6 +100,9 @@ export type Settings = z.infer<typeof settingsSchema>;
  * - temaMeter.weights: "equal weights across the 7 criteria"; criterion codes name the criteria of
  *   docs/BRIEF.md (strategic fit; economics; resources required; maturity of preparation; risk;
  *   speed to first money; track record), draft codes until the Tema-meter is built in Stage 1.
+ *   Conflict, open for the owner: PRODUCT.md §8 item 4 wants the track-record weight "small and
+ *   visible", which equal weights do not give. The value stays as §9 says until the owner answers
+ *   (docs/OWNER_DECISIONS.md, open questions of 2026-12-12); the settings screen marks it pending.
  * - temaMeter.bands: "flying >= 75, workable 50-74, raw 25-49, not ours < 25".
  * - temaMeter.lowConfidenceThreshold: "below 0.6 -> needs manual review".
  * - intake.maxClarifyingQuestions: "max 3", fixed by the brief.

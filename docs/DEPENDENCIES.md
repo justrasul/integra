@@ -1,6 +1,8 @@
 # Dependencies — candidates, verification and decisions
 
-**Status: every decision in this document is "proposed — pending owner approval".**
+**Status:** research of 2026-12-12. The owner approved the plan as proposed on 2026-12-12
+(`OWNER_DECISIONS.md`). What Stage 0 actually installed, and where it differs from the research, is in
+"Stage 0: as installed" at the end of this document.
 
 **Verification date: 2026-12-12.** Nothing below is stated from memory. Each version, date and licence was read from a live primary source on that day; where that was not possible the item is marked **UNVERIFIED** and repeated in the last section with what was tried.
 
@@ -20,7 +22,7 @@
 
 Limits of the method: `github.com` HTML and `api.github.com` returned HTTP 403 from the verification sandbox, so GitHub "archived" banners and release pages were not observed directly; repository facts come from raw files, registries and package proxies. OSV was queried for npm packages and for Keycloak (Maven) only; advisories of other server products (object stores, Valkey, Grafana stack, etc.) were **not** queried.
 
-Licence policy used for flags: MIT, Apache-2.0, BSD, ISC and the PostgreSQL licence are accepted without comment. Everything else is flagged in the table and collected in the Licence watch-list.
+Licence policy used for flags: MIT, Apache-2.0, BSD, ISC, 0BSD and the PostgreSQL licence are accepted without comment. Everything else is flagged in the table and collected in the Licence watch-list.
 
 ---
 
@@ -376,16 +378,16 @@ Sources: [hub] `library/node`; distroless image list; GitHub Actions security-ha
 | Ceph | Multi-licence (UNVERIFIED) | Storage | Not used unless the group already operates it |
 | Prisma, Better Auth, Bun, Tremor | Permissive, but ownership or direction changed (rewrites; acquisitions) | — | Not a licence problem today; listed so that a licence or policy change is noticed. CI fails on any dependency whose licence is outside the allow-list |
 
-Enforcement: a licence check runs in CI against an allow-list (MIT, Apache-2.0, BSD-2/3-Clause, ISC, PostgreSQL, 0BSD, BlueOak-1.0.0, Python-2.0, CC0-1.0 for data); anything else needs a recorded exception.
+Enforcement: `pnpm licences:check` runs in CI against the allow-list in `licences.allow.json` (MIT, Apache-2.0, BSD-2/3-Clause, ISC, PostgreSQL, 0BSD). Anything else, including BlueOak-1.0.0, Python-2.0, CC0-1.0 and Unlicense, needs a per-package exception with a reason in the same file, reviewed when the package changes (2026-12-12: CC0-1.0 and Unlicense were removed from the global list; no installed package used them).
 
 ## Supply-chain policy
 
 Package installation
 
-1. One package manager (pnpm 12), pinned in `packageManager` with its hash; the lockfile is committed and reviewed like code.
+1. One package manager (pnpm 12), pinned in `packageManager`; the lockfile is committed and reviewed like code. CI and the Dockerfile download the pnpm tarball and check it against a pinned SHA-512 (the lockfile's integrity for that version, in hex) before installing it, the same way Node.js is checked against its SHA-256. A pnpm upgrade changes `packageManager`, `PNPM_VERSION`/`PNPM_SHA512` in `.github/workflows/ci.yml` and the two `ARG`s in the Dockerfile together; `tests/supply-chain.test.ts` checks they agree with the lockfile.
 2. CI and image builds install with `pnpm install --frozen-lockfile` only. No `latest`, no ranges without a lockfile, no installs from git URLs or tarball URLs (`blockExoticSubdeps` stays on).
 3. `minimumReleaseAge: 10080` (7 days; the pnpm default is 1 day). A younger version is allowed only to fix a published advisory, by a recorded exception. The same rule applies to container base images and to database extensions.
-4. Dependency build scripts are denied by default (`strictDepBuilds`); the `allowBuilds` list names each package allowed to run scripts, with a reason. Expected entries: the image library and the browser test runner only.
+4. Dependency build scripts are denied by default (`strictDepBuilds`); the `allowBuilds` list names each package allowed to run scripts, with a reason. As installed in Stage 0, no package may run its scripts: `sharp`, `esbuild`, `@swc/core` and `@parcel/watcher` are listed as `false` with a reason, and the browser test runner downloads its browser in a separate step (below).
 5. `trustPolicy: no-downgrade` — an update that loses provenance or trusted-publisher status compared with the previous version is blocked.
 6. Every new direct dependency needs: purpose, licence, maintainer/backing, 12-month release count, open advisories, and transitive dependency count, recorded in the pull request. Prefer the platform (`fetch`, `crypto`, `Intl`) over a package.
 7. Dist-tags are not trusted: a version is chosen explicitly and checked not to be a pre-release (one candidate publishes a release candidate under `latest`).
@@ -407,10 +409,11 @@ Developer machines
 
 15. The same pnpm settings apply locally (committed `pnpm-workspace.yaml`); global installs of project tooling are not used.
 16. Secrets never live in the repository or in agent-readable files; a secret scanner runs pre-commit and in CI.
+17. Tool telemetry stays off. `NEXT_TELEMETRY_DISABLED=1` is set by the `dev`, `build` and `start` scripts, in `.env.example`, in CI and in the Dockerfile (`tests/supply-chain.test.ts` checks the scripts and `.env.example`); authentication telemetry is refused at start-up (`BETTER_AUTH_TELEMETRY`). A machine that ran Next.js without it before can also run `pnpm exec next telemetry disable` once.
 
 Agent tooling
 
-17. Claude Code plugins, skills and MCP servers are dependencies: installed at project scope from a pinned marketplace reference, reviewed before enabling (they can run hooks and commands), and listed in `docs/research/08-claude-code-skills-format.md`.
+18. Claude Code plugins, skills and MCP servers are dependencies: installed at project scope from a pinned marketplace reference, reviewed before enabling (they can run hooks and commands), and listed in `docs/research/08-claude-code-skills-format.md`.
 
 The exact YAML spelling of the pnpm settings above must be copied from `https://pnpm.io/settings` when the workspace file is created; only the setting names and defaults were verified here.
 
@@ -431,7 +434,7 @@ The exact YAML spelling of the pnpm settings above must be copied from `https://
 | Tremor acquisition details | Only the vendor page title was confirmed | None (rejected as stale) |
 | Node.js licence | Only the licence file header was read | None |
 | Prisma 8 GA date | Not published in the sources read | None (rejected for now) |
-| Better Auth: internal query layer, full adapter list, behaviour with a plain `pg` pool | Only `peerDependencies` were read (`pg ^8`, `drizzle-orm`, `prisma`) | Confirm in a spike before committing to section 5 + 7 together |
+| Better Auth: internal query layer, full adapter list, behaviour with a plain `pg` pool | Only `peerDependencies` were read (`pg ^8`, `drizzle-orm`, `prisma`) | **Resolved in Stage 0:** works with a plain `pg` pool; see "Better Auth spike outcome" below |
 | Keycloak foundation status; release date source | Version from the npm admin client and search; governance not checked | None |
 | authentik version source and advisories | Version from a registry tag; OSV not queried | None (rejected) |
 | Trigger.dev and Inngest self-hosting component lists | Vendor docs read partially | None (rejected for v1) |
@@ -441,4 +444,103 @@ The exact YAML spelling of the pnpm settings above must be copied from `https://
 | Advisories for non-npm server products (SeaweedFS, Garage, Valkey, PostgreSQL, pgvector, Grafana stack, Prometheus, GlitchTip, Cerbos, Temporal, Hatchet) | OSV not queried for these ecosystems | Query each vendor's security page before first deployment |
 | `kysely-codegen` or equivalent type generator | Not checked | Choose and verify at implementation |
 | Exact pnpm YAML syntax for `allowBuilds` and for release-age exceptions | Setting names and defaults read from `pnpm.io/supply-chain-security`; settings reference not captured | Copy from `pnpm.io/settings` when creating the workspace file |
-| Distroless image licence and exact digest | Image names and tags confirmed; licence from project README not re-read | Pin digest at implementation |
+| Distroless image licence and exact digest | Image names and tags confirmed; licence from project README not re-read | Digest pinned in Stage 0 (below); licence still not re-read |
+
+## Stage 0: as installed (2026-12-12)
+
+Read from `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `licences.allow.json`, the `Dockerfile`,
+`compose.yaml` and `.github/workflows/ci.yml` on 2026-12-12. Versions are exact (`saveExact`).
+
+### Direct dependencies
+
+| Package | Installed | Researched above | Licence |
+|---|---|---|---|
+| `next` | 16.5.0 | 16.5.1 (2026-12-07) | MIT |
+| `react`, `react-dom` | 19.3.1 | 19.3.1 | MIT |
+| `better-auth`, `@better-auth/passkey` | 1.7.29 | 1.7.30 (2026-12-07) | MIT |
+| `kysely` | 0.29.9 | 0.29.9 | MIT |
+| `pg` | 8.23.1 | 8.23.1 | MIT |
+| `pg-boss` | 12.41.0 | 12.41.0 | MIT |
+| `zod` | 4.6.7 | 4.6.7 | MIT |
+| `pino` | 10.4.0 | 10.4.0 | MIT |
+| `next-intl` | 4.16.3 | 4.17.2 (2026-12-10, research 06) | MIT |
+| `intl-messageformat` | 12.2.1 | — | BSD-3-Clause |
+| `@formatjs/icu-messageformat-parser` | 3.5.23 | — | MIT |
+| `@fontsource/geologica`, `@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-mono` | 5.3.0 | — | OFL-1.1 (exception) |
+| dev: `typescript` | 6.0.3 | 6.0.3 | Apache-2.0 |
+| dev: `@biomejs/biome` | 2.6.10 | 2.6.10 | MIT OR Apache-2.0 |
+| dev: `vitest` | 5.1.2 | 5.1.2 | MIT |
+| dev: `@playwright/test` | 1.65.2 | 1.66.0 (2026-12-10) | Apache-2.0 |
+| dev: `dbmate` | 2.38.2 | v2.39.0 (2026-12-09) | MIT |
+| dev: `tailwindcss`, `@tailwindcss/postcss` | 4.3.5 | 4.3.5 | MIT |
+| dev: `postcss` | 8.5.34 | — | MIT |
+| dev: `tsx` | 4.23.15 | 4.23.15 | MIT |
+| dev: `@types/node`, `@types/pg`, `@types/react`, `@types/react-dom` | 26.6.11, 8.23.1, 19.3.3, 19.3.0 | — | MIT |
+
+Where the installed version is older than the researched one, the researched release was younger than
+seven days on 2026-12-12, so `minimumReleaseAge` kept the previous release. Packages marked "—" were not
+in the research tables; their licences were read from the installed `package.json` and pass the licence
+check. `pnpm licences:check` passes for the 194 packages installed on linux-x64; `pnpm deps:audit`
+reported no known vulnerabilities on 2026-12-12. `better-auth` 1.7.29 itself depends on all of its
+database adapters (Kysely, Drizzle, Prisma, MongoDB, memory) and on its telemetry package; only the
+Kysely path is used, and telemetry is refused at start-up.
+
+Supply-chain settings in `pnpm-workspace.yaml`: `minimumReleaseAge: 10080`, `strictDepBuilds: true` with
+the four `allowBuilds: false` entries above, `trustPolicy: no-downgrade`, `blockExoticSubdeps: true`,
+`saveExact: true`.
+
+Outside pnpm's release-age check: Node.js 26.15.0 (security release of 2026-12-07) and pnpm 12.29.0
+(2026-12-10) were adopted when younger than seven days. Both are pinned by checksum (Node.js SHA-256,
+pnpm SHA-512) in CI and in the Dockerfile. Supply-chain rule 3 asks for a recorded exception for such
+cases; none is recorded yet.
+
+### Container images (pinned by digest, looked up 2026-12-12)
+
+| Use | Image |
+|---|---|
+| Build and tools stages (`Dockerfile` `BUILD_IMAGE`) | `node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818` |
+| Application runtime (`Dockerfile` `RUNTIME_IMAGE`) | `gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9` |
+| Database (`compose.yaml` and the CI service) | `postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328` |
+
+The images have not been built or pulled from the build environment (no container runtime there), and no
+test compares the digests with the registries; the CI database service uses the same digest as `compose.yaml`.
+
+### Better Auth spike outcome
+
+Recorded from the access module (`src/modules/access/auth.ts`) and its tests (`tests/access-*.test.ts`),
+2026-12-12. This closes the "plain `pg` pool" item in Unverified items.
+
+- **Plain `pg` pool works.** `database` is a `pg` pool for the `tema_auth` role with `search_path=tema`;
+  no ORM. The library's models are mapped onto our snake_case tables (`users`, `auth_sessions`,
+  `auth_accounts`, `auth_verifications`, `auth_two_factors`, `auth_passkeys`), and ids are UUIDv7 from our
+  generator.
+- **Sessions** live in PostgreSQL; the cookie cache is off so a revoked session ends at once.
+- **Plugins used:** two-factor (TOTP and backup codes) and passkey (user verification required).
+- **HTTP surface:** only an allowlist of endpoints answers (`HTTP_ENDPOINTS`); everything else is 404.
+  Sign-up is not reachable over HTTP; accounts are created only by the server during access-code redemption.
+- **Rate limits** use our own PostgreSQL store (`tema.auth_rate_limits`, HMAC keys, no addresses stored).
+- **Hooks are not transactional.** The library gives hooks no connection and creates a session in a single
+  autocommit statement. So account-security changes are logged by database triggers in the library's own
+  transaction; `auth.signed_in` is written right after the session exists, and the session is deleted if
+  that write fails; failed sign-ins and sign-out annotations are best effort (ADR 0007, Amendments).
+- **Limit found:** 1.7.29 stores no last-used time step, so a TOTP code can be reused within its window.
+  Mitigated by the two-factor cookie, rate limits and lock-out; an upstream fix or a wrapper is open.
+- **Telemetry** is refused at start-up if `BETTER_AUTH_TELEMETRY` switches it on.
+
+### Licence exceptions (`licences.allow.json`)
+
+| Package | Licence | Reason recorded |
+|---|---|---|
+| `@fontsource/geologica`, `@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-mono` | OFL-1.1 | Font files self-hosted and served unmodified |
+| `caniuse-lite` | CC-BY-4.0 | Browser-support data at build time only |
+| `graceful-fs` | BlueOak-1.0.0 | Permissive; development tooling |
+| `lightningcss`, `lightningcss-linux-x64-gnu` | MPL-2.0 | Build-time CSS tool used unmodified; file-level copyleft |
+| `@img/sharp-libvips-linux-x64` | LGPL-3.0-or-later | Optional dependency of `next`, not used (image optimisation off, builds blocked); candidate for removal |
+
+### Playwright browser download
+
+The end-to-end tests need Chromium. CI runs `pnpm exec playwright install --with-deps chromium`, and a
+developer runs `pnpm exec playwright install chromium` once. This downloads the browser build from Playwright's
+servers and, in CI, its operating-system (apt) dependencies. These downloads are not
+pinned by a checksum of ours and are not covered by `minimumReleaseAge`; they run only in the `e2e` job,
+never in the image build, and the browser never ships with the product.

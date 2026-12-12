@@ -1,4 +1,4 @@
-import { authorize, rolesFor } from '@/modules/access/policy';
+import { authorize, companyScope, rolesFor } from '@/modules/access/policy';
 import type { Actor } from '@/modules/access/types';
 import { type Db, sql, type Tx, withActor } from '@/platform/db';
 import type { RoleCode } from '@/platform/schema';
@@ -58,11 +58,15 @@ export async function listEntries(
     throw new AuditInputError('listEntries beforeId must be an entry id');
   }
   authorize(actor, 'audit.read', opts.companyId === undefined ? undefined : { companyId: opts.companyId });
+  // Without a company, only the companies the actor's audit.read roles cover. Row-level security is
+  // the backstop, never the only filter: a membership elsewhere (for example as an author) does not
+  // widen what the log shows (review finding security-01).
+  const readable = companyScope(actor, 'audit.read').all;
+  if (readable.length === 0) return [];
 
   return withActor(db, { userId: actor.userId, requestId: actor.requestId }, async (tx) => {
     let query = tx.selectFrom('audit.entries').select([
-      // As text under another name: `order by id` must still sort by the bigint column, and the
-      // generated int8 id column is typed as a nested ColumnType in the schema.
+      // As text under another name: `order by id` must still sort by the bigint column.
       sql<string>`id::text`.as('entry_id'),
       'company_id',
       'seq',
@@ -79,7 +83,10 @@ export async function listEntries(
       'prev_hash',
       'hash',
     ]);
-    if (opts.companyId !== undefined) query = query.where('company_id', '=', opts.companyId);
+    query =
+      opts.companyId !== undefined
+        ? query.where('company_id', '=', opts.companyId)
+        : query.where('company_id', 'in', readable);
     if (opts.beforeSeq !== undefined) query = query.where('seq', '<', opts.beforeSeq);
     if (opts.beforeId !== undefined) query = query.where(sql<boolean>`id < ${opts.beforeId}::bigint`);
     query = opts.companyId !== undefined ? query.orderBy('seq', 'desc') : query.orderBy('id', 'desc');

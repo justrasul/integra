@@ -8,11 +8,12 @@ import { logger } from '@/platform/logger';
 
 // Audit of sign-in and sign-out (ADR 0007), as a plugin of the authentication library.
 //
-// Where the library lets us, entries commit with the change: second factor on/off, passkeys and
-// password changes are logged by database triggers (db/migrations/20261212120000_access.sql).
-// Sessions are different. The library creates a session with a single INSERT outside any
-// transaction and gives hooks only its model adapter, never a connection or transaction, so an
-// entry cannot share the session's transaction. What we do instead:
+// Where the library lets us, entries commit with the change: second factor on/off, backup codes,
+// passkeys and password changes, and every deleted session (auth.session_ended) are logged by
+// database triggers (db/migrations/20261212120000_access.sql, 20261212170000_account_audit.sql).
+// The library writes sessions with single statements outside any transaction and gives hooks only
+// its model adapter, never a connection or transaction, so this plugin adds what a trigger cannot
+// see (method, reason, request id):
 //
 // - auth.signed_in is written right after the session exists, before the response leaves. If the
 //   entry cannot be written, the session is deleted, its cookie expired and the request fails:
@@ -20,8 +21,8 @@ import { logger } from '@/platform/logger';
 //   session without an entry (it expires with the session lifetime).
 // - auth.sign_in_failed is best effort: if it cannot be written the failure is logged and the
 //   original error is returned.
-// - auth.signed_out is written after the session row is deleted (sign-out or revocation). Sign-out
-//   cannot be refused for a logging failure, so a failure is logged, not raised.
+// - auth.signed_out adds the reason (sign-out or revocation) and request id after the session row
+//   and its auth.session_ended entry have committed together. Best effort: a failure is logged.
 
 /** Paths that end in a new session when they succeed without an existing one, and the method. */
 const SIGN_IN_METHODS: Readonly<Record<string, string>> = {

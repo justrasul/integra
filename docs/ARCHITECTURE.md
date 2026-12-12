@@ -95,7 +95,8 @@ work happens in the workers.
 | `config/` | Versioned dictionaries, weights, SLAs, formulas, AI data policy | `audit` |
 
 Rules: modules talk through exported functions, never through each other's tables; `audit` and
-`access` depend on nothing in the business layer; a dependency check in CI enforces the table above.
+`access` depend on nothing in the business layer; a dependency check in CI enforces the table above
+(not built yet: §12 lists the dependencies as they are in Stage 0).
 
 ## 5. Ports
 
@@ -181,6 +182,7 @@ with topic ID, destination, model and a redaction report. See ADR 0004.
   speech and the confidential model path.
 - **Environments:** local (one command), staging with fictional seed data, production. Real personal
   data only in production, only in Kazakhstan.
+- **Stage 0 as built:** §12. The hosting choice is ADR 0008, still open.
 
 ## 10. Quality attributes and how they are tested
 
@@ -198,3 +200,100 @@ with topic ID, destination, model and a redaction report. See ADR 0004.
 
 Microservices, Kubernetes for the pilot, a separate search engine, a separate vector database, a
 message broker, native mobile apps, model fine-tuning. Each can be added when a measured need appears.
+
+## 12. Stage 0 as built (2026-12-12)
+
+Sections 1–11 are the target design. This section records what the code does at the end of Stage 0;
+where the two differ, this section describes the code. Commands are listed in `CLAUDE.md`, operations
+in `docs/OPERATIONS.md`, the schema in `docs/DATA_MODEL.md` §7.
+
+### Processes
+
+| Process | Entry point | Database roles | Does |
+|---|---|---|---|
+| Web app | `src/app/` (Next.js App Router, standalone output) | `tema_app`, `tema_auth`, `tema_auditor` (only for "verify now") | Pages, server actions, the authentication endpoints |
+| Worker | `src/worker/main.ts` (`pnpm worker`) | `tema_app`, `tema_auditor` | pg-boss queue in schema `pgboss`; jobs `audit.checkpoint` and `audit.verify` |
+| Command-line tools | `src/cli/` (`pnpm db:*`, `audit:*`, `i18n:*`, `licences:check`, `consent:archive`) | per command; only setup uses the administrator and owner roles | Bootstrap, migrations, seed, verification, catalog and licence tooling |
+
+There is no Python worker, object store, antivirus, model access or reverse proxy yet; they arrive with
+later stages (`docs/ROADMAP.md`) and the pilot deployment.
+
+### Modules
+
+| Module | Built in Stage 0 | Depends on |
+|---|---|---|
+| `src/platform/` | Environment schema (`env.ts`), one connection pool per database role, `withActor` (a transaction that sets `tema.actor_id`), logger, clock, UUIDv7, typed schema, database administration for the tools, co-brand pack loader | — |
+| `src/modules/i18n/` | Locale registry from `locales/*/locale.json`, catalog loading, negotiation (the person's setting, then the cookie `tema_locale`, then the browser, then the configured default), formatting, bidirectional isolation, fonts, lint and pseudo-locale tooling | `platform` |
+| `src/modules/audit/` | Canonical JSON, personal-data guard, `appendAudit` over `audit.append`, read events and sealing, checkpoints, `FilesystemWitness` and the time-stamp and write-once ports, log queries, "verify now" | `platform`; `access/policy` and `access/types` (leaf files) for the screens that read the log |
+| `src/modules/access/` | Better Auth set-up and HTTP allowlist, sessions and actors, policy (`can`, `authorize`, role matrix), access codes and redemption, memberships, rate limits, consent texts, SSO port (stub) | `audit`, `config` (access-code settings), `i18n`, `platform` |
+| `src/modules/config/` | Six versioned dictionaries with history, settings documents with proposal and approval, validation, effective settings | `audit`, `access/policy`, `i18n`, `platform` |
+| `src/modules/demo/` | Demo mode guard, fictional holding and accounts, seed, the demo panel's one-time codes | `access`, `audit`, `config`, `platform` |
+| `src/worker/` | Schedules (draft — to be approved), job handlers, advisory lock, graceful stop | `audit`, `config`, `platform`, the verifier |
+| `src/cli/audit-verifier/` | Independent verifier: chains, read batches, checkpoints, witness files | nothing in `src/` (own canonical JSON; a parity test compares it with `audit`) |
+| `src/app/`, `src/components/` | Web screens and shared UI | the modules' exported functions and `platform` |
+
+`access/policy.ts` and `access/types.ts` import only `platform`, so `audit` and `config` can use the
+role matrix without a cycle through the rest of `access`. No tool checks these dependencies yet.
+
+### How the parts talk
+
+- **Screens to modules:** server components and server actions call module functions with the signed-in
+  `Actor`. Each module checks the policy (`authorize`) and then runs its writes in `withActor`, so row-level
+  security sees the same person. Hiding a menu entry is a courtesy; the server checks again.
+- **Modules to the log:** every state-changing function writes its entry with `appendAudit` in the same
+  transaction. Account-security changes made by the authentication library are logged by database
+  triggers in its transaction; the library's sign-in is logged right after the session is created, and
+  the session is deleted if that fails (`docs/DEPENDENCIES.md`, "Stage 0: as installed").
+- **Authentication:** Better Auth answers `/api/auth/*` (a short allowlist, everything else 404) over its
+  own pool as `tema_auth`; the application never reads the `auth_*` tables. Staff must have the one-time-code
+  second factor (TOTP) turned on before any staff tool works; passkeys are a further way to sign in.
+  Authors join only through an access code (`/join`).
+- **Worker:** the web process does not enqueue jobs in Stage 0. The worker schedules its two jobs in the
+  holding's time zone from the effective settings, takes an advisory lock so only one worker runs them,
+  writes checkpoints to the witness directory and logs `ALERT` lines when verification fails.
+- **Languages:** catalogs are read from `locales/`; the language switch sets a cookie and, when signed in,
+  the person's setting (logged as `user.locale_changed`).
+- **Co-brand:** an optional read-only pack (`TEMA_COBRAND_DIR`: `cobrand.json` and PNG logos) adds a
+  "Powered by <parent brand>" lockup; logos are served from `/cobrand/logo/<variant>`. The pack is
+  deployment data and is never committed.
+
+### Web routes
+
+| Route | Who |
+|---|---|
+| `/`, `/sign-in`, `/join` | Public: sign-in (demo panel in demo mode), joining by access code |
+| `/home` | Every signed-in person: tools of the role, or the author's welcome with consent and AI choice |
+| `/account/security` | Every signed-in person: second factor, backup codes, passkeys |
+| `/office/dictionaries`, `/office/dictionaries/<kind>/<id>` | Staff with `dictionary.read`; writes by the protocol office |
+| `/office/codes` | Protocol office, curators, auditor |
+| `/office/settings` | Staff with `config.read`; proposal by the protocol office, approval by a second person |
+| `/audit` | Auditor, protocol office, top executive |
+
+### Deployment shape
+
+- **One command:** `./scripts/dev-up.sh` writes `.env.compose.local` (random database passwords,
+  `AUTH_SECRET`, server-action key, demo mode on) once and runs `docker compose up --build`.
+- **`compose.yaml`** (project `tema`): `db` (PostgreSQL 18.7, pinned by digest, volume `db-data`); `setup`
+  (one-off: bootstrap, migrate, seed; the only service given the administrator and owner URLs); `app`
+  (port 3000 on 127.0.0.1 only, witness volume read-only); `worker` (witness volume read-write, 45 s stop
+  grace). `compose.cobrand.yaml` adds the read-only co-brand pack.
+- **`Dockerfile`:** build stages on `node:26.15.0-trixie-slim` pinned by digest; pnpm is fetched and
+  checked against a SHA-512 before `pnpm install --frozen-lockfile`. The `tools` target (setup and
+  worker) runs as the `node` user. The `app` target is `gcr.io/distroless/nodejs26-debian13:nonroot`,
+  pinned by digest: no shell or package manager, non-root user, only the standalone server, static files
+  and `public/`.
+- **CI** (`.github/workflows/ci.yml`, no third-party actions): lint, type-check, i18n lint, migrations on a
+  PostgreSQL service with the same image, tests, seed and chain verification, dependency audit, licence
+  check, build; then the end-to-end tests in Chromium.
+- **Not verified yet:** the container images have not been built and the compose run has not been
+  executed (no container runtime where Stage 0 was built); `tests/deploy-config.test.ts` checks the files.
+
+### Differences from the target design
+
+| Target (§1–11) | Stage 0 |
+|---|---|
+| `Witness`: write-once bucket, auditor mailbox, time-stamp authority | File-system witness only; the other two are interfaces (ADR 0007 implementation note) |
+| `IdentityProvider`: holding OpenID Connect later | Local accounts; the SSO adapter returns nothing (owner question 9) |
+| Dependency check in CI | Not built |
+| Separate worker database role (ADR 0007, Amendments) | The worker uses `tema_app` (`docs/OPERATIONS.md`) |
+| Alert on verification mismatch | Written to the worker log; nobody receives it yet |

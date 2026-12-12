@@ -11,6 +11,8 @@ export interface EntryRow {
   secondary: string;
   /** Owning company name; null when the dictionary has no company column; '' for holding-wide. */
   company: string | null;
+  /** Rejection reasons only: whether the author sees the reason; null for other dictionaries. */
+  visibleToAuthor: boolean | null;
   active: boolean;
   revision: number;
   updatedAt: Date;
@@ -33,6 +35,8 @@ export function writePermission(kind: DictionaryKind): 'company.write' | 'dictio
 export interface RowText {
   duration(unit: string, count: number): string;
   role(code: string): string;
+  /** A deadline with its escalation role, as one catalog message (the arrow follows the language). */
+  escalation(duration: string, role: string): string;
   holdingWide: string;
 }
 
@@ -43,17 +47,22 @@ export function entryRow(
   locale: string,
   text: RowText,
 ): EntryRow {
-  const base = { id: entry.id, active: entry.active, revision: entry.revision, updatedAt: entry.updatedAt };
+  const base = {
+    id: entry.id,
+    active: entry.active,
+    revision: entry.revision,
+    updatedAt: entry.updatedAt,
+    visibleToAuthor: 'visibleToAuthor' in entry ? entry.visibleToAuthor : null,
+  };
   const company = (id: string | null) =>
     KINDS_WITH_COMPANY.has(kind) ? (id ? (lookups.companyName(id) ?? '') : text.holdingWide) : null;
   if ('durationValue' in entry) {
     const stage = lookups.stageName(entry.stageId);
     const duration = text.duration(entry.durationUnit, entry.durationValue);
-    const escalation = entry.escalateToRole ? ` → ${text.role(entry.escalateToRole)}` : '';
     return {
       ...base,
       primary: stage,
-      secondary: `${duration}${escalation}`,
+      secondary: entry.escalateToRole ? text.escalation(duration, text.role(entry.escalateToRole)) : duration,
       company: company(entry.companyId),
       label: `${stage}: ${duration}`,
     };

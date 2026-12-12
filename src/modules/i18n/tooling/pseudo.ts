@@ -66,9 +66,18 @@ const RLM = '\u200F'; // RIGHT-TO-LEFT MARK
 const RLO = '\u202E'; // RIGHT-TO-LEFT OVERRIDE
 const PDF = '\u202C'; // POP DIRECTIONAL FORMATTING
 
-/** Wraps every word in a right-to-left override so Latin text reads mirrored in an RTL layout. */
+// Arrows are not Bidi_Mirrored in Unicode: a translator into a right-to-left language turns them round
+// by hand, so the pseudo-locale does the same.
+const ARROWS: Readonly<Record<string, string>> = { '→': '←', '←': '→', '⇒': '⇐', '⇐': '⇒' };
+
+/**
+ * Wraps every word in a right-to-left override so Latin text reads mirrored in an RTL layout, and
+ * turns horizontal arrows round.
+ */
 export function mirrorText(text: string): string {
-  return text.replace(/\S+/gu, (word) => `${RLM}${RLO}${word}${PDF}${RLM}`);
+  return text
+    .replace(/[→←⇒⇐]/gu, (arrow) => ARROWS[arrow] ?? arrow)
+    .replace(/\S+/gu, (word) => `${RLM}${RLO}${word}${PDF}${RLM}`);
 }
 
 export interface PseudoLocaleSpec {

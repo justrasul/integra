@@ -1,31 +1,42 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { type FormEvent, useActionState } from 'react';
-import type { ActionState } from '@/app/_lib/action-state';
+import type { FormEvent } from 'react';
 import { SubmitButton } from '@/components/SubmitButton';
+import { useButtonAction } from '@/components/useFormAction';
 import type { DictionaryKind } from '@/modules/config';
-import { setActiveAction } from './actions';
+import { type ActiveToggleState, setActiveAction } from './actions';
 
-const IDLE: ActionState = { status: 'idle' };
+const IDLE: ActiveToggleState = { status: 'idle' };
 
-/** Deactivate (with confirmation) or reactivate one entry; shows the answer next to the button. */
+/**
+ * Deactivate (with confirmation) or reactivate one entry. The confirmation goes to the page's
+ * confirmation area (the button changes or its row disappears); a refusal is shown next to the button.
+ * `onChanged` receives the revision the change saved, for a form on the same page that edits the entry.
+ */
 export function ActiveToggle({
   kind,
   id,
   revision,
   active,
   name,
+  onChanged,
 }: {
   kind: DictionaryKind;
   id: string;
   revision: number;
   active: boolean;
   name: string;
+  onChanged?: (revision: number) => void;
 }) {
   const t = useTranslations('office');
   const tc = useTranslations('common');
-  const [state, action] = useActionState(setActiveAction, IDLE);
+  const [state, action] = useButtonAction(setActiveAction, IDLE, {
+    announce: true,
+    onOk: (next) => {
+      if (next.data) onChanged?.(next.data.revision);
+    },
+  });
   function confirmDeactivate(event: FormEvent<HTMLFormElement>) {
     if (active && !window.confirm(t('deactivateConfirm', { name }))) event.preventDefault();
   }
@@ -44,7 +55,7 @@ export function ActiveToggle({
         {active ? t('actions.deactivate') : t('actions.reactivate')}
       </SubmitButton>
       {state.status === 'error' ? (
-        <span role="alert" className="field-error max-w-60">
+        <span role="alert" className="field-error max-w-60" data-testid="dictionary-toggle-error">
           {state.message}
         </span>
       ) : null}

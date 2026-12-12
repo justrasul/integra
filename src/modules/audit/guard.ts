@@ -21,7 +21,19 @@ const BLOCKED_KEY_SEGMENTS = new Set([
   'msisdn',
   'name',
   'names',
+  'fullname',
+  'firstname',
+  'lastname',
+  'middlename',
+  'surname',
+  'patronymic',
+  'fio',
+  'username',
+  'telephone',
+  'mobile',
   'iin',
+  'bin',
+  'inn',
   'passport',
   'address',
   'password',
@@ -37,6 +49,21 @@ const BLOCKED_KEY_SEGMENTS = new Set([
 
 const EMAIL_LIKE = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 
+// Whole values shaped like a Kazakhstan personal or business identification number (IIN/BIN: 12
+// digits) or a phone number (+7/8 and ten digits, or any number written with a leading +). Matched
+// against the whole value, so hashes and public IDs that merely contain digits pass. Amounts are
+// minor-unit strings under keys ending in `_minor` and are exempt: a 12-digit amount is a real sum.
+const IDENTITY_NUMBER_LIKE = [
+  /^\d{12}$/,
+  /^\+?[78][\s-]?\(?\d{3}\)?(?:[\s-]?\d){7}$/,
+  /^\+\d[\d\s().-]{6,}\d$/,
+];
+
+function looksLikeIdentityNumber(value: string): boolean {
+  const v = value.trim();
+  return IDENTITY_NUMBER_LIKE.some((re) => re.test(v));
+}
+
 function keySegments(key: string): string[] {
   return key
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
@@ -47,32 +74,50 @@ function keySegments(key: string): string[] {
 
 /**
  * Throws if `value` has a key that names personal data or a secret (for example `email`,
- * `display_name`, `phoneNumber`, `access_token`, `code`), or a string that looks like an e-mail
- * address. Record the ID of the person or record instead.
+ * `display_name`, `phoneNumber`, `fio`, `access_token`, `code`), or a value that looks like an
+ * e-mail address, a phone number or an IIN/BIN. Record the ID of the person or record instead.
  */
 export function assertNoPersonalData(value: JsonValue | undefined, path: string): void {
+  check(value, path, false);
+}
+
+function check(value: JsonValue | undefined, path: string, amount: boolean): void {
   if (value === null || value === undefined) return;
   if (typeof value === 'string') {
     if (EMAIL_LIKE.test(value)) {
       throw new AuditInputError(`audit ${path} looks like an e-mail address; record an ID instead`);
     }
+    if (!amount && looksLikeIdentityNumber(value)) {
+      throw new AuditInputError(
+        `audit ${path} looks like a phone number or an IIN/BIN; record an ID instead`,
+      );
+    }
     if (value.includes('\u0000')) throw new AuditInputError(`audit ${path} contains a NUL character`);
+    return;
+  }
+  if (typeof value === 'number') {
+    if (!amount && Number.isSafeInteger(value) && looksLikeIdentityNumber(String(value))) {
+      throw new AuditInputError(
+        `audit ${path} looks like a phone number or an IIN/BIN; record an ID instead`,
+      );
+    }
     return;
   }
   if (typeof value !== 'object') return;
   if (Array.isArray(value)) {
     value.forEach((item, i) => {
-      assertNoPersonalData(item, `${path}[${i}]`);
+      check(item, `${path}[${i}]`, amount);
     });
     return;
   }
   for (const [key, item] of Object.entries(value)) {
-    if (keySegments(key).some((s) => BLOCKED_KEY_SEGMENTS.has(s))) {
+    const segments = keySegments(key);
+    if (segments.some((s) => BLOCKED_KEY_SEGMENTS.has(s))) {
       throw new AuditInputError(
         `audit ${path}.${key} names personal data or a secret; audit entries carry IDs only`,
       );
     }
-    assertNoPersonalData(item, `${path}.${key}`);
+    check(item, `${path}.${key}`, segments.at(-1) === 'minor');
   }
 }
 
@@ -100,9 +145,15 @@ export function assertScope(value: unknown, what: string): asserts value is stri
   }
 }
 
-/** Identifier of a record or request: a UUID, a public ID such as T-2026-000123, a number. */
+/**
+ * Identifier of a record or request: a UUID, a public ID such as T-2026-000123, a number. Never a
+ * phone number or an IIN/BIN, which identify a person rather than a record.
+ */
 export function assertRef(value: unknown, what: string): asserts value is string {
   if (typeof value !== 'string' || !REF.test(value)) {
     throw new AuditInputError(`audit ${what} must be an identifier (letters, digits, . _ : -)`);
+  }
+  if (looksLikeIdentityNumber(value)) {
+    throw new AuditInputError(`audit ${what} looks like a phone number or an IIN/BIN; record an ID instead`);
   }
 }

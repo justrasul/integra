@@ -1,12 +1,11 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import { JOIN_CHOICE_COOKIE, parseJoinChoice } from '@/app/_lib/join-choice';
 import { type NavItem, type NavKey, navItems } from '@/app/_lib/nav';
 import { requirePageActor } from '@/app/_lib/session';
 import { PageHeader } from '@/components/PageHeader';
-import { type Actor, can, isStaff } from '@/modules/access';
+import { type Actor, can, getOwnConsents, isStaff } from '@/modules/access';
+import { db } from '@/platform/db';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('nav');
@@ -42,10 +41,11 @@ async function StaffHome({ actor }: { actor: Actor }) {
   );
 }
 
-async function AuthorHome() {
+/** The author's start page. The consent lines repeat what is recorded (tema.consents), on any device. */
+async function AuthorHome({ actor }: { actor: Actor }) {
   const t = await getTranslations('common.home');
   const ta = await getTranslations('auth.consent');
-  const choice = parseJoinChoice((await cookies()).get(JOIN_CHOICE_COOKIE)?.value);
+  const consents = await getOwnConsents(db(), actor);
   return (
     <>
       <PageHeader title={t('authorTitle')} subtitle={t('authorIntro')} />
@@ -65,18 +65,22 @@ async function AuthorHome() {
           <h2 id="consent-title" className="text-lg font-bold">
             {t('consentTitle')}
           </h2>
-          <p className="mt-3 text-text-2">{t('consentPersonalData')}</p>
+          <p className="mt-3 text-text-2" data-testid="author-personal-data">
+            {consents.personalData ? t('consentPersonalData') : t('consentNotRecorded')}
+          </p>
           <h3 className="mt-4 font-display font-bold">{ta('aiTitle')}</h3>
-          {choice === 'no-ai' ? (
+          {consents.aiProcessing === false ? (
             <p className="mt-1 text-text-2" data-testid="author-ai-choice" data-choice="no-ai">
               {t('choiceNoAi')}
             </p>
-          ) : choice === 'ai' ? (
+          ) : consents.aiProcessing === true ? (
             <p className="mt-1 text-text-2" data-testid="author-ai-choice" data-choice="ai">
               {t('choiceAi')}
             </p>
           ) : (
-            <p className="mt-1 text-text-2">{ta('aiNotice')}</p>
+            <p className="mt-1 text-text-2" data-testid="author-ai-choice" data-choice="none">
+              {t('choiceNotRecorded')}
+            </p>
           )}
           <p className="hint mt-3">{t('changeChoice')}</p>
         </section>
@@ -87,5 +91,5 @@ async function AuthorHome() {
 
 export default async function HomePage() {
   const actor = await requirePageActor('/home');
-  return isStaff(actor) ? <StaffHome actor={actor} /> : <AuthorHome />;
+  return isStaff(actor) ? <StaffHome actor={actor} /> : <AuthorHome actor={actor} />;
 }

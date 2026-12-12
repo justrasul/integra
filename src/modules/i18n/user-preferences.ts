@@ -24,3 +24,21 @@ export function registerUserPreferencesSource(source: UserPreferencesSource | nu
 export function getUserPreferencesSource(): UserPreferencesSource | null {
   return (globalThis as Holder)[KEY] ?? null;
 }
+
+/**
+ * Returns the configured default locale (the effective settings' defaultLocale), or null. The
+ * configuration module registers it at start-up, so i18n does not depend on configuration.
+ */
+export type DefaultLocaleSource = () => Promise<string | null> | string | null;
+
+const DEFAULT_KEY = Symbol.for('tema.i18n.defaultLocaleSource');
+
+type DefaultHolder = { [DEFAULT_KEY]?: DefaultLocaleSource | null };
+
+export function registerDefaultLocaleSource(source: DefaultLocaleSource | null): void {
+  (globalThis as DefaultHolder)[DEFAULT_KEY] = source;
+}
+
+export function getDefaultLocaleSource(): DefaultLocaleSource | null {
+  return (globalThis as DefaultHolder)[DEFAULT_KEY] ?? null;
+}

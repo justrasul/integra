@@ -2,12 +2,17 @@
 # `docker compose --env-file .env.compose.local up --build`). Fictional demo data only.
 name: tema
 
+# Long-running services (app, worker) get only the application, auth and auditor roles. The cluster
+# superuser and the schema owner are for the one-off `setup` job only: a leak from the web process
+# must not hand over the power to rewrite the audit log together with its anchors.
 x-db-urls: &db-urls
-  DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres?sslmode=disable
-  DATABASE_OWNER_URL: postgres://tema_owner:${TEMA_OWNER_PASSWORD}@db:5432/tema?sslmode=disable
   DATABASE_APP_URL: postgres://tema_app:${TEMA_APP_PASSWORD}@db:5432/tema?sslmode=disable
   DATABASE_AUTH_URL: postgres://tema_auth:${TEMA_AUTH_PASSWORD}@db:5432/tema?sslmode=disable
   DATABASE_AUDITOR_URL: postgres://tema_auditor:${TEMA_AUDITOR_PASSWORD}@db:5432/tema?sslmode=disable
+
+x-db-urls-setup: &db-urls-setup
+  DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres?sslmode=disable
+  DATABASE_OWNER_URL: postgres://tema_owner:${TEMA_OWNER_PASSWORD}@db:5432/tema?sslmode=disable
 
 x-app-env: &app-env
   <<: *db-urls
@@ -35,7 +40,7 @@ services:
   setup:
     build: { context: ., target: tools }
     environment:
-      <<: *app-env
+      <<: [*app-env, *db-urls-setup]
       NODE_ENV: development
     command: ["sh", "-c", "pnpm db:bootstrap && pnpm db:migrate && pnpm db:seed"]
     volumes:
@@ -54,6 +59,9 @@ services:
       NODE_ENV: production
     ports:
       - "127.0.0.1:3000:3000"
+    # Read-only: "Verify now" on the audit screen compares the anchors with the witness files.
+    volumes:
+      - witness:/witness:ro
     depends_on:
       setup: { condition: service_completed_successfully }
     restart: unless-stopped
@@ -68,6 +76,9 @@ services:
     depends_on:
       setup: { condition: service_completed_successfully }
     restart: unless-stopped
+    # worker.stop() waits up to 30 s for running jobs (src/worker/jobs/settings.ts); the default 10 s
+    # would kill a checkpoint mid-run.
+    stop_grace_period: 45s
 
 volumes:
   db-data:

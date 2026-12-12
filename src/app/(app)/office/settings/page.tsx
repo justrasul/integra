@@ -3,11 +3,12 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { shortId } from '@/app/_lib/names';
+import { guardedTitle } from '@/app/_lib/page-title';
 import { requestFormat } from '@/app/_lib/request-format';
 import { requirePageActor } from '@/app/_lib/session';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
-import { can } from '@/modules/access';
+import { type Actor, can } from '@/modules/access';
 import {
   type DurationUnit,
   getEffectiveSettings,
@@ -20,9 +21,10 @@ import { db } from '@/platform/db';
 import { ApproveButton } from './ApproveButton';
 import { ProposeForm } from './ProposeForm';
 
+const allowed = (actor: Actor) => can(actor, 'config.read');
+
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations('settings');
-  return { title: t('title') };
+  return guardedTitle(allowed, async () => (await getTranslations('settings'))('title'));
 }
 
 const CRITERIA = [
@@ -78,6 +80,13 @@ async function SettingsDocument({ content, locale }: { content: Settings; locale
           {weights.map(([code, weight]) => (
             <Row key={code} label={isCriterion(code) ? t(`criteria.${code}`) : code}>
               {formatNumber(weight, locale)}
+              {code === 'track_record' && (
+                // The product description gives two rules for this weight (docs/OWNER_DECISIONS.md,
+                // open questions of 2026-12-12); say so instead of letting the number look settled.
+                <p className="hint mt-1 font-normal" data-testid="track-record-pending">
+                  {t('temaMeter.trackRecordPending')}
+                </p>
+              )}
             </Row>
           ))}
           <Row label={t('bands.flying')}>{formatNumber(content.temaMeter.bands.flying, locale)}</Row>
@@ -116,7 +125,7 @@ async function SettingsDocument({ content, locale }: { content: Settings; locale
 /** Effective settings (read-only, labelled draft until approved), versions, propose and approve. */
 export default async function SettingsPage() {
   const actor = await requirePageActor('/office/settings');
-  if (!can(actor, 'config.read')) return <Forbidden />;
+  if (!allowed(actor)) return <Forbidden />;
   const t = await getTranslations('settings');
   const fmt = await requestFormat();
   const [effective, versions] = await Promise.all([

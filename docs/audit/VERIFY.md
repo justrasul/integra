@@ -13,6 +13,7 @@ pnpm audit:verify                           # verify the whole log (DATABASE_AUD
 pnpm audit:verify --witness-dir .data/witness
 pnpm audit:verify --url postgres://tema_auditor:...@replica:5432/tema --json
 pnpm audit:verify --company <uuid> --company <uuid>   # only these chains and read batches
+pnpm audit:verify --max-anchor-age-hours 26  # also fail when the newest checkpoint is older than 26 h
 ```
 
 | Command | Connects as | Writes |
@@ -71,6 +72,7 @@ root and the short code.
 | Read batches | `reads.batch_invalid`, `reads.batch_overlap`, `reads.unsealed_gap`, `reads.count_mismatch`, `reads.range_mismatch`, `reads.root_mismatch` | a sealed view changed, removed, or inserted before or inside a sealed range |
 | Anchors | `anchor.root_hash_mismatch`, `anchor.short_code_mismatch`, `anchor.body_invalid`, `anchor.body_not_canonical`, `anchor.link_broken` | a checkpoint edited, or an anchor removed from the middle of the anchor chain |
 | Anchored state | `anchor.head_mismatch`, `anchor.head_missing`, `anchor.batch_mismatch`, `anchor.batch_missing`, `anchor.batch_unlisted` | history rewritten consistently after a checkpoint: the chain or batch no longer matches what the checkpoint fixed |
+| Checkpoint age (only with `--max-anchor-age-hours`) | `anchor.stale` | no checkpoint at all, or the newest is older than the limit: the checkpoint job stopped, so the unprotected window keeps growing |
 | Witness directory | `witness.anchor_missing`, `witness.anchor_mismatch`, `witness.file_missing`, `witness.file_invalid`, `witness.no_files`, `witness.dir_unreadable` | the latest anchor deleted, the database restored to an earlier state, or chains and anchors rewritten together |
 
 `tests/audit-verifier.test.ts` plays each attack against a real database as the superuser, with the
@@ -95,7 +97,10 @@ These make tampering harder for everyone except a superuser; the checks above co
 - **Before the first checkpoint, consistent truncation is invisible.** Someone who deletes the newest
   entries of a chain and rolls its head back leaves a valid, shorter chain. Only a later checkpoint
   can show the loss, and only for entries the checkpoint covered. The time between checkpoints is the
-  window; ADR 0007 asks for at least one checkpoint a day.
+  window; ADR 0007 asks for at least one checkpoint a day. The same holds after every checkpoint:
+  entries newer than the newest checkpoint can be rewritten consistently by whoever controls the
+  database, until the next checkpoint covers them. Run the verifier with `--max-anchor-age-hours` from
+  a monitor outside the server to notice when checkpoints stop.
 - **Without a witness, a full rewrite is invisible.** Someone who rewrites chains and also re-computes
   every anchor leaves a database that agrees with itself. Deleting the newest anchor, or restoring an
   older backup, is the same case. Only witness copies outside the database expose it, so
@@ -106,6 +111,11 @@ These make tampering harder for everyone except a superuser; the checks above co
   overwritten by TEMA, but anyone with write access to the directory can replace them. The
   production witnesses (an RFC 3161 timestamp authority, write-once object storage) have interfaces
   (`TimestampAuthority`, `WriteOnceObjectStore`) but wait for the hosting decision (ADR 0008).
+- **A failed witness write stays failed.** If the witness directory could not be written when a
+  checkpoint was taken, the retry creates a new checkpoint; the first one never gets its file and
+  every later run reports `witness.file_missing` for it. Re-delivery is not built yet (ADR 0007,
+  Amendments). Check the job log for `audit_checkpoint_unwitnessed` at that time before treating it as
+  an attack.
 - **An interrupted checkpoint leaves a witness file without an anchor** (`witness.anchor_missing`).
   Compare the file's time with the job log before treating it as an attack. A checkpoint that
   commits while a verification is running can show the same problem; run the verification again.

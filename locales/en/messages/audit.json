@@ -73,13 +73,17 @@
       "two_factor_disabled": "Turned off two-step verification",
       "passkey_added": "Added a passkey",
       "passkey_removed": "Removed a passkey",
-      "password_changed": "Changed the password"
+      "password_changed": "Changed the password",
+      "session_ended": "Session ended",
+      "backup_codes_changed": "Backup codes changed",
+      "passkey_renamed": "Renamed a passkey"
     },
     "access_code": {
       "issued": "Issued an access code",
       "redeemed": "Used an access code",
       "revoked": "Revoked an access code",
-      "locked": "Access code locked after failed attempts"
+      "locked": "Access code locked after failed attempts",
+      "attempt_failed": "Wrong access code attempt counted"
     },
     "user": {
       "created": "Account created",
@@ -112,6 +116,23 @@
     "system": {
       "seeded": "Demo data loaded"
     }
+  },
+  "subjects": {
+    "user": "Person",
+    "consent": "Consent",
+    "membership": "Role",
+    "access_code": "Access code",
+    "seed": "Demo data",
+    "config_version": "Settings version",
+    "audit_log": "Audit log",
+    "audit_anchor": "Checkpoint",
+    "topic": "Topic",
+    "company": "Company",
+    "business_line": "Business line",
+    "department": "Department",
+    "rejection_reason": "Rejection reason",
+    "stage": "Stage",
+    "sla": "Deadline"
   },
   "entries": {
     "title": "Records",

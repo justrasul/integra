@@ -7,6 +7,12 @@ type CreatedAt = ColumnType<Date, Date | string | undefined, never>;
 type Json<T = unknown> = ColumnType<T, T | string, T | string>;
 // int8 columns come back from node-postgres as strings to avoid precision loss.
 type Int8 = ColumnType<string, string | number | bigint, string | number | bigint>;
+// A column with a database default, for the ColumnType aliases above. Kysely's Generated<> would wrap
+// the alias in a second ColumnType, so a selected value would be typed as the alias, not as Date or
+// string (review finding data-ops-13).
+type Defaulted<C> = C extends ColumnType<infer S, infer I, infer U> ? ColumnType<S, I | undefined, U> : never;
+// An int8 GENERATED ALWAYS AS IDENTITY column: read only; the database refuses an explicit value.
+type Identity = ColumnType<string, never, never>;
 
 export type I18nName = { en: string; ru?: string; kk?: string } & Record<string, string>;
 export type RoleCode =
@@ -26,7 +32,7 @@ export interface CompaniesTable {
   active: Generated<boolean>;
   revision: Generated<number>;
   created_at: CreatedAt;
-  updated_at: Generated<Timestamp>;
+  updated_at: Defaulted<Timestamp>;
 }
 
 export interface UsersTable {
@@ -44,7 +50,7 @@ export interface UsersTable {
   sso_subject: string | null;
   sponsor_id: string | null;
   created_at: CreatedAt;
-  updated_at: Generated<Timestamp>;
+  updated_at: Defaulted<Timestamp>;
 }
 
 export interface RolesTable {
@@ -61,7 +67,7 @@ export interface BusinessLinesTable {
   active: Generated<boolean>;
   revision: Generated<number>;
   created_at: CreatedAt;
-  updated_at: Generated<Timestamp>;
+  updated_at: Defaulted<Timestamp>;
 }
 
 export interface DepartmentsTable {
@@ -73,7 +79,7 @@ export interface DepartmentsTable {
   active: Generated<boolean>;
   revision: Generated<number>;
   created_at: CreatedAt;
-  updated_at: Generated<Timestamp>;
+  updated_at: Defaulted<Timestamp>;
 }
 
 export interface MembershipsTable {
@@ -84,7 +90,7 @@ export interface MembershipsTable {
   business_line_id: string | null;
   department_id: string | null;
   max_confidentiality: Generated<number>;
-  valid_from: Generated<Timestamp>;
+  valid_from: Defaulted<Timestamp>;
   valid_to: Timestamp | null;
   granted_by: string | null;
   created_at: CreatedAt;
@@ -98,7 +104,7 @@ export interface ConsentsTable {
   text_version: string;
   locale: string;
   channel: 'web' | 'whatsapp' | 'email' | 'telegram';
-  given_at: Generated<Timestamp>;
+  given_at: Defaulted<Timestamp>;
   withdrawn_at: Timestamp | null;
 }
 
@@ -128,7 +134,7 @@ export interface AccessCodeRedemptionsTable {
   access_code_id: string;
   company_id: string;
   user_id: string;
-  redeemed_at: Generated<Timestamp>;
+  redeemed_at: Defaulted<Timestamp>;
 }
 
 export interface ConfigVersionsTable {
@@ -146,7 +152,7 @@ export interface ConfigApprovalsTable {
   id: Generated<string>;
   config_version_id: string;
   approved_by: string;
-  approved_at: Generated<Timestamp>;
+  approved_at: Defaulted<Timestamp>;
 }
 
 export interface StagesTable {
@@ -158,7 +164,7 @@ export interface StagesTable {
   active: Generated<boolean>;
   revision: Generated<number>;
   created_at: CreatedAt;
-  updated_at: Generated<Timestamp>;
+  updated_at: Defaulted<Timestamp>;
 }
 
 export interface SlasTable {
@@ -171,7 +177,7 @@ export interface SlasTable {
   active: Generated<boolean>;
   revision: Generated<number>;
   created_at: CreatedAt;
-  updated_at: Generated<Timestamp>;
+  updated_at: Defaulted<Timestamp>;
 }
 
 export interface RejectionReasonsTable {
@@ -184,7 +190,7 @@ export interface RejectionReasonsTable {
   active: Generated<boolean>;
   revision: Generated<number>;
   created_at: CreatedAt;
-  updated_at: Generated<Timestamp>;
+  updated_at: Defaulted<Timestamp>;
 }
 
 export type DictionaryKind =
@@ -203,11 +209,11 @@ export interface DictionaryRevisionsTable {
   revision: number;
   data: Json<Record<string, unknown>>;
   changed_by: string | null;
-  changed_at: Generated<Timestamp>;
+  changed_at: Defaulted<Timestamp>;
 }
 
 export interface AuditEntriesTable {
-  id: Generated<Int8>;
+  id: Identity;
   company_id: string;
   seq: Int8;
   at: Timestamp;
@@ -227,9 +233,9 @@ export interface AuditEntriesTable {
 }
 
 export interface AuditReadEventsTable {
-  id: Generated<Int8>;
+  id: Identity;
   company_id: string;
-  at: Generated<Timestamp>;
+  at: Defaulted<Timestamp>;
   actor_id: string;
   actor_role: string | null;
   subject_type: string;
@@ -239,22 +245,22 @@ export interface AuditReadEventsTable {
 }
 
 export interface AuditReadBatchesTable {
-  id: Generated<Int8>;
+  id: Identity;
   company_id: string;
   first_id: Int8;
   last_id: Int8;
   leaf_count: number;
   merkle_root: string;
-  sealed_at: Generated<Timestamp>;
+  sealed_at: Defaulted<Timestamp>;
 }
 
 export interface AuditAnchorsTable {
-  id: Generated<Int8>;
-  created_at: Generated<Timestamp>;
+  id: Identity;
+  created_at: Defaulted<Timestamp>;
   body: string;
   root_hash: string;
   short_code: string;
-  witness_results: Json<unknown[]>;
+  witness_results: Defaulted<Json<unknown[]>>;
 }
 
 export interface Database {

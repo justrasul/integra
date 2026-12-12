@@ -1,4 +1,4 @@
-import { authorize } from '@/modules/access/policy';
+import { authorize, can, companyScope } from '@/modules/access/policy';
 import type { Actor } from '@/modules/access/types';
 import { type AuditAction, appendAudit, type JsonValue } from '@/modules/audit';
 import { type Db, sql, type Tx, withActor } from '@/platform/db';
@@ -159,6 +159,28 @@ function companyFilter(spec: KindSpec, companyId: string) {
   }
 }
 
+/** Rows of companies in `companyIds`; holding-wide rows (no company) apply everywhere. */
+function scopeFilter(spec: KindSpec, companyIds: string[]) {
+  const ids = companyIds.length > 0 ? sql.join(companyIds.map((id) => sql`${id}::uuid`)) : null;
+  switch (spec.ownership) {
+    case 'self':
+      return ids ? sql`id in (${ids})` : sql`false`;
+    case 'company':
+      return ids ? sql`company_id in (${ids})` : sql`false`;
+    case 'optional_company':
+      return ids ? sql`(company_id is null or company_id in (${ids}))` : sql`company_id is null`;
+    case 'holding':
+      return sql`true`;
+  }
+}
+
+/** May the actor read a row owned by `company` (null: holding-wide, readable with any read role)? */
+function mayRead(actor: Actor, company: string | null): boolean {
+  return company === null
+    ? can(actor, 'dictionary.read')
+    : can(actor, 'dictionary.read', { companyId: company });
+}
+
 /** Entries of one dictionary that the actor may see, in display order. */
 export async function list<K extends DictionaryKind>(
   db: Db,
@@ -173,9 +195,13 @@ export async function list<K extends DictionaryKind>(
     'dictionary.read',
     opts.companyId === undefined ? undefined : { companyId: opts.companyId },
   );
+  const readable = companyScope(actor, 'dictionary.read').all;
   return withActor(db, actorContext(actor), async (tx) => {
     const conditions = [];
     if (!opts.includeInactive) conditions.push(sql`active`);
+    // Always limited to the companies the actor's dictionary.read roles cover; row-level security
+    // (membership-based) is the backstop, not the filter (review finding security-01).
+    conditions.push(scopeFilter(spec, readable));
     if (opts.companyId !== undefined) conditions.push(companyFilter(spec, opts.companyId));
     const where = conditions.length > 0 ? sql`where ${sql.join(conditions, sql` and `)}` : sql``;
     const r = await sql<Record<string, unknown>>`select * from ${sql.table(spec.table)} ${where}
@@ -196,6 +222,9 @@ export async function get<K extends DictionaryKind>(
   assertId(id);
   const row = await withActor(db, actorContext(actor), (tx) => loadRow(tx, spec, id));
   if (!row) throw new DomainError('errors.not_found');
+  // A row of a company outside the actor's dictionary.read scope is not found (security-01).
+  if (!mayRead(actor, revisionCompany(spec, entryValues(spec, row))))
+    throw new DomainError('errors.not_found');
   return toEntry(kind, row);
 }
 
@@ -327,7 +356,7 @@ export async function listRevisions<K extends DictionaryKind>(
   specOf(kind);
   authorize(actor, 'dictionary.read');
   assertId(id);
-  // Raw SQL: the schema types `changed_at` as a nested ColumnType that Kysely does not select as Date.
+  // Raw SQL with a hand-written row type; keep it in step with tema.dictionary_revisions.
   const { rows } = await withActor(db, actorContext(actor), (tx) =>
     sql<{
       id: string;
@@ -342,14 +371,17 @@ export async function listRevisions<K extends DictionaryKind>(
         where kind = ${kind} and entity_id = ${id}
         order by revision`.execute(tx),
   );
-  return rows.map((r) => ({
-    id: r.id,
-    kind,
-    entityId: r.entity_id,
-    companyId: r.company_id,
-    revision: r.revision,
-    state: toEntry(kind, r.data),
-    changedBy: r.changed_by,
-    changedAt: r.changed_at,
-  }));
+  // Revisions of a row outside the actor's dictionary.read scope are not shown (security-01).
+  return rows
+    .filter((r) => mayRead(actor, r.company_id))
+    .map((r) => ({
+      id: r.id,
+      kind,
+      entityId: r.entity_id,
+      companyId: r.company_id,
+      revision: r.revision,
+      state: toEntry(kind, r.data),
+      changedBy: r.changed_by,
+      changedAt: r.changed_at,
+    }));
 }

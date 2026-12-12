@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { authorize } from '@/modules/access/policy';
 import type { Actor } from '@/modules/access/types';
 import { appendAudit, canonicalize } from '@/modules/audit';
-import { type Db, type Executor, sql, type Tx, withActor } from '@/platform/db';
+import { registerDefaultLocaleSource } from '@/modules/i18n';
+import { db as appDb, type Db, type Executor, sql, type Tx, withActor } from '@/platform/db';
 import { ConflictError, DomainError } from '@/platform/errors';
 import { actingRole, actorContext, assertId, holdingId, isUniqueViolation } from './context';
 import { DRAFT_SETTINGS_V1, type Settings, settingsSchema } from './settings-schema';
@@ -250,4 +251,13 @@ export async function listSettingsVersions(
        order by v.version desc`.execute(tx);
     return r.rows.map(toVersion);
   });
+}
+
+/**
+ * Start-up (instrumentation): the request locale falls back to the effective settings' defaultLocale
+ * when neither the person nor their browser names a locale we have. Asked only then, so most
+ * requests never read the settings for it.
+ */
+export function registerSettingsDefaultLocale(): void {
+  registerDefaultLocaleSource(async () => (await getEffectiveSettings(appDb())).content.defaultLocale);
 }

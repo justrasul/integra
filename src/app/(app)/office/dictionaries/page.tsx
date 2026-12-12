@@ -2,13 +2,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { NextIntlClientProvider } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
-import { CREATE_FIELDS } from '@/app/_lib/dictionary-form';
+import { CREATE_FIELDS, createDefaults } from '@/app/_lib/dictionary-form';
+import { guardedTitle } from '@/app/_lib/page-title';
 import { requestFormat } from '@/app/_lib/request-format';
 import { isRoleCode } from '@/app/_lib/roles';
 import { requirePageActor } from '@/app/_lib/session';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
-import { can } from '@/modules/access';
+import { type Actor, can } from '@/modules/access';
 import { DICTIONARY_KINDS, type DictionaryKind, dictionaries, isDictionaryKind } from '@/modules/config';
 import { loadMessages } from '@/modules/i18n';
 import { db } from '@/platform/db';
@@ -17,16 +18,17 @@ import { DictionaryForm } from './DictionaryForm';
 import { entryRow, KINDS_WITH_COMPANY, writePermission } from './display';
 import { loadLookups } from './options';
 
+const allowed = (actor: Actor) => can(actor, 'dictionary.read');
+
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations('office');
-  return { title: t('title') };
+  return guardedTitle(allowed, async () => (await getTranslations('office'))('title'));
 }
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function DictionariesPage({ searchParams }: { searchParams: SearchParams }) {
   const actor = await requirePageActor('/office/dictionaries');
-  if (!can(actor, 'dictionary.read')) return <Forbidden />;
+  if (!allowed(actor)) return <Forbidden />;
   const params = await searchParams;
   const kind: DictionaryKind = isDictionaryKind(params.kind) ? params.kind : 'company';
   const showInactive = params.inactive === '1';
@@ -46,11 +48,13 @@ export default async function DictionariesPage({ searchParams }: { searchParams:
           ? t(`units.${unit}`, { count })
           : String(count),
       role: (code) => (isRoleCode(code) ? tc(`roles.${code}`) : code),
+      escalation: (duration, role) => t('sla.escalation', { duration, role }),
       holdingWide: t('fields.holdingWide'),
     }),
   );
   const withCompany = KINDS_WITH_COMPANY.has(kind);
   const isSla = kind === 'sla';
+  const withVisibility = kind === 'rejection_reason';
 
   return (
     <NextIntlClientProvider messages={loadMessages(fmt.locale, ['common', 'errors', 'nav', 'office'])}>
@@ -91,8 +95,18 @@ export default async function DictionariesPage({ searchParams }: { searchParams:
             </form>
           </div>
 
+          {isSla ? (
+            // CLAUDE.md rule 3: deadlines are draft business numbers until the owner approves them.
+            // Dictionaries have no approval step yet, so every deadline carries the label.
+            <p className="notice notice-warn" data-testid="sla-draft-label">
+              {t('sla.draftNotice')}
+            </p>
+          ) : null}
+
           {rows.length === 0 ? (
-            <p className="notice notice-info">{t('empty')}</p>
+            <p className="notice notice-info" data-testid="dictionary-empty">
+              {canWrite ? t('emptyWriter') : t('emptyReader')}
+            </p>
           ) : (
             <div className="table-wrap">
               <table className="table" data-testid="dictionary-table" data-kind={kind}>
@@ -101,6 +115,7 @@ export default async function DictionariesPage({ searchParams }: { searchParams:
                     <th scope="col">{isSla ? t('fields.stage') : t('columns.code')}</th>
                     <th scope="col">{isSla ? t('fields.duration') : t('columns.name')}</th>
                     {withCompany ? <th scope="col">{t('columns.company')}</th> : null}
+                    {withVisibility ? <th scope="col">{t('fields.visibleToAuthor')}</th> : null}
                     <th scope="col">{t('columns.status')}</th>
                     <th scope="col">{t('columns.revision')}</th>
                     <th scope="col">{t('columns.updated')}</th>
@@ -121,10 +136,28 @@ export default async function DictionariesPage({ searchParams }: { searchParams:
                           <bdi>{row.company}</bdi>
                         </td>
                       ) : null}
+                      {withVisibility ? (
+                        <td>
+                          <span
+                            className={`badge ${row.visibleToAuthor ? 'badge-neutral' : 'badge-warn'}`}
+                            data-testid="dictionary-visibility"
+                            data-visible={row.visibleToAuthor ? 'true' : 'false'}
+                          >
+                            {row.visibleToAuthor ? t('visibility.shown') : t('visibility.hidden')}
+                          </span>
+                        </td>
+                      ) : null}
                       <td>
-                        <span className={`badge ${row.active ? 'badge-ok' : 'badge-neutral'}`}>
-                          {row.active ? tc('state.active') : tc('state.inactive')}
-                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          <span className={`badge ${row.active ? 'badge-ok' : 'badge-neutral'}`}>
+                            {row.active ? tc('state.active') : tc('state.inactive')}
+                          </span>
+                          {isSla ? (
+                            <span className="badge badge-warn" data-testid="sla-draft-badge">
+                              {t('sla.draftBadge')}
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="mono">{row.revision}</td>
                       <td className="whitespace-nowrap">{fmt.dateTime(row.updatedAt)}</td>
@@ -166,6 +199,7 @@ export default async function DictionariesPage({ searchParams }: { searchParams:
               kind={kind}
               fields={CREATE_FIELDS[kind]}
               options={lookups.options}
+              values={createDefaults(kind)}
             />
           </section>
         ) : null}

@@ -1,11 +1,25 @@
+import { redirect } from 'next/navigation';
 import { describe, expect, it } from 'vitest';
+import { AUDIT_SUBJECT_TYPES, cellText, subjectTypeLabel } from '@/app/_lib/audit-labels';
 import { authErrorKey } from '@/app/_lib/auth-errors';
-import { createInputFromForm, revisionFromForm, updateInputFromForm } from '@/app/_lib/dictionary-form';
-import { anonymiseJoinError, describeError, GENERIC_ERROR_KEY } from '@/app/_lib/errors';
-import { parseJoinChoice } from '@/app/_lib/join-choice';
+import {
+  CREATE_FIELDS,
+  createDefaults,
+  createInputFromForm,
+  revisionFromForm,
+  updateInputFromForm,
+} from '@/app/_lib/dictionary-form';
+import {
+  anonymiseJoinError,
+  describeError,
+  type ErrorDescription,
+  GENERIC_ERROR_KEY,
+} from '@/app/_lib/errors';
+import { AI_REVIEW_FIELD, consentsFromJoinForm } from '@/app/_lib/join-form';
 import { localizedName, shortHash, shortId } from '@/app/_lib/names';
 import { isCurrentPath, navItems } from '@/app/_lib/nav';
 import { groupKey, parseOtpAuthUri } from '@/app/_lib/otpauth';
+import { showsForbidden } from '@/app/_lib/page-title';
 import { isRoleCode } from '@/app/_lib/roles';
 import { safeNextPath } from '@/app/_lib/safe-next';
 import {
@@ -14,8 +28,13 @@ import {
   toCreationOptions,
   toRequestOptions,
 } from '@/app/_lib/webauthn';
-import type { Action } from '@/modules/access';
-import { ConfigValidationError } from '@/modules/config';
+import { entryRow, type RowText } from '@/app/(app)/office/dictionaries/display';
+import type { Lookups } from '@/app/(app)/office/dictionaries/options';
+import { guardAction, unansweredState } from '@/components/action-guard';
+import { type Action, type Actor, can, JoinValidationError } from '@/modules/access';
+import { ConfigValidationError, DICTIONARY_KINDS, type DictionaryEntry } from '@/modules/config';
+import { KINDS } from '@/modules/config/dictionary-kinds';
+import { loadMessages } from '@/modules/i18n';
 import { DomainError } from '@/platform/errors';
 
 // Pure helpers of the web application. Screens and server actions are covered end to end; these
@@ -80,6 +99,22 @@ describe('safeNextPath', () => {
     }
     expect(safeNextPath(undefined)).toBe('/home');
     expect(safeNextPath(['/audit'])).toBe('/home');
+  });
+
+  it('refuses paths that become protocol-relative once dot segments are resolved', () => {
+    for (const raw of [
+      '/.//evil.example',
+      '/.//evil.example/phish',
+      '/a/..//evil.example',
+      '/start/..//evil.example/x',
+      '/%2e//evil.example',
+      '/%2e%2e//evil.example',
+      '/%2E%2E//evil.example',
+      '/a/b/../..//evil.example',
+    ]) {
+      expect(safeNextPath(raw), raw).toBe('/home');
+    }
+    expect(safeNextPath('/a/../audit')).toBe('/audit');
   });
 
   it('never sends a person back to the sign-in or join pages', () => {
@@ -325,14 +360,194 @@ describe('webauthn conversions', () => {
   });
 });
 
-describe('small parsers', () => {
-  it('reads the join choice cookie strictly', () => {
-    expect(parseJoinChoice('ai')).toBe('ai');
-    expect(parseJoinChoice('no-ai')).toBe('no-ai');
-    expect(parseJoinChoice('yes')).toBeNull();
-    expect(parseJoinChoice(undefined)).toBeNull();
+describe('join form consents', () => {
+  const form = (entries: Record<string, string>) => {
+    const data = new FormData();
+    for (const [k, v] of Object.entries(entries)) data.set(k, v);
+    return data;
+  };
+
+  it('records no AI choice when the person picked neither option', () => {
+    // Before the fix an untouched form meant "AI consent given" (the opt-out box was unticked).
+    expect(consentsFromJoinForm(form({ consentPersonalData: 'on' }))).toEqual({
+      personalData: true,
+      aiProcessing: null,
+    });
   });
 
+  it('reads an explicit choice either way, and nothing else', () => {
+    expect(consentsFromJoinForm(form({ [AI_REVIEW_FIELD]: 'ai' })).aiProcessing).toBe(true);
+    expect(consentsFromJoinForm(form({ [AI_REVIEW_FIELD]: 'no-ai' })).aiProcessing).toBe(false);
+    expect(consentsFromJoinForm(form({ [AI_REVIEW_FIELD]: 'yes' })).aiProcessing).toBeNull();
+    expect(consentsFromJoinForm(form({ [AI_REVIEW_FIELD]: 'ai' })).personalData).toBe(false);
+  });
+});
+
+describe('join form errors', () => {
+  it('puts every problem of the account step on its own field at once', () => {
+    const err = new JoinValidationError([
+      { path: 'email', code: 'errors.field.invalid_email', values: {} },
+      { path: 'password', code: 'errors.access.password_too_short', values: { min: 12 } },
+      { path: 'aiProcessing', code: 'errors.access.ai_choice_required', values: {} },
+    ]);
+    const described = anonymiseJoinError(describeError(err, () => true) as ErrorDescription, 'account');
+    expect(described.key).toBe('errors.validation');
+    expect(described.fields).toEqual({
+      email: { key: 'errors.field.invalid_email', values: {} },
+      password: { key: 'errors.access.password_too_short', values: { min: 12 } },
+      aiProcessing: { key: 'errors.access.ai_choice_required', values: {} },
+    });
+  });
+});
+
+describe('dictionary add form defaults', () => {
+  it('starts every check box at the default of the service schema', () => {
+    for (const kind of DICTIONARY_KINDS) {
+      const shape = (
+        KINDS[kind].create as unknown as { shape: Record<string, { parse(v: unknown): unknown }> }
+      ).shape;
+      const defaults = createDefaults(kind);
+      for (const field of CREATE_FIELDS[kind].filter((f) => f.type === 'bool')) {
+        expect(defaults[field.name], `${kind}.${field.name}`).toBe(shape[field.name]?.parse(undefined));
+      }
+    }
+    expect(createDefaults('rejection_reason')).toEqual({ visibleToAuthor: true });
+  });
+
+  it('sends the starting value when the person leaves the box alone', () => {
+    const data = new FormData();
+    data.set('code', 'too_early');
+    data.set('name.en', 'Too early');
+    for (const [name, on] of Object.entries(createDefaults('rejection_reason'))) if (on) data.set(name, 'on');
+    expect(createInputFromForm('rejection_reason', data)).toMatchObject({ visibleToAuthor: true });
+  });
+});
+
+describe('dictionary rows', () => {
+  const lookups = {
+    companyName: () => 'Alpha',
+    stageName: () => 'Review',
+  } as unknown as Lookups;
+  const text: RowText = {
+    duration: (unit, count) => `${count} ${unit}`,
+    role: (code) => `role:${code}`,
+    escalation: (duration, role) => `[${duration} | ${role}]`,
+    holdingWide: 'Whole holding',
+  };
+  const base = { id: 'e1', active: true, revision: 2, updatedAt: new Date(0) };
+
+  it('builds the escalation from one catalog message, not a hard-coded arrow', () => {
+    const sla = {
+      ...base,
+      stageId: 's1',
+      companyId: null,
+      durationValue: 3,
+      durationUnit: 'working_days',
+      escalateToRole: 'chief_of_staff',
+    } as unknown as DictionaryEntry;
+    const row = entryRow('sla', sla, lookups, 'en', text);
+    expect(row.secondary).toBe('[3 working_days | role:chief_of_staff]');
+    expect(row.secondary).not.toContain('→');
+    expect(row.visibleToAuthor).toBeNull();
+  });
+
+  it('carries whether a rejection reason is shown to the author', () => {
+    const reason = {
+      ...base,
+      code: 'too_early',
+      name: { en: 'Too early' },
+      companyId: null,
+      visibleToAuthor: false,
+      sortOrder: 0,
+    } as unknown as DictionaryEntry;
+    expect(entryRow('rejection_reason', reason, lookups, 'en', text).visibleToAuthor).toBe(false);
+  });
+});
+
+describe('audit table cells', () => {
+  it('leaves no separator in front of an id when the entry has no role', () => {
+    expect(cellText(null, 'ab12cd34')).toBe('ab12cd34');
+    expect(cellText('', 'ab12cd34')).toBe('ab12cd34');
+    expect(cellText('Auditor', 'ab12cd34')).toBe('Auditor · ab12cd34');
+  });
+
+  it('names record types from the catalog and shows an unknown type as its code', () => {
+    const known = (key: string): key is string => key === 'audit.subjects.department';
+    expect(subjectTypeLabel('department', known, () => 'Department')).toBe('Department');
+    expect(subjectTypeLabel('widget', known, () => 'never')).toBe('widget');
+  });
+
+  it('has a word for every record type in English, Russian and Kazakh', () => {
+    for (const kind of DICTIONARY_KINDS) expect(AUDIT_SUBJECT_TYPES).toContain(kind);
+    for (const locale of ['en', 'ru', 'kk']) {
+      const audit = loadMessages(locale, ['audit']).audit as { subjects?: Record<string, string> };
+      for (const type of AUDIT_SUBJECT_TYPES) {
+        expect(audit.subjects?.[type], `${locale} audit.subjects.${type}`).toEqual(expect.any(String));
+      }
+    }
+  });
+});
+
+describe('page titles of refused pages', () => {
+  const actor = (roles: Actor['roles'], twoFactorEnabled = true): Actor => ({
+    userId: 'u1',
+    kind: 'employee',
+    locale: 'en',
+    twoFactorEnabled,
+    roles,
+    companyIds: roles.map((r) => r.companyId),
+  });
+  const role = (code: Actor['roles'][number]['role']): Actor['roles'][number] => ({
+    role: code,
+    companyId: 'c1',
+    businessLineId: null,
+    departmentId: null,
+    maxConfidentiality: 1,
+    scopeCompanyIds: ['c1'],
+  });
+  const readsAudit = (a: Actor) => can(a, 'audit.read');
+
+  it('uses the refusal title exactly when the page shows Forbidden', () => {
+    expect(showsForbidden(actor([role('author')]), readsAudit)).toBe(true);
+    expect(showsForbidden(actor([role('auditor')]), readsAudit)).toBe(false);
+    // Signed out, or staff before the second factor: the page redirects instead of refusing.
+    expect(showsForbidden(null, readsAudit)).toBe(false);
+    expect(showsForbidden(actor([role('protocol_office')], false), () => false)).toBe(false);
+  });
+});
+
+describe('client action guard', () => {
+  it('turns a call that got no answer into an error state', async () => {
+    const state = await guardAction(
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      () => unansweredState<{ status: 'error'; message: string; at: number }>('No answer'),
+    );
+    expect(state).toMatchObject({ status: 'error', message: 'No answer' });
+  });
+
+  it('passes the answer through and lets navigation from the action go on', async () => {
+    expect(
+      await guardAction(
+        () => Promise.resolve(7),
+        () => 0,
+      ),
+    ).toBe(7);
+    let redirectError: unknown;
+    try {
+      redirect('/home');
+    } catch (err) {
+      redirectError = err;
+    }
+    await expect(
+      guardAction(
+        () => Promise.reject(redirectError),
+        () => 'swallowed',
+      ),
+    ).rejects.toBe(redirectError);
+  });
+});
+
+describe('small parsers', () => {
   it('knows the role codes', () => {
     expect(isRoleCode('auditor')).toBe(true);
     expect(isRoleCode('superuser')).toBe(false);

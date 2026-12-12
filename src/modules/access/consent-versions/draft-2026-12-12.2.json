@@ -1,0 +1,36 @@
+{
+  "version": "draft-2026-12-12.2",
+  "sha256": "046687f69ce5849a20597e93f6d94e3164ab0b941ef98770a84100140ca0e4d0",
+  "texts": {
+    "en": {
+      "join.consentTitle": "Consent",
+      "consent.legalDraft": "Draft wording. The final text will be approved by the holding’s lawyers.",
+      "consent.personalData": "I consent to the processing of my personal data to review my proposal. The data is stored in Kazakhstan.",
+      "consent.aiTitle": "How your topic is read",
+      "consent.aiNotice": "AI reads the topic first and prepares a card. A person always makes the decision. AI assesses the proposal, never you.",
+      "consent.withAi": "Review my topic with AI: I consent to AI reading it first and preparing a card.",
+      "consent.noAi": "Review my topic without AI",
+      "consent.noAiNote": "This takes longer: a staff member fills in the card by hand."
+    },
+    "kk": {
+      "join.consentTitle": "Келісім",
+      "consent.legalDraft": "Жоба мәтін. Түпкілікті мәтінді холдинг заңгерлері бекітеді.",
+      "consent.personalData": "Ұсынысымды қарау үшін жеке деректерімді өңдеуге келісім беремін. Деректер Қазақстанда сақталады.",
+      "consent.aiTitle": "Тақырыбыңыз қалай оқылады",
+      "consent.aiNotice": "Тақырыпты алдымен ЖИ оқып, карточка дайындайды. Шешімді әрқашан адам қабылдайды. ЖИ сізді емес, ұсынысты бағалайды.",
+      "consent.withAi": "Тақырыбымды ЖИ-мен қарау: ЖИ алдымен оны оқып, карточка дайындауына келісім беремін.",
+      "consent.noAi": "Тақырыбымды ЖИ-сіз қарау",
+      "consent.noAiNote": "Бұл ұзағырақ: карточканы қызметкер қолмен толтырады."
+    },
+    "ru": {
+      "join.consentTitle": "Согласие",
+      "consent.legalDraft": "Черновая формулировка. Окончательный текст утвердят юристы холдинга.",
+      "consent.personalData": "Даю согласие на обработку моих персональных данных для рассмотрения предложения. Данные хранятся в Казахстане.",
+      "consent.aiTitle": "Как читают вашу тему",
+      "consent.aiNotice": "Сначала тему читает ИИ и готовит карточку. Решение всегда принимает человек. ИИ оценивает предложение, а не вас.",
+      "consent.withAi": "Рассмотреть мою тему с ИИ: даю согласие, чтобы ИИ сначала прочитал её и подготовил карточку.",
+      "consent.noAi": "Рассмотреть мою тему без ИИ",
+      "consent.noAiNote": "Так дольше: карточку вручную заполнит сотрудник."
+    }
+  }
+}

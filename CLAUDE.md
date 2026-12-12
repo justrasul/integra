@@ -6,6 +6,9 @@ immutable-by-evidence log, money and ratings.
 
 **Current stage: 0 (skeleton).** The owner approved the plan on 2026-12-12 (`docs/OWNER_DECISIONS.md`).
 Work in vertical slices; each stage ends with the acceptance criteria in `docs/ROADMAP.md` met.
+Stage 0 is built; still open before it closes (`docs/ROADMAP.md`, Stage 0): the one-command container run
+has not been executed yet, and CI has not yet run on the Stage 0 review fixes (it last passed on commit
+`d931fc8`, before them).
 
 ## Language protocol (strict)
 
@@ -67,4 +70,25 @@ functions, never through each other's tables.
 
 ## Commands
 
-None yet. Stage 0 adds one-command local run, lint, type-check, tests, i18n lint and audit-chain verification, and lists them here.
+Node 26 and pnpm 12 (pinned in `package.json`). Outside containers, copy `.env.example` to `.env.local` first.
+
+- `pnpm install` — install from the lockfile (CI: `pnpm install --frozen-lockfile`).
+- `./scripts/dev-up.sh` — one-command local run: writes `.env.compose.local` with random secrets once, then `docker compose up --build` (database, setup, app on http://127.0.0.1:3000, worker).
+- `COMPOSE_FILE=compose.yaml:compose.cobrand.yaml TEMA_COBRAND_HOST_DIR=/abs/path ./scripts/dev-up.sh` — the same with the co-brand pack (`docs/OPERATIONS.md`).
+- `pnpm dev` — development server on port 3000.
+- `pnpm build` / `pnpm start` — production build (standalone output) / serve it on port 3000.
+- `pnpm lint` — Biome lint and format check (`pnpm format` writes the formatting).
+- `pnpm typecheck` — TypeScript, no emit.
+- `pnpm i18n:lint` — message catalogs; `pnpm i18n:pseudo` — regenerate the pseudo-locales en-XA and ar-XB.
+- `pnpm test` — unit and database tests (Vitest; needs PostgreSQL); `pnpm test:access` — access tests only.
+- `pnpm e2e:prepare` — recreate and seed the `tema_e2e` database; `pnpm e2e` — Playwright tests (stop `pnpm dev` first; once: `pnpm exec playwright install chromium`).
+- `pnpm db:bootstrap` — create the four database roles and the database.
+- `pnpm db:migrate` — apply `db/migrations/` as `tema_owner`.
+- `pnpm db:seed` — load the fictional demo holding (needs `TEMA_DEMO=1`).
+- `pnpm db:reset` — drop, bootstrap, migrate and seed (only when `TEMA_DEPLOYMENT` is development, test or demo).
+- `pnpm audit:verify` — independent verification of chains, read batches and checkpoints as `tema_auditor`; `--witness-dir <dir>` also compares witness files (`docs/audit/VERIFY.md`).
+- `pnpm audit:checkpoint` — take a checkpoint now and write it to `AUDIT_WITNESS_DIR`.
+- `pnpm worker` — background worker: daily checkpoint and nightly verification.
+- `pnpm consent:archive` — archive the wording of the current consent text version.
+- `pnpm licences:check` — licences against `licences.allow.json`; `pnpm deps:audit` — known advisories.
+- `pnpm check` — lint, typecheck, i18n lint, tests and licences in one go.

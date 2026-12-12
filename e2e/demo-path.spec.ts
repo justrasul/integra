@@ -87,7 +87,7 @@ test('protocol office adds a department, reads it in Russian, finds its log entr
     const shortId = departmentId.replace(/-/g, '').slice(-8);
     const entry = page
       .locator('[data-testid="audit-entry"][data-action="dictionary.created"]')
-      .filter({ hasText: `department · ${shortId}` });
+      .filter({ hasText: `${message('ru', 'audit', 'subjects.department')} · ${shortId}` });
     await expect(entry).toHaveCount(1);
     await expect(entry).toContainText(message('ru', 'common', 'roles.protocol_office'));
 

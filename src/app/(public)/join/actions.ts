@@ -1,11 +1,11 @@
 'use server';
 
-import { cookies, headers } from 'next/headers';
+import { headers } from 'next/headers';
 import { redirect, unstable_rethrow } from 'next/navigation';
 import { getLocale } from 'next-intl/server';
 import { joinErrorState } from '@/app/_lib/action-errors';
 import type { ActionState } from '@/app/_lib/action-state';
-import { JOIN_CHOICE_COOKIE } from '@/app/_lib/join-choice';
+import { consentsFromJoinForm } from '@/app/_lib/join-form';
 import { getAuthService } from '@/modules/access';
 
 // Joining with an access code. Both steps go through the access module, which rate-limits per client
@@ -50,14 +50,13 @@ export async function checkCodeAction(
 export async function joinAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const { h, service, clientAddress, requestId } = await requestContext();
   if (await service.getSessionActor(h)) redirect('/home');
-  const noAi = formData.get('noAi') === 'on';
   try {
     await service.redeemAccessCode({
       code: field(formData, 'code'),
       displayName: field(formData, 'displayName'),
       email: field(formData, 'email'),
       password: field(formData, 'password'),
-      consents: { personalData: formData.get('consentPersonalData') === 'on', aiProcessing: !noAi },
+      consents: consentsFromJoinForm(formData),
       locale: await getLocale(),
       clientAddress,
       headers: h,
@@ -67,13 +66,6 @@ export async function joinAction(_prev: ActionState, formData: FormData): Promis
     unstable_rethrow(err);
     return joinErrorState(err, 'account');
   }
-  // Shown once on the start page; the consent itself is recorded by the access module.
-  (await cookies()).set(JOIN_CHOICE_COOKIE, noAi ? 'no-ai' : 'ai', {
-    path: '/',
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    maxAge: 60 * 60,
-  });
+  // The start page reads the recorded choices (getOwnConsents), not a copy kept in the browser.
   redirect('/home');
 }

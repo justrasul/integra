@@ -14,7 +14,7 @@ export interface NavLinkItem {
 export function NavLinks({ items, label }: { items: NavLinkItem[]; label: string }) {
   const pathname = usePathname();
   return (
-    <nav aria-label={label} className="overflow-x-auto">
+    <nav aria-label={label} className="scroll-focus-room overflow-x-auto">
       <ul className="flex min-w-max gap-1">
         {items.map((item) => {
           const current = isCurrentPath(pathname, item.href);

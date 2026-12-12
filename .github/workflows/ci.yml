@@ -1,8 +1,8 @@
 # Continuous integration for TEMA.
 #
 # Supply-chain stance: no third-party actions at all. Every step is plain shell; Node.js is downloaded
-# from nodejs.org and checked against a pinned SHA-256; the PostgreSQL service image is pinned by
-# digest; pnpm installs from the lockfile with the policies in pnpm-workspace.yaml (release-age
+# from nodejs.org and checked against a pinned SHA-256; pnpm itself is fetched as a tarball and
+# checked against a pinned SHA-512; the PostgreSQL service image is pinned by digest; pnpm installs from the lockfile with the policies in pnpm-workspace.yaml (release-age
 # delay, blocked install scripts, no exotic sources).
 name: ci
 
@@ -22,6 +22,10 @@ env:
   # From https://nodejs.org/dist/v26.15.0/SHASUMS256.txt, read 2026-12-12.
   NODE_SHA256: 8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6
   PNPM_VERSION: 12.29.0
+  # SHA-512 of https://registry.npmjs.org/pnpm/-/pnpm-12.29.0.tgz: the lockfile's integrity
+  # (pnpm-lock.yaml, pnpm@12.29.0) in hex, and the tarball's digest when downloaded on 2026-12-12.
+  # Keep in step with the Dockerfile.
+  PNPM_SHA512: deae9ae2928a517c74b622f46829a861265c024d8a26f0900d551a894f026951b8c3a8bfa09cccda152d354adae29fdea33667f67ad6b19c079450a5239a2871
   CI: "true"
   NEXT_TELEMETRY_DISABLED: "1"
   TZ: UTC
@@ -72,9 +76,11 @@ jobs:
           tar -xJf "$RUNNER_TEMP/node.tar.xz" -C "$RUNNER_TEMP/node" --strip-components=1
           echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
 
-      - name: Install pnpm
+      - name: Install pnpm (checksum-pinned)
         run: |
-          npm install -g --ignore-scripts "pnpm@${PNPM_VERSION}"
+          curl -fsSLo "$RUNNER_TEMP/pnpm.tgz" "https://registry.npmjs.org/pnpm/-/pnpm-${PNPM_VERSION}.tgz"
+          echo "${PNPM_SHA512}  $RUNNER_TEMP/pnpm.tgz" | sha512sum -c -
+          npm install -g --ignore-scripts "$RUNNER_TEMP/pnpm.tgz"
           node --version
           pnpm --version
 
@@ -166,9 +172,11 @@ jobs:
           tar -xJf "$RUNNER_TEMP/node.tar.xz" -C "$RUNNER_TEMP/node" --strip-components=1
           echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
 
-      - name: Install pnpm
+      - name: Install pnpm (checksum-pinned)
         run: |
-          npm install -g --ignore-scripts "pnpm@${PNPM_VERSION}"
+          curl -fsSLo "$RUNNER_TEMP/pnpm.tgz" "https://registry.npmjs.org/pnpm/-/pnpm-${PNPM_VERSION}.tgz"
+          echo "${PNPM_SHA512}  $RUNNER_TEMP/pnpm.tgz" | sha512sum -c -
+          npm install -g --ignore-scripts "$RUNNER_TEMP/pnpm.tgz"
           node --version
           pnpm --version
 

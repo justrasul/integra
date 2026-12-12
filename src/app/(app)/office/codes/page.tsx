@@ -2,20 +2,29 @@ import type { Metadata } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { localizedName, shortId } from '@/app/_lib/names';
+import { guardedTitle } from '@/app/_lib/page-title';
 import { requestFormat } from '@/app/_lib/request-format';
 import { requirePageActor } from '@/app/_lib/session';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
-import { ACCESS_LIMITS, type AccessCodeStatus, can, effectiveRoles, listAccessCodes } from '@/modules/access';
+import {
+  ACCESS_LIMITS,
+  type AccessCodeStatus,
+  type Actor,
+  can,
+  effectiveRoles,
+  listAccessCodes,
+} from '@/modules/access';
 import { dictionaries, getEffectiveSettings } from '@/modules/config';
 import { listLocales, loadMessages } from '@/modules/i18n';
 import { db } from '@/platform/db';
 import { IssueCodeForm } from './IssueCodeForm';
 import { RevokeButton } from './RevokeButton';
 
+const allowed = (actor: Actor) => can(actor, 'access_code.list') || can(actor, 'access_code.issue');
+
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations('codes');
-  return { title: t('title') };
+  return guardedTitle(allowed, async () => (await getTranslations('codes'))('title'));
 }
 
 const STATUS_BADGE: Record<AccessCodeStatus, string> = {
@@ -30,7 +39,7 @@ export default async function AccessCodesPage() {
   const actor = await requirePageActor('/office/codes');
   const mayList = can(actor, 'access_code.list');
   const mayIssue = can(actor, 'access_code.issue');
-  if (!mayList && !mayIssue) return <Forbidden />;
+  if (!allowed(actor)) return <Forbidden />;
 
   const t = await getTranslations('codes');
   const fmt = await requestFormat();

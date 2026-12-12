@@ -36,3 +36,31 @@ export async function setUserLocale(db: Db, actor: Actor, tag: string): Promise<
     });
   });
 }
+
+/** A person's own consent choices as recorded; null where nothing is recorded for the purpose. */
+export interface OwnConsents {
+  personalData: boolean | null;
+  aiProcessing: boolean | null;
+}
+
+/**
+ * The actor's consent choices from tema.consents (row-level security: own rows): the latest record
+ * of each purpose, a withdrawn one reading as not given. Pages show these, never a copy kept in the
+ * browser, so what a person is told matches the record.
+ */
+export async function getOwnConsents(db: Db, actor: Actor): Promise<OwnConsents> {
+  const rows = await withActor(db, { userId: actor.userId }, (tx) =>
+    tx
+      .selectFrom('tema.consents')
+      .select(['purpose', 'granted', 'withdrawn_at'])
+      .where('user_id', '=', actor.userId)
+      .orderBy('given_at', 'desc')
+      .orderBy('id', 'desc')
+      .execute(),
+  );
+  const latest = (purpose: 'personal_data' | 'ai_processing'): boolean | null => {
+    const row = rows.find((r) => r.purpose === purpose);
+    return row ? row.granted && row.withdrawn_at === null : null;
+  };
+  return { personalData: latest('personal_data'), aiProcessing: latest('ai_processing') };
+}

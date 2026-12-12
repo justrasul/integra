@@ -2,7 +2,7 @@ import pg from 'pg';
 import type { Logger } from 'pino';
 import { type Problem, type VerifyReport, verifyAll } from '@/cli/audit-verifier';
 import { type AppendedEntry, appendAudit } from '@/modules/audit';
-import { type Db, sql } from '@/platform/db';
+import { type Db, logClientErrors, sql } from '@/platform/db';
 import { AUDIT_JOB_LOCK, withAdvisoryLock } from './lock';
 import { AUDIT_LOCK_WAIT_MS } from './settings';
 
@@ -117,7 +117,7 @@ export async function runAuditVerify(deps: VerifyJobDeps): Promise<VerifyJobResu
 }
 
 async function verify(auditorUrl: string, witnessDir: string | null): Promise<VerifyReport> {
-  const client = new pg.Client({ connectionString: auditorUrl });
+  const client = logClientErrors(new pg.Client({ connectionString: auditorUrl }), 'worker');
   await client.connect();
   try {
     return await verifyAll(client, witnessDir ? { witnessDir } : {});

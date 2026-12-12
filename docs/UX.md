@@ -24,7 +24,7 @@ Kazakh copy is a draft and is labelled as such on every screen.
 | 2 | Topic card | Executive, curator | Flags sit above the score; Tema-meter is labelled as AI advice with runs, confidence, reasons, quotes and sources; all seven criteria and the arithmetic are visible; log extract with chain status | TM-1…TM-8, SEC-1, L10N-5 |
 | 3 | Decision | Executive, curator | Reject is blocked until a dictionary reason, a comment and a no-conflict declaration are given; the author preview shows exactly what the author will see | PL-2, PL-5, SEC-2, SEC-3 |
 | 4 | Pipeline and money | Top executive | Funnel with conversion and median days per stage; expected (weighted) money never mixed with confirmed; rejection reasons; time model labelled as a model | DB-1 |
-| 5 | Sign-in by code | Author | Single-use access code, consent, plain AI notice, option to be reviewed without AI | SEC-5, AI Law right to refuse |
+| 5 | Sign-in by code | Author | Single-use access code, consent, plain AI notice, and a required choice between review with AI and review without AI (neither preselected) | SEC-5, AI Law right to refuse |
 | 6 | Voice and files | Author | One big record button, prompt of four things to say, files, confidentiality level chosen by the author | IN-1…IN-8 |
 | 7 | Here is how we understood you | Author | Card built by AI with a source for every field; uncertain number is asked back; nothing is submitted before confirmation | IN-9, TM-4, TM-5 |
 | 8 | My topics | Author | Stage, owner and deadline; what is needed from the author; a rejection with reason, comment, who and when | DB-3, SEC-2 |

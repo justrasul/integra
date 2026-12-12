@@ -18,7 +18,11 @@ export function safeNextPath(raw: unknown, fallback: string = DEFAULT_AFTER_SIGN
     if (url.origin !== base) return fallback;
     // Sending someone back to the sign-in or join form after signing in would loop.
     if (url.pathname === '/sign-in' || url.pathname === '/join') return fallback;
-    return `${url.pathname}${url.search}${url.hash}`;
+    // Check the result, not only the input: resolving dot segments ("/.//host", "/a/..//host",
+    // "/%2e//host") can turn a one-slash input into "//host", which a browser reads as another site.
+    const out = `${url.pathname}${url.search}${url.hash}`;
+    if (!out.startsWith('/') || out.startsWith('//') || out.includes('\\')) return fallback;
+    return out;
   } catch {
     return fallback;
   }

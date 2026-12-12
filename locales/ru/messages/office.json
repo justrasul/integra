@@ -12,7 +12,8 @@
   "kindSingular": "{kind, select, company {Компания} business_line {Направление бизнеса} department {Департамент} rejection_reason {Причина отказа} stage {Этап} sla {Срок} other {Запись}}",
   "add": "{kind, select, company {Добавить компанию} business_line {Добавить направление бизнеса} department {Добавить департамент} rejection_reason {Добавить причину отказа} stage {Добавить этап} sla {Добавить срок} other {Добавить запись}}",
   "editTitle": "{kind, select, company {Изменить компанию} business_line {Изменить направление бизнеса} department {Изменить департамент} rejection_reason {Изменить причину отказа} stage {Изменить этап} sla {Изменить срок} other {Изменить запись}}",
-  "empty": "Записей пока нет. Добавьте первую.",
+  "emptyWriter": "Записей пока нет. Добавьте первую через форму на этой странице.",
+  "emptyReader": "Записей пока нет. Их добавляет аппарат.",
   "showInactive": "Показать отключённые записи",
   "columns": {
     "code": "Код",
@@ -56,6 +57,15 @@
     "minutes": "Минуты",
     "working_days": "Рабочие дни",
     "calendar_days": "Календарные дни"
+  },
+  "visibility": {
+    "shown": "Видна",
+    "hidden": "Скрыта от автора"
+  },
+  "sla": {
+    "draftNotice": "Черновик — на утверждение. Эти сроки и роли для эскалации — предложения; они не действуют, пока их не утвердят.",
+    "draftBadge": "Черновик — на утверждение",
+    "escalation": "{duration} → {role}"
   },
   "actions": {
     "deactivate": "Отключить",

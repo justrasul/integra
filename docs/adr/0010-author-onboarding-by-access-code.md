@@ -22,7 +22,9 @@ auto-generated password sent over a messenger is a weak secret that people do no
 2. **Issuers:** curators and the protocol office. Issuing a code is an audited action; the issuer
    becomes the author's sponsor and is shown on the author's profile.
 3. **Redeeming a code creates the account in one screen:** the person enters the code, their name and
-   a phone number or e-mail, accepts the personal-data consent and the AI notice, and sets their own
+   a phone number or e-mail, accepts the personal-data consent, reads the AI notice and chooses review
+   with or without AI (neither preselected; only "with AI" is recorded as a granted AI consent, and the
+   consent text version names the archived wording, `src/modules/access/consent-text.ts`), and sets their own
    sign-in method (passkey preferred; password with a one-time code otherwise). Nothing secret is
    generated on their behalf and sent in clear text.
 4. **Multi-use codes exist for events and partner organisations**, with a use limit and an expiry,
@@ -33,6 +35,16 @@ auto-generated password sent over a messenger is a weak secret that people do no
    WhatsApp it is attribution only (see ADR 0002).
 7. **Employees do not use codes** once staff single sign-on is connected; until then they are
    invited the same way with an employee flag.
+
+## Implementation notes
+
+- **2026-12-12, after the Stage 0 review** (security-05): the database keeps only an
+  HMAC-SHA-256 of a code, keyed with a key derived (HKDF) from `AUTH_SECRET`, plus a short hint used
+  to count failed guesses. A copy of the database alone is not enough to test candidate codes
+  offline. The hash column is hidden from the application and auditor roles; only the redemption
+  functions read it. Changing `AUTH_SECRET` therefore invalidates every unused code (they must be
+  issued again). Each counted wrong guess and each lock-out is an audit
+  entry (ADR 0007, Amendments).
 
 ## Consequences
 

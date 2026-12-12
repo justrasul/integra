@@ -106,6 +106,23 @@ describe('settings document', () => {
     expect(issues).toHaveLength(4);
   });
 
+  it('offers as default language only a locale people can be given', () => {
+    for (const [tag, ok] of [
+      ['kk', true],
+      ['ru', true],
+      ['fr', false],
+      ['en-XA', false],
+      ['ar-XB', false],
+    ] as const) {
+      const doc = { ...structuredClone(DRAFT_SETTINGS_V1), defaultLocale: tag };
+      if (ok) expect(parseInput(settingsSchema, doc).defaultLocale).toBe(tag);
+      else
+        expect(issuesOf(() => parseInput(settingsSchema, doc))).toEqual([
+          { path: 'defaultLocale', code: 'errors.field.invalid_format', values: {} },
+        ]);
+    }
+  });
+
   it('requires a known document shape and at least one Tema-meter weight', () => {
     const next = { ...structuredClone(DRAFT_SETTINGS_V1), schemaVersion: 2 };
     expect(issuesOf(() => parseInput(settingsSchema, next))).toEqual([

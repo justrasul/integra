@@ -119,6 +119,12 @@ process.on('unhandledRejection', (reason) => {
   logger.fatal({ err: reason, component: 'worker' }, 'unhandled promise rejection');
   process.exit(1);
 });
+// Anything else that escapes (for example an 'error' event nobody listens to) is logged before the
+// process exits, so the restart that follows has a cause in the logs (review finding security-06).
+process.on('uncaughtException', (err) => {
+  logger.fatal({ err, component: 'worker' }, 'uncaught exception');
+  process.exit(1);
+});
 
 const code = await main();
 process.exitCode = code;

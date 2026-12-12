@@ -12,7 +12,8 @@
   "kindSingular": "{kind, select, company {Company} business_line {Business line} department {Department} rejection_reason {Rejection reason} stage {Stage} sla {Deadline} other {Entry}}",
   "add": "{kind, select, company {Add a company} business_line {Add a business line} department {Add a department} rejection_reason {Add a rejection reason} stage {Add a stage} sla {Add a deadline} other {Add an entry}}",
   "editTitle": "{kind, select, company {Edit the company} business_line {Edit the business line} department {Edit the department} rejection_reason {Edit the rejection reason} stage {Edit the stage} sla {Edit the deadline} other {Edit the entry}}",
-  "empty": "No entries yet. Add the first one.",
+  "emptyWriter": "No entries yet. Add the first one with the form on this page.",
+  "emptyReader": "No entries yet. The protocol office adds them.",
   "showInactive": "Show inactive entries",
   "columns": {
     "code": "Code",
@@ -56,6 +57,15 @@
     "minutes": "Minutes",
     "working_days": "Working days",
     "calendar_days": "Calendar days"
+  },
+  "visibility": {
+    "shown": "Shown",
+    "hidden": "Hidden from the author"
+  },
+  "sla": {
+    "draftNotice": "Draft — to be approved. These deadlines and escalation roles are proposals and are not in force until they are approved.",
+    "draftBadge": "Draft — to be approved",
+    "escalation": "{duration} → {role}"
   },
   "actions": {
     "deactivate": "Deactivate",

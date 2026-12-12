@@ -1,16 +1,6 @@
 {
-  "$comment": "Licence policy (docs/DEPENDENCIES.md): MIT, Apache-2.0, BSD, ISC, 0BSD and PostgreSQL are accepted without comment. Anything else must be listed here per package with a reason, and is reviewed when the package changes. Checked by pnpm licences:check.",
-  "accepted": [
-    "MIT",
-    "Apache-2.0",
-    "BSD-2-Clause",
-    "BSD-3-Clause",
-    "ISC",
-    "0BSD",
-    "PostgreSQL",
-    "CC0-1.0",
-    "Unlicense"
-  ],
+  "$comment": "Licence policy (docs/DEPENDENCIES.md): MIT, Apache-2.0, BSD, ISC, 0BSD and PostgreSQL are accepted without comment. Anything else, CC0-1.0 and Unlicense included, must be listed here per package with a reason, and is reviewed when the package changes. Checked by pnpm licences:check.",
+  "accepted": ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "PostgreSQL"],
   "exceptions": {
     "@fontsource/geologica": {
       "licence": "OFL-1.1",

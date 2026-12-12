@@ -13,6 +13,11 @@ export const ACCESS_DEFAULTS = {
   codeLockSeconds: 15 * 60,
   /** Redemption attempts per client address and window (ADR 0010 §5: rate limit per IP). */
   redeemRateLimit: { windowSeconds: 10 * 60, max: 10 },
+  /**
+   * Password sign-in attempts per account and window over HTTP, whatever the client address, so
+   * that rotating addresses gives no unlimited guessing (review finding security-04).
+   */
+  signInAccountRateLimit: { windowSeconds: 15 * 60, max: 10 },
 
   // Accounts and sessions (ADR 0006).
   /** Shortest password a person may set. */
@@ -27,8 +32,13 @@ export const ACCESS_DEFAULTS = {
   sessionFreshAgeSeconds: 10 * 60,
 
   // Consent (KZ personal-data law; wording in locales/<tag>/messages/auth.json, consent.*).
-  /** Version of the consent and AI-notice wording a person accepts when joining. */
-  consentTextVersion: 'draft-2026-12-12',
+  /**
+   * Version of the consent and AI-notice wording a person accepts when joining. A new wording needs
+   * a new version and `pnpm consent:archive` (src/modules/access/consent-text.ts). Version
+   * draft-2026-12-12 had an opt-out box for AI; .2 asks for an explicit choice (review finding
+   * invariants-2).
+   */
+  consentTextVersion: 'draft-2026-12-12.2',
 } as const;
 
 /** Engineering limits, not business rules. */

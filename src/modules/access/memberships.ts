@@ -33,6 +33,13 @@ function fieldError(field: string, code: string): DomainError {
   return new DomainError(code, { field });
 }
 
+/** The same role in the same scope is already open (unique index memberships_one_open). */
+function alreadyOpen(error: unknown): DomainError | null {
+  const e = error as { code?: unknown; constraint?: unknown };
+  if (e.code !== '23505' || e.constraint !== 'memberships_one_open') return null;
+  return fieldError('role', 'errors.access.membership_exists');
+}
+
 /** A reference that does not exist (PostgreSQL foreign_key_violation) as a field error. */
 function missingReference(error: unknown): DomainError | null {
   const e = error as { code?: unknown; constraint?: unknown };
@@ -86,7 +93,7 @@ export async function grantMembership(
       .returning(['id'])
       .executeTakeFirstOrThrow()
       .catch((error: unknown) => {
-        throw missingReference(error) ?? error;
+        throw alreadyOpen(error) ?? missingReference(error) ?? error;
       });
     await appendAudit(tx, {
       companyId: input.companyId,

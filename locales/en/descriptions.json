@@ -10,7 +10,8 @@
   "auth.consent.legalDraft": "LEGAL PLACEHOLDER. Tells the reader that the consent wording below is not final.",
   "auth.consent.personalData": "LEGAL PLACEHOLDER. Consent to personal-data processing under the Law of the Republic of Kazakhstan on personal data; final wording comes from the holding's lawyers.",
   "auth.consent.aiNotice": "LEGAL PLACEHOLDER. Notice that AI is used; final wording comes from the holding's lawyers. Must keep: a person decides, AI assesses the proposal and never the person.",
-  "auth.consent.noAi": "LEGAL PLACEHOLDER. Opt-out from AI processing; the meaning must stay exact.",
+  "auth.consent.withAi": "LEGAL PLACEHOLDER. One of two radio options, neither preselected: the person consents to AI reading the topic first. Only this option is recorded as a granted AI consent; the meaning must stay exact.",
+  "auth.consent.noAi": "LEGAL PLACEHOLDER. The other radio option: review without AI (the right to refuse AI processing). The meaning must stay exact.",
   "codes.hint": "{hint} is the last characters of an access code, never the whole code.",
   "demo.accounts.oneTimeCode": "Demo mode only. {code} is a six-digit one-time code for a fictional account.",
   "settings.draftLabel": "Badge on every setting that the owner has not approved yet.",
@@ -18,5 +19,7 @@
   "nav.signedInAs": "{name} is the signed-in person's display name.",
   "errors.access.password_too_short": "{min} is the shortest allowed password length, a number.",
   "errors.access.code_locked": "A code is locked automatically after repeated wrong codes; the lock ends by itself.",
-  "errors.access.level_too_high": "Confidentiality level: how secret the proposals are that a person may see (levels 1 to 3)."
+  "errors.access.level_too_high": "Confidentiality level: how secret the proposals are that a person may see (levels 1 to 3).",
+  "office.sla.escalation": "A deadline followed by the role a late topic escalates to, e.g. \"3 working days → Chief of staff\". The arrow points in reading direction; keep it, and turn it round in right-to-left scripts.",
+  "settings.document.temaMeter.trackRecordPending": "Shown under the track-record weight while the owner has not decided between the two rules of the product description (docs/OWNER_DECISIONS.md, open questions of 2026-12-12)."
 }

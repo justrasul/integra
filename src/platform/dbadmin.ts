@@ -1,8 +1,50 @@
 import { spawnSync } from 'node:child_process';
+import { readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
 
 // Database administration used by the CLI and the test harness. Not used by the running application.
+
+/** Deployments where dropping the database is allowed: development, CI and the fictional demo. */
+const RESETTABLE_DEPLOYMENTS = new Set(['development', 'test', 'demo']);
+
+/**
+ * Why `db:bootstrap --reset` must not drop the database here, or null if it may. Fails safe: a
+ * production NODE_ENV, a production or staging deployment, and an unset or unknown TEMA_DEPLOYMENT
+ * are all refused (the compose tools container runs with NODE_ENV=development whatever it serves).
+ */
+export function resetRefusal(source: Record<string, string | undefined> = process.env): string | null {
+  if (source.NODE_ENV === 'production') return 'NODE_ENV is production';
+  const deployment = source.TEMA_DEPLOYMENT;
+  if (!deployment) return 'TEMA_DEPLOYMENT is not set: set it to development, test or demo to reset';
+  if (!RESETTABLE_DEPLOYMENTS.has(deployment)) return `TEMA_DEPLOYMENT is ${deployment}`;
+  return null;
+}
+
+/** Witness file names written by FilesystemWitness: `<created_at>-<root hash>.json`. */
+const WITNESS_FILE = /^\d{4}-\d{2}-\d{2}T\d{6}\.\d{3}Z-[0-9a-f]{64}\.json$/;
+
+/**
+ * Removes the checkpoint files of a dropped database from a development witness directory, so the
+ * first verification of the new database does not report them. Only witness file names are touched.
+ * Returns how many were removed; a missing directory removes nothing.
+ */
+export async function clearWitnessFiles(dir: string): Promise<number> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ENOENT') return 0;
+    throw error;
+  }
+  let removed = 0;
+  for (const name of names) {
+    if (!WITNESS_FILE.test(name)) continue;
+    await unlink(path.join(dir, name));
+    removed += 1;
+  }
+  return removed;
+}
 
 export interface RoleUrls {
   owner: string;
@@ -50,6 +92,28 @@ export async function ensureRoles(adminUrl: string, roles: RoleUrls): Promise<vo
     await client.query('alter role tema_owner nosuperuser nocreaterole nobypassrls');
   } finally {
     await client.end();
+  }
+  // Existing roles keep their passwords. If the configured URLs no longer match them (for example a
+  // regenerated .env file against an old volume), say so now instead of failing later in migrate.
+  for (const [name, url] of Object.entries(roles)) {
+    await checkRoleLogin(`tema_${name}`, url);
+  }
+}
+
+async function checkRoleLogin(role: string, url: string): Promise<void> {
+  const client = new pg.Client({ connectionString: withDatabase(url, 'postgres') });
+  client.on('error', () => undefined);
+  try {
+    await client.connect();
+  } catch (error) {
+    if ((error as { code?: string }).code === '28P01') {
+      throw new Error(
+        `role ${role} exists with a different password than its configured URL: run ALTER ROLE ${role} PASSWORD ... as the administrator, or reset the database volume`,
+      );
+    }
+    // Anything else (no access to the postgres database, for example) is not a password problem.
+  } finally {
+    await client.end().catch(() => undefined);
   }
 }
 

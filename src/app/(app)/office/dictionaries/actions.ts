@@ -75,17 +75,24 @@ export async function updateEntryAction(
   }
 }
 
-export async function setActiveAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+/** The answer of deactivate and reactivate, with the revision the change saved. */
+export type ActiveToggleState = ActionState<{ revision: number } | undefined>;
+
+export async function setActiveAction(
+  _prev: ActiveToggleState,
+  formData: FormData,
+): Promise<ActiveToggleState> {
   try {
     const actor = await actionActor();
     const kind = kindOf(formData);
     const id = idOf(formData);
     const revision = revisionOf(formData);
     const activate = formData.get('active') === '1';
-    if (activate) await dictionaries.reactivate(db(), actor, kind, id, revision);
-    else await dictionaries.deactivate(db(), actor, kind, id, revision);
+    const entry = activate
+      ? await dictionaries.reactivate(db(), actor, kind, id, revision)
+      : await dictionaries.deactivate(db(), actor, kind, id, revision);
     revalidatePath('/office/dictionaries', 'layout');
-    return okState(activate ? 'office.reactivated' : 'office.deactivated');
+    return okState(activate ? 'office.reactivated' : 'office.deactivated', {}, { revision: entry.revision });
   } catch (err) {
     unstable_rethrow(err);
     return errorState(err, 'dictionary.setActive');
