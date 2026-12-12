@@ -43,10 +43,24 @@ const ROLES: readonly RoleCode[] = [
 
 /** Expected: which roles may perform each action (inside the role's scope). */
 const EXPECTED: Record<Action, readonly RoleCode[]> = {
-  'dictionary.read': ['top_executive', 'curator', 'department_member', 'protocol_office', 'auditor', 'finance_confirmer'],
+  'dictionary.read': [
+    'top_executive',
+    'curator',
+    'department_member',
+    'protocol_office',
+    'auditor',
+    'finance_confirmer',
+  ],
   'dictionary.write': ['protocol_office'],
   'company.write': ['protocol_office'],
-  'config.read': ['top_executive', 'curator', 'department_member', 'protocol_office', 'auditor', 'finance_confirmer'],
+  'config.read': [
+    'top_executive',
+    'curator',
+    'department_member',
+    'protocol_office',
+    'auditor',
+    'finance_confirmer',
+  ],
   'config.propose': ['protocol_office'],
   'config.approve': ['top_executive', 'protocol_office'],
   'access_code.issue': ['curator', 'protocol_office'],
@@ -87,7 +101,9 @@ function actor(roles: ActorRole[], { twoFactorEnabled = true, userId = ME } = {}
   };
 }
 
-const cases = ACTIONS.flatMap((action) => ROLES.map((r) => ({ action, role: r, allowed: EXPECTED[action].includes(r) })));
+const cases = ACTIONS.flatMap((action) =>
+  ROLES.map((r) => ({ action, role: r, allowed: EXPECTED[action].includes(r) })),
+);
 
 describe('policy matrix', () => {
   it('has an expected row for every action, and the module agrees with it', () => {
@@ -103,9 +119,12 @@ describe('policy matrix', () => {
     else expect(() => authorize(who, action, { companyId: A, ownerId: ME })).toThrow(ForbiddenError);
   });
 
-  it.each(cases)('$role in A: $action reaches the subsidiary A1 → $allowed', ({ action, role: code, allowed }) => {
-    expect(can(actor([role(code, A)]), action, { companyId: A1, ownerId: ME })).toBe(allowed);
-  });
+  it.each(cases)(
+    '$role in A: $action reaches the subsidiary A1 → $allowed',
+    ({ action, role: code, allowed }) => {
+      expect(can(actor([role(code, A)]), action, { companyId: A1, ownerId: ME })).toBe(allowed);
+    },
+  );
 
   it.each(cases)('$role in A: $action never reaches company B or the holding', ({ action, role: code }) => {
     const who = actor([role(code, A)]);
@@ -113,14 +132,20 @@ describe('policy matrix', () => {
     expect(can(who, action, { companyId: H, ownerId: ME })).toBe(false);
   });
 
-  it.each(cases)('$role in the holding: $action reaches every company → $allowed', ({ action, role: code, allowed }) => {
-    const who = actor([role(code, H)]);
-    for (const c of [H, A, A1, B]) expect(can(who, action, { companyId: c, ownerId: ME })).toBe(allowed);
-  });
+  it.each(cases)(
+    '$role in the holding: $action reaches every company → $allowed',
+    ({ action, role: code, allowed }) => {
+      const who = actor([role(code, H)]);
+      for (const c of [H, A, A1, B]) expect(can(who, action, { companyId: c, ownerId: ME })).toBe(allowed);
+    },
+  );
 
-  it.each(cases)('$role in A1 (subsidiary): $action does not reach the parent A', ({ action, role: code }) => {
-    expect(can(actor([role(code, A1)]), action, { companyId: A, ownerId: ME })).toBe(false);
-  });
+  it.each(cases)(
+    '$role in A1 (subsidiary): $action does not reach the parent A',
+    ({ action, role: code }) => {
+      expect(can(actor([role(code, A1)]), action, { companyId: A, ownerId: ME })).toBe(false);
+    },
+  );
 
   it('an actor without roles may do nothing', () => {
     for (const action of ACTIONS) {
@@ -131,7 +156,8 @@ describe('policy matrix', () => {
 
   it('authors hold no permission of the matrix, with or without a second factor', () => {
     for (const twoFactorEnabled of [true, false]) {
-      for (const action of ACTIONS) expect(can(actor([role('author', A)], { twoFactorEnabled }), action, { companyId: A })).toBe(false);
+      for (const action of ACTIONS)
+        expect(can(actor([role('author', A)], { twoFactorEnabled }), action, { companyId: A })).toBe(false);
     }
   });
 });
@@ -180,25 +206,26 @@ describe('owner-only rules', () => {
 });
 
 describe('staff without a second factor', () => {
-  const staffCases = ACTIONS.flatMap((action) =>
-    EXPECTED[action].map((r) => ({ action, role: r })),
-  );
+  const staffCases = ACTIONS.flatMap((action) => EXPECTED[action].map((r) => ({ action, role: r })));
 
-  it.each(staffCases)('$role without a second factor: $action is refused with two_factor_required', ({ action, role: code }) => {
-    const who = actor([role(code, A)], { twoFactorEnabled: false });
-    expect(can(who, action, { companyId: A, ownerId: ME })).toBe(false);
-    let caught: unknown;
-    try {
-      authorize(who, action, { companyId: A, ownerId: ME });
-    } catch (e) {
-      caught = e;
-    }
-    expect(caught).toBeInstanceOf(ForbiddenError);
-    expect(caught).toBeInstanceOf(DomainError);
-    expect((caught as ForbiddenError).reason).toBe('two_factor_required');
-    expect((caught as ForbiddenError).code).toBe('errors.auth.two_factor_required');
-    expect((caught as ForbiddenError).action).toBe(action);
-  });
+  it.each(staffCases)(
+    '$role without a second factor: $action is refused with two_factor_required',
+    ({ action, role: code }) => {
+      const who = actor([role(code, A)], { twoFactorEnabled: false });
+      expect(can(who, action, { companyId: A, ownerId: ME })).toBe(false);
+      let caught: unknown;
+      try {
+        authorize(who, action, { companyId: A, ownerId: ME });
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBeInstanceOf(ForbiddenError);
+      expect(caught).toBeInstanceOf(DomainError);
+      expect((caught as ForbiddenError).reason).toBe('two_factor_required');
+      expect((caught as ForbiddenError).code).toBe('errors.auth.two_factor_required');
+      expect((caught as ForbiddenError).action).toBe(action);
+    },
+  );
 
   it('effectiveRoles keeps only author roles until the second factor is on', () => {
     const roles = [role('author', B), role('curator', A), role('protocol_office', A1)];
@@ -244,12 +271,16 @@ describe('ForbiddenError', () => {
 describe('acting role, levels and list scopes', () => {
   it('actingRole prefers a role without the owner-only restriction, then the highest level', () => {
     const who = actor([role('curator', A, 3), role('protocol_office', A, 1)]);
-    expect(actingRole(who, 'access_code.revoke', { companyId: A, ownerId: ME })?.role).toBe('protocol_office');
+    expect(actingRole(who, 'access_code.revoke', { companyId: A, ownerId: ME })?.role).toBe(
+      'protocol_office',
+    );
     expect(actingRole(who, 'access_code.issue', { companyId: A })?.role).toBe('curator');
     expect(actingRole(who, 'access_code.revoke', { companyId: A, ownerId: SOMEONE_ELSE })?.role).toBe(
       'protocol_office',
     );
-    expect(actingRole(actor([role('curator', A)]), 'access_code.revoke', { companyId: A, ownerId: SOMEONE_ELSE })).toBeNull();
+    expect(
+      actingRole(actor([role('curator', A)]), 'access_code.revoke', { companyId: A, ownerId: SOMEONE_ELSE }),
+    ).toBeNull();
     expect(actingRole(who, 'access_code.issue', { companyId: B })).toBeNull();
   });
 
@@ -276,10 +307,16 @@ describe('acting role, levels and list scopes', () => {
   });
 
   it('companyScope splits companies into all records and own records only', () => {
-    const r = companyScope(actor([role('curator', A), role('auditor', B), role('protocol_office', A1)]), 'access_code.list');
+    const r = companyScope(
+      actor([role('curator', A), role('auditor', B), role('protocol_office', A1)]),
+      'access_code.list',
+    );
     expect([...r.all].sort()).toEqual([A1, B].sort());
     expect(r.ownOnly).toEqual([A]);
-    expect(companyScope(actor([role('curator', A)]), 'access_code.issue')).toEqual({ all: [A, A1], ownOnly: [] });
+    expect(companyScope(actor([role('curator', A)]), 'access_code.issue')).toEqual({
+      all: [A, A1],
+      ownOnly: [],
+    });
   });
 
   it('actions without a company are judged on the role alone; a null company fails closed', () => {

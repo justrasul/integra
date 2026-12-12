@@ -38,7 +38,11 @@ export interface AuthService {
   /** The client address for redemption's rate limit, resolved as the library's own limiter does. */
   clientAddress(headers: Headers): string | null;
   /** First step of the join form: is the code usable? Throws DomainError if not. */
-  checkAccessCode(input: { code: string; clientAddress: string | null; requestId?: string | null }): Promise<'valid'>;
+  checkAccessCode(input: {
+    code: string;
+    clientAddress: string | null;
+    requestId?: string | null;
+  }): Promise<'valid'>;
   /** Join with an access code: creates the account, makes it an author, signs it in. */
   redeemAccessCode(input: RedeemAccessCodeInput): Promise<RedeemAccessCodeResult>;
   /** Ends the session of the request; returns the Set-Cookie headers that clear it. */
@@ -60,7 +64,11 @@ export function createAuthService(runtime: AuthRuntime, appDb: Db): AuthService 
       if (!session) return null;
       const userId = session.user.id;
       const row = await withActor(appDb, { userId }, (tx) =>
-        tx.selectFrom('tema.users').select(['locale', 'time_zone']).where('id', '=', userId).executeTakeFirst(),
+        tx
+          .selectFrom('tema.users')
+          .select(['locale', 'time_zone'])
+          .where('id', '=', userId)
+          .executeTakeFirst(),
       );
       return row ? { locale: row.locale, timeZone: row.time_zone } : null;
     },

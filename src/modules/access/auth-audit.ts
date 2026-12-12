@@ -94,7 +94,10 @@ export function authAuditPlugin(deps: AuthAuditDeps): BetterAuthPlugin {
                   requestId,
                 });
               } catch (error) {
-                logger.error({ err: errorSummary(error), path: ctx.path }, 'sign-in could not be logged; refusing it');
+                logger.error(
+                  { err: errorSummary(error), path: ctx.path },
+                  'sign-in could not be logged; refusing it',
+                );
                 await ctx.context.internalAdapter.deleteSession(created.session.token).catch(() => undefined);
                 ctx.context.setNewSession(null);
                 deleteSessionCookie(ctx);
@@ -108,7 +111,8 @@ export function authAuditPlugin(deps: AuthAuditDeps): BetterAuthPlugin {
 
             if (isAPIError(returned)) {
               const raw = (returned.body as { code?: unknown } | undefined)?.code;
-              const reason = typeof raw === 'string' && ERROR_CODE.test(raw) ? raw : `HTTP_${returned.statusCode}`;
+              const reason =
+                typeof raw === 'string' && ERROR_CODE.test(raw) ? raw : `HTTP_${returned.statusCode}`;
               try {
                 const userId = await failedSignInSubject(ctx, deps.authDb);
                 await appendAudit(deps.authDb, {
@@ -120,7 +124,10 @@ export function authAuditPlugin(deps: AuthAuditDeps): BetterAuthPlugin {
                   requestId,
                 });
               } catch (error) {
-                logger.error({ err: errorSummary(error), path: ctx.path }, 'failed sign-in could not be logged');
+                logger.error(
+                  { err: errorSummary(error), path: ctx.path },
+                  'failed sign-in could not be logged',
+                );
               }
             }
           }),
@@ -137,9 +144,9 @@ async function failedSignInSubject(ctx: HookContext, authDb: Executor): Promise<
   if (ctx.path === '/sign-in/email') {
     const email = (ctx.body as { email?: unknown } | undefined)?.email;
     if (typeof email !== 'string' || email.length > 320) return null;
-    const r = await sql<{ id: string }>`select id from tema.users where email = ${email.trim().toLowerCase()}`.execute(
-      authDb,
-    );
+    const r = await sql<{
+      id: string;
+    }>`select id from tema.users where email = ${email.trim().toLowerCase()}`.execute(authDb);
     return r.rows[0]?.id ?? null;
   }
   if (ctx.path === '/two-factor/verify-totp' || ctx.path === '/two-factor/verify-backup-code') {

@@ -22,7 +22,7 @@ export async function loadActor(db: Db, userId: string, requestId?: string): Pro
       .select(['id', 'kind', 'locale', 'status', 'two_factor_enabled'])
       .where('id', '=', userId)
       .executeTakeFirst();
-    if (!user || user.status !== 'active') return null;
+    if (user?.status !== 'active') return null;
 
     const rows = await sql<{
       role_code: RoleCode;

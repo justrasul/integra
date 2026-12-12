@@ -118,9 +118,9 @@ function staffKeepSecondFactor(authDb: Db): BetterAuthPlugin {
           handler: createAuthMiddleware(async (ctx) => {
             const session = await getSessionFromCtx(ctx, { disableRefresh: true, disableCookieCache: true });
             if (!session) return; // the endpoint answers 401 itself
-            const r = await sql<{ staff: boolean }>`select tema.user_holds_staff_role(${session.user.id}::uuid) as staff`.execute(
-              authDb,
-            );
+            const r = await sql<{
+              staff: boolean;
+            }>`select tema.user_holds_staff_role(${session.user.id}::uuid) as staff`.execute(authDb);
             if (r.rows[0]?.staff !== false) {
               throw new APIError('FORBIDDEN', {
                 message: 'Staff keep their second factor.',
@@ -238,7 +238,7 @@ function buildAuth(opts: CreateAuthOptions, authDb: Db, rateLimit: RateLimitStor
               .select('status')
               .where('id', '=', session.userId)
               .executeTakeFirst();
-            if (!u || u.status !== 'active') return false;
+            if (u?.status !== 'active') return false;
             return undefined;
           },
         },

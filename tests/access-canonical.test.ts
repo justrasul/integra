@@ -52,7 +52,21 @@ function prng(seed: number): () => number {
 
 const KEY_FIRST = 'abcdefghijklmnopqrstuvwxyz';
 const KEY_REST = 'abcdefghijklmnopqrstuvwxyz0123456789_';
-const EDGE_INTEGERS = [0, 1, -1, 9, 10, -10, 255, 1_000_000, -2_147_483_648, 2 ** 31, 2 ** 32, 2 ** 53 - 1, -(2 ** 53 - 1)];
+const EDGE_INTEGERS = [
+  0,
+  1,
+  -1,
+  9,
+  10,
+  -10,
+  255,
+  1_000_000,
+  -2_147_483_648,
+  2 ** 31,
+  2 ** 32,
+  2 ** 53 - 1,
+  -(2 ** 53 - 1),
+];
 
 function generator(seed: number) {
   const rand = prng(seed);
@@ -163,7 +177,8 @@ describe('tema.canonical_json is RFC 8785 over the database domain', () => {
     const g = generator(0x7e3a);
     const values = Array.from({ length: 500 }, () => g.value(0));
     const fromDb = await dbCanonical(values);
-    for (let i = 0; i < values.length; i++) expect(fromDb[i], JSON.stringify(values[i])).toBe(canonicalize(values[i]));
+    for (let i = 0; i < values.length; i++)
+      expect(fromDb[i], JSON.stringify(values[i])).toBe(canonicalize(values[i]));
   });
 
   it('matches canonicalize on wide objects with generated keys', async () => {
@@ -205,7 +220,9 @@ describe('tema.canonical_json is RFC 8785 over the database domain', () => {
 
   it('is not callable by the application or authentication roles', async () => {
     for (const db of [t.app, t.auth]) {
-      await expect(sql`select tema.canonical_json('{}'::jsonb)`.execute(db)).rejects.toMatchObject({ code: '42501' });
+      await expect(sql`select tema.canonical_json('{}'::jsonb)`.execute(db)).rejects.toMatchObject({
+        code: '42501',
+      });
     }
   });
 });

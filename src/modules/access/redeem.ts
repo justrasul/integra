@@ -96,7 +96,9 @@ function validate(input: RedeemAccessCodeInput) {
   if (!email.safeParse(address).success) throw fieldError('email', 'errors.field.invalid_email');
   const password = typeof input.password === 'string' ? input.password : '';
   if (password.length < ACCESS_DEFAULTS.passwordMinLength) {
-    throw fieldError('password', 'errors.access.password_too_short', { min: ACCESS_DEFAULTS.passwordMinLength });
+    throw fieldError('password', 'errors.access.password_too_short', {
+      min: ACCESS_DEFAULTS.passwordMinLength,
+    });
   }
   if (password.length > ACCESS_DEFAULTS.passwordMaxLength) {
     throw fieldError('password', 'errors.field.too_long', { max: ACCESS_DEFAULTS.passwordMaxLength });
@@ -104,7 +106,8 @@ function validate(input: RedeemAccessCodeInput) {
   if (input.consents?.personalData !== true) throw fieldError('consents', 'errors.access.consent_required');
   if (typeof input.consents.aiProcessing !== 'boolean') throw fieldError('consents', 'errors.field.required');
   const locale = input.locale ?? null;
-  if (locale !== null && !isSupportedLocale(locale)) throw fieldError('locale', 'errors.field.invalid_format');
+  if (locale !== null && !isSupportedLocale(locale))
+    throw fieldError('locale', 'errors.field.invalid_format');
   const requestId = input.requestId ?? null;
   if (requestId !== null && !/^[A-Za-z0-9._:-]{1,128}$/.test(requestId)) {
     throw fieldError('requestId', 'errors.field.invalid_format');
@@ -146,7 +149,10 @@ async function checkStatus(appDb: Db, symbols: string, requestId: string | null)
  * Creates an author account from an access code and signs it in. Throws DomainError with a key in
  * the errors catalog (and `field`) for anything the person can fix.
  */
-export async function redeemAccessCode(deps: RedeemDeps, input: RedeemAccessCodeInput): Promise<RedeemAccessCodeResult> {
+export async function redeemAccessCode(
+  deps: RedeemDeps,
+  input: RedeemAccessCodeInput,
+): Promise<RedeemAccessCodeResult> {
   const v = validate(input);
   await enforceRateLimit(deps.rateLimit, input.clientAddress);
   const symbols = normalizeAccessCode(input.code);
@@ -154,7 +160,9 @@ export async function redeemAccessCode(deps: RedeemDeps, input: RedeemAccessCode
   const status = await checkStatus(deps.appDb, symbols, v.requestId);
   if (status !== 'valid') throw fieldError('code', STATUS_ERRORS[status] ?? 'errors.access.code_invalid');
 
-  const taken = await sql<{ n: number }>`select 1 as n from tema.users where email = ${v.email}`.execute(deps.authDb);
+  const taken = await sql<{ n: number }>`select 1 as n from tema.users where email = ${v.email}`.execute(
+    deps.authDb,
+  );
   if (taken.rows.length > 0) throw fieldError('email', 'errors.access.email_unavailable');
 
   let userId: string;
@@ -171,7 +179,9 @@ export async function redeemAccessCode(deps: RedeemDeps, input: RedeemAccessCode
         throw fieldError('email', 'errors.access.email_unavailable');
       }
       if (code === 'PASSWORD_TOO_SHORT') {
-        throw fieldError('password', 'errors.access.password_too_short', { min: ACCESS_DEFAULTS.passwordMinLength });
+        throw fieldError('password', 'errors.access.password_too_short', {
+          min: ACCESS_DEFAULTS.passwordMinLength,
+        });
       }
       if (code === 'PASSWORD_TOO_LONG') {
         throw fieldError('password', 'errors.field.too_long', { max: ACCESS_DEFAULTS.passwordMaxLength });
@@ -184,7 +194,9 @@ export async function redeemAccessCode(deps: RedeemDeps, input: RedeemAccessCode
   // With autoSignIn off, the library answers a taken e-mail with a made-up user instead of an
   // error (anti-enumeration). Make sure the account really is the one just created.
   const own = await sql<{ id: string }>`
-    select id from tema.users where id = ${userId} and email = ${v.email} and sponsor_id is null`.execute(deps.authDb);
+    select id from tema.users where id = ${userId} and email = ${v.email} and sponsor_id is null`.execute(
+    deps.authDb,
+  );
   if (own.rows.length === 0) throw fieldError('email', 'errors.access.email_unavailable');
 
   let joined: { membership_id: string; company_id: string; access_code_id: string };
@@ -229,7 +241,14 @@ export async function redeemAccessCode(deps: RedeemDeps, input: RedeemAccessCode
  */
 async function deleteUnjoinedAccount(authDb: Executor, userId: string): Promise<void> {
   try {
-    await sql`delete from tema.users where id = ${userId}::uuid and sponsor_id is null`.execute(authDb);
+    // As the authentication role, the only role that creates and removes accounts. The user row goes
+    // with its auth_accounts row (the credential) and any auth_sessions rows: ON DELETE CASCADE.
+    const r = await sql`delete from tema.users where id = ${userId}::uuid and sponsor_id is null`.execute(
+      authDb,
+    );
+    if (Number(r.numAffectedRows ?? 0) !== 1) {
+      logger.error({ userId }, 'the account of a failed redemption was not removed (already joined or gone)');
+    }
   } catch (error) {
     logger.error({ err: errorSummary(error), userId }, 'could not remove the account of a failed redemption');
   }

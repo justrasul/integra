@@ -15,8 +15,8 @@
 //     setUserLocale: each authorises, writes and logs in one transaction.
 
 export {
-  type AccessDeniedReason,
   AccessDeniedError,
+  type AccessDeniedReason,
   getSessionActor,
   isAccessDeniedError,
   loadActor,

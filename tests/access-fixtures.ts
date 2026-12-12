@@ -124,7 +124,11 @@ export async function enableTotp(h: AuthHarness, headers: Headers) {
     headers,
     returnHeaders: true,
   });
-  return { headers: cookieHeaders(verified.headers, headers), uri: enabled.totpURI, backupCodes: enabled.backupCodes };
+  return {
+    headers: cookieHeaders(verified.headers, headers),
+    uri: enabled.totpURI,
+    backupCodes: enabled.backupCodes,
+  };
 }
 
 /** The independent verifier finds nothing wrong with any chain. */
@@ -138,7 +142,17 @@ export async function expectChainsValid(t: TestDatabase): Promise<void> {
 export async function entriesFor(t: TestDatabase, subjectId: string) {
   return t.owner
     .selectFrom('audit.entries')
-    .select(['company_id', 'action', 'actor_id', 'actor_role', 'subject_type', 'subject_id', 'before', 'after', 'request_id'])
+    .select([
+      'company_id',
+      'action',
+      'actor_id',
+      'actor_role',
+      'subject_type',
+      'subject_id',
+      'before',
+      'after',
+      'request_id',
+    ])
     .where('subject_id', '=', subjectId)
     .orderBy('id')
     .execute();

@@ -18,7 +18,12 @@ export interface SsoAdapter {
   /** Where to send the browser to start a sign-in. `state` must come back unchanged. */
   authorizationUrl(input: { state: string; nonce: string; redirectUri: string }): Promise<URL>;
   /** Validates the provider's callback and returns the identity it vouches for. */
-  handleCallback(input: { params: URLSearchParams; state: string; nonce: string; redirectUri: string }): Promise<SsoIdentity>;
+  handleCallback(input: {
+    params: URLSearchParams;
+    state: string;
+    nonce: string;
+    redirectUri: string;
+  }): Promise<SsoIdentity>;
 }
 
 /** No adapter is configured in Stage 0. */

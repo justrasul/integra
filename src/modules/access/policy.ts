@@ -184,6 +184,7 @@ export class ForbiddenError extends DomainError {
 /** Throws ForbiddenError unless `can` allows the action. */
 export function authorize(actor: Actor, action: Action, resource?: Resource): void {
   if (can(actor, action, resource)) return;
-  const withSecondFactor = !actor.twoFactorEnabled && can({ ...actor, twoFactorEnabled: true }, action, resource);
+  const withSecondFactor =
+    !actor.twoFactorEnabled && can({ ...actor, twoFactorEnabled: true }, action, resource);
   throw new ForbiddenError(action, withSecondFactor ? 'two_factor_required' : 'not_permitted');
 }

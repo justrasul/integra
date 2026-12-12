@@ -74,7 +74,11 @@ export interface ListAccessCodesOptions {
   now?: Date;
 }
 
-function validationError(field: string, code: string, values: Record<string, string | number> = {}): DomainError {
+function validationError(
+  field: string,
+  code: string,
+  values: Record<string, string | number> = {},
+): DomainError {
   return new DomainError(code, { field, ...values });
 }
 
@@ -120,8 +124,18 @@ function normaliseIssueInput(input: IssueAccessCodeInput, now: Date) {
     throw validationError('maxConfidentiality', 'errors.field.out_of_range');
   }
   const locale = input.locale ?? null;
-  if (locale !== null && !isSupportedLocale(locale)) throw validationError('locale', 'errors.field.invalid_format');
-  return { companyId: input.companyId, label, kind, maxUses, expiresAt, userKind, maxConfidentiality, locale };
+  if (locale !== null && !isSupportedLocale(locale))
+    throw validationError('locale', 'errors.field.invalid_format');
+  return {
+    companyId: input.companyId,
+    label,
+    kind,
+    maxUses,
+    expiresAt,
+    userKind,
+    maxConfidentiality,
+    locale,
+  };
 }
 
 /**
@@ -147,53 +161,63 @@ export async function issueAccessCode(
   if (!symbols) throw new Error('generated access code does not parse');
   const hint = accessCodeHint(symbols);
 
-  return withActor(db, { userId: actor.userId, ...(actor.requestId ? { requestId: actor.requestId } : {}) }, async (tx) => {
-    let expiresAt = v.expiresAt;
-    if (expiresAt === null) {
-      const settings = await getEffectiveSettings(tx, { companyId: v.companyId });
-      expiresAt = new Date(now.getTime() + settings.content.accessCodes.validForDays * DAY_MS);
-    }
-    const row = await tx
-      .insertInto('tema.access_codes')
-      .values({
-        company_id: v.companyId,
-        code_hash: hashAccessCode(symbols),
-        code_hint: hint,
-        label: v.label,
-        kind: v.kind,
-        max_uses: v.maxUses,
-        user_kind: v.userKind,
-        max_confidentiality: v.maxConfidentiality,
-        locale: v.locale,
-        issued_by: actor.userId,
-        expires_at: expiresAt,
-        revoked_at: null,
-        revoked_by: null,
-        locked_until: null,
-      })
-      .returning(['id', 'expires_at'])
-      .executeTakeFirstOrThrow();
-    await appendAudit(tx, {
-      companyId: v.companyId,
-      action: 'access_code.issued',
-      actor: { id: actor.userId, role: role?.role ?? null },
-      subject: { type: 'access_code', id: row.id },
-      after: {
-        kind: v.kind,
-        max_uses: v.maxUses,
-        user_kind: v.userKind,
-        max_confidentiality: v.maxConfidentiality,
-        locale: v.locale,
-        expires_at: row.expires_at.toISOString(),
-      },
-      requestId: actor.requestId ?? null,
-    });
-    return { id: row.id, code, hint, companyId: v.companyId, expiresAt: row.expires_at };
-  });
+  return withActor(
+    db,
+    { userId: actor.userId, ...(actor.requestId ? { requestId: actor.requestId } : {}) },
+    async (tx) => {
+      let expiresAt = v.expiresAt;
+      if (expiresAt === null) {
+        const settings = await getEffectiveSettings(tx, { companyId: v.companyId });
+        expiresAt = new Date(now.getTime() + settings.content.accessCodes.validForDays * DAY_MS);
+      }
+      const row = await tx
+        .insertInto('tema.access_codes')
+        .values({
+          company_id: v.companyId,
+          code_hash: hashAccessCode(symbols),
+          code_hint: hint,
+          label: v.label,
+          kind: v.kind,
+          max_uses: v.maxUses,
+          user_kind: v.userKind,
+          max_confidentiality: v.maxConfidentiality,
+          locale: v.locale,
+          issued_by: actor.userId,
+          expires_at: expiresAt,
+          revoked_at: null,
+          revoked_by: null,
+          locked_until: null,
+        })
+        .returning(['id', 'expires_at'])
+        .executeTakeFirstOrThrow();
+      await appendAudit(tx, {
+        companyId: v.companyId,
+        action: 'access_code.issued',
+        actor: { id: actor.userId, role: role?.role ?? null },
+        subject: { type: 'access_code', id: row.id },
+        after: {
+          kind: v.kind,
+          max_uses: v.maxUses,
+          user_kind: v.userKind,
+          max_confidentiality: v.maxConfidentiality,
+          locale: v.locale,
+          expires_at: row.expires_at.toISOString(),
+        },
+        requestId: actor.requestId ?? null,
+      });
+      return { id: row.id, code, hint, companyId: v.companyId, expiresAt: row.expires_at };
+    },
+  );
 }
 
 function statusOf(
-  r: { revoked_at: Date | null; expires_at: Date; use_count: number; max_uses: number; locked_until: Date | null },
+  r: {
+    revoked_at: Date | null;
+    expires_at: Date;
+    use_count: number;
+    max_uses: number;
+    locked_until: Date | null;
+  },
   now: Date,
 ): AccessCodeStatus {
   if (r.revoked_at) return 'revoked';

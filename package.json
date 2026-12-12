@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:access": "vitest run tests/access-",
     "e2e": "playwright test --trace off",
     "db:bootstrap": "tsx src/cli/db-bootstrap.ts",
     "db:migrate": "tsx src/cli/db-migrate.ts",

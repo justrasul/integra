@@ -45,16 +45,23 @@ function missingReference(error: unknown): DomainError | null {
   return fieldError('companyId', 'errors.not_found');
 }
 
-export async function grantMembership(db: Db, actor: Actor, input: GrantMembershipInput): Promise<{ id: string }> {
+export async function grantMembership(
+  db: Db,
+  actor: Actor,
+  input: GrantMembershipInput,
+): Promise<{ id: string }> {
   if (!isUuid(input.userId)) throw fieldError('userId', 'errors.field.invalid_format');
   if (!isUuid(input.companyId)) throw fieldError('companyId', 'errors.field.invalid_format');
   if (!ROLE_CODES.includes(input.role)) throw fieldError('role', 'errors.field.invalid_format');
   const businessLineId = input.businessLineId ?? null;
   const departmentId = input.departmentId ?? null;
-  if (businessLineId !== null && !isUuid(businessLineId)) throw fieldError('businessLineId', 'errors.field.invalid_format');
-  if (departmentId !== null && !isUuid(departmentId)) throw fieldError('departmentId', 'errors.field.invalid_format');
+  if (businessLineId !== null && !isUuid(businessLineId))
+    throw fieldError('businessLineId', 'errors.field.invalid_format');
+  if (departmentId !== null && !isUuid(departmentId))
+    throw fieldError('departmentId', 'errors.field.invalid_format');
   const level = input.maxConfidentiality ?? 1;
-  if (!Number.isInteger(level) || level < 1 || level > 3) throw fieldError('maxConfidentiality', 'errors.field.out_of_range');
+  if (!Number.isInteger(level) || level < 1 || level > 3)
+    throw fieldError('maxConfidentiality', 'errors.field.out_of_range');
 
   authorize(actor, 'membership.grant', { companyId: input.companyId });
   if (input.userId === actor.userId) throw fieldError('userId', 'errors.access.own_membership');
@@ -114,7 +121,8 @@ export async function endMembership(db: Db, actor: Actor, membershipId: string):
     if (!m) throw new DomainError('errors.not_found');
     authorize(actor, 'membership.end', { companyId: m.company_id });
     if (m.user_id === actor.userId) throw fieldError('membershipId', 'errors.access.own_membership');
-    if (m.valid_to !== null && m.valid_to <= new Date()) throw new ConflictError('errors.access.membership_already_ended');
+    if (m.valid_to !== null && m.valid_to <= new Date())
+      throw new ConflictError('errors.access.membership_already_ended');
     const role = actingRole(actor, 'membership.end', { companyId: m.company_id });
     const ended = await tx
       .updateTable('tema.memberships')

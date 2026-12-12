@@ -55,17 +55,31 @@ afterAll(async () => {
   await t.close();
 });
 
+// The authentication tables are not in the application's schema types (only tema_auth uses them).
 async function sessionsOf(userId: string): Promise<number> {
-  const r = await t.owner.selectFrom('tema.auth_sessions').select('id').where('user_id', '=', userId).execute();
-  return r.length;
+  const r = await sql<{
+    n: number;
+  }>`select count(*)::int as n from tema.auth_sessions where user_id = ${userId}`.execute(t.owner);
+  return r.rows[0]?.n ?? 0;
 }
 
 describe('password sign-in', () => {
   it('creates a powerless account; sign-in opens a session and logs auth.signed_in', async () => {
     const userId = await signUp(h, 'pat.author@example.test');
-    const user = await t.owner.selectFrom('tema.users').selectAll().where('id', '=', userId).executeTakeFirstOrThrow();
-    expect(user).toMatchObject({ sponsor_id: null, two_factor_enabled: false, status: 'active', email: 'pat.author@example.test' });
-    expect(await t.owner.selectFrom('tema.memberships').select('id').where('user_id', '=', userId).execute()).toEqual([]);
+    const user = await t.owner
+      .selectFrom('tema.users')
+      .selectAll()
+      .where('id', '=', userId)
+      .executeTakeFirstOrThrow();
+    expect(user).toMatchObject({
+      sponsor_id: null,
+      two_factor_enabled: false,
+      status: 'active',
+      email: 'pat.author@example.test',
+    });
+    expect(
+      await t.owner.selectFrom('tema.memberships').select('id').where('user_id', '=', userId).execute(),
+    ).toEqual([]);
 
     const s = await signIn(h, 'pat.author@example.test');
     const session = await h.runtime.auth.api.getSession({ headers: s.headers });
@@ -101,7 +115,11 @@ describe('password sign-in', () => {
       }),
     ]);
 
-    const before = await t.owner.selectFrom('audit.entries').select('id').where('action', '=', 'auth.sign_in_failed').execute();
+    const before = await t.owner
+      .selectFrom('audit.entries')
+      .select('id')
+      .where('action', '=', 'auth.sign_in_failed')
+      .execute();
     await expect(signIn(h, 'nobody@example.test')).rejects.toBeDefined();
     const after = await t.owner
       .selectFrom('audit.entries')
@@ -110,7 +128,10 @@ describe('password sign-in', () => {
       .orderBy('id')
       .execute();
     expect(after).toHaveLength(before.length + 1);
-    expect(after.at(-1)).toEqual({ subject_id: null, after: { method: 'password', reason: 'INVALID_EMAIL_OR_PASSWORD' } });
+    expect(after.at(-1)).toEqual({
+      subject_id: null,
+      after: { method: 'password', reason: 'INVALID_EMAIL_OR_PASSWORD' },
+    });
     await expectChainsValid(t);
   });
 
@@ -140,7 +161,9 @@ describe('password sign-in', () => {
     });
     expect(await sessionsOf(userId)).toBe(1);
     expect(await h.service.getSessionActor(open.headers)).toBeNull();
-    await expect(h.service.requireSignedIn(open.headers)).rejects.toMatchObject({ reason: 'sign_in_required' });
+    await expect(h.service.requireSignedIn(open.headers)).rejects.toMatchObject({
+      reason: 'sign_in_required',
+    });
   });
 });
 
@@ -164,10 +187,14 @@ describe('staff and the second factor', () => {
       reason: 'two_factor_required',
       code: 'errors.auth.two_factor_required',
     });
-    await expect(h.service.requireStaffWith2FA(staffHeaders)).rejects.toMatchObject({ reason: 'two_factor_required' });
+    await expect(h.service.requireStaffWith2FA(staffHeaders)).rejects.toMatchObject({
+      reason: 'two_factor_required',
+    });
 
     expect(() => authorize(actor, 'access_code.issue', { companyId: companyA })).toThrow(ForbiddenError);
-    await expect(issueAccessCode(t.app, actor, { companyId: companyA, label: 'Fuel supplier' })).rejects.toMatchObject({
+    await expect(
+      issueAccessCode(t.app, actor, { companyId: companyA, label: 'Fuel supplier' }),
+    ).rejects.toMatchObject({
       reason: 'two_factor_required',
     });
   });
@@ -208,7 +235,11 @@ describe('staff and the second factor', () => {
     backupCodes = enabled.backupCodes;
     expect(new URL(totpUri).protocol).toBe('otpauth:');
 
-    const user = await t.owner.selectFrom('tema.users').select('two_factor_enabled').where('id', '=', staffId).executeTakeFirstOrThrow();
+    const user = await t.owner
+      .selectFrom('tema.users')
+      .select('two_factor_enabled')
+      .where('id', '=', staffId)
+      .executeTakeFirstOrThrow();
     expect(user.two_factor_enabled).toBe(true);
     const entries = await entriesFor(t, staffId);
     // Setting up the factor during a session is not a sign-in.
@@ -240,9 +271,15 @@ describe('staff and the second factor', () => {
 
     // A wrong code fails and is logged against the account named by the pending sign-in.
     const wrong = totpCode(totpUri) === '000000' ? '111111' : '000000';
-    await expect(h.runtime.auth.api.verifyTOTP({ body: { code: wrong }, headers: pending })).rejects.toBeDefined();
+    await expect(
+      h.runtime.auth.api.verifyTOTP({ body: { code: wrong }, headers: pending }),
+    ).rejects.toBeDefined();
     const failed = (await entriesFor(t, staffId)).at(-1);
-    expect(failed).toMatchObject({ action: 'auth.sign_in_failed', actor_id: null, after: { method: 'totp' } });
+    expect(failed).toMatchObject({
+      action: 'auth.sign_in_failed',
+      actor_id: null,
+      after: { method: 'totp' },
+    });
 
     const second = await h.runtime.auth.api.verifyTOTP({
       body: { code: totpCode(totpUri) },
@@ -268,14 +305,21 @@ describe('staff and the second factor', () => {
     });
     const pending = cookieHeaders(first.headers);
     await h.runtime.auth.api.verifyBackupCode({ body: { code: backupCodes[0] ?? '' }, headers: pending });
-    expect((await entriesFor(t, staffId)).at(-1)).toMatchObject({ action: 'auth.signed_in', after: { method: 'backup_code' } });
+    expect((await entriesFor(t, staffId)).at(-1)).toMatchObject({
+      action: 'auth.signed_in',
+      after: { method: 'backup_code' },
+    });
   });
 
   it('staff cannot switch the second factor off: a clean 403 first, the database as backstop', async () => {
     await expect(
       h.runtime.auth.api.disableTwoFactor({ body: { password: PASSWORD }, headers: staffHeaders }),
     ).rejects.toMatchObject({ statusCode: 403, body: { code: 'SECOND_FACTOR_REQUIRED' } });
-    const user = await t.owner.selectFrom('tema.users').select('two_factor_enabled').where('id', '=', staffId).executeTakeFirstOrThrow();
+    const user = await t.owner
+      .selectFrom('tema.users')
+      .select('two_factor_enabled')
+      .where('id', '=', staffId)
+      .executeTakeFirstOrThrow();
     expect(user.two_factor_enabled).toBe(true);
     await expect(
       t.auth.updateTable('tema.users').set({ two_factor_enabled: false }).where('id', '=', staffId).execute(),
@@ -289,10 +333,18 @@ describe('staff and the second factor', () => {
     const s = await signIn(h, 'author.twofactor@example.test');
     const enabled = await enableTotp(h, s.headers);
     await h.runtime.auth.api.disableTwoFactor({ body: { password: PASSWORD }, headers: enabled.headers });
-    const user = await t.owner.selectFrom('tema.users').select('two_factor_enabled').where('id', '=', authorId).executeTakeFirstOrThrow();
+    const user = await t.owner
+      .selectFrom('tema.users')
+      .select('two_factor_enabled')
+      .where('id', '=', authorId)
+      .executeTakeFirstOrThrow();
     expect(user.two_factor_enabled).toBe(false);
     const entries = await entriesFor(t, authorId);
-    expect(entries.map((e) => e.action)).toEqual(['auth.signed_in', 'auth.two_factor_enabled', 'auth.two_factor_disabled']);
+    expect(entries.map((e) => e.action)).toEqual([
+      'auth.signed_in',
+      'auth.two_factor_enabled',
+      'auth.two_factor_disabled',
+    ]);
     expect(entries[2]).toMatchObject({ actor_id: authorId, after: { two_factor_enabled: false } });
     await expectChainsValid(t);
   });
@@ -311,11 +363,13 @@ describe('account-security events', () => {
   it('a password change is logged as auth.password_changed and the new password works', async () => {
     const newPassword = 'another long passphrase 42';
     await h.runtime.auth.api.changePassword({ body: { currentPassword: PASSWORD, newPassword }, headers });
-    const account = await t.owner.selectFrom('tema.auth_accounts').select('id').where('user_id', '=', userId).executeTakeFirstOrThrow();
+    const account = (
+      await sql<{ id: string }>`select id from tema.auth_accounts where user_id = ${userId}`.execute(t.owner)
+    ).rows[0];
     expect((await entriesFor(t, userId)).at(-1)).toMatchObject({
       action: 'auth.password_changed',
       actor_id: userId,
-      after: { account_id: account.id },
+      after: { account_id: account?.id },
     });
     await expectChainsValid(t);
     await expect(signIn(h, 'security.events@example.test', newPassword)).resolves.toBeDefined();
@@ -325,21 +379,11 @@ describe('account-security events', () => {
   it('adding and removing a passkey is logged as auth.passkey_added and auth.passkey_removed', async () => {
     // The library stores a registered passkey with one INSERT through the tema_auth role; the
     // WebAuthn ceremony itself needs an authenticator, so the row is written the same way here.
-    const passkey = await t.auth
-      .insertInto('tema.auth_passkeys')
-      .values({
-        name: 'Work laptop',
-        public_key: 'cHVibGljLWtleQ',
-        user_id: userId,
-        credential_id: 'Y3JlZGVudGlhbC1pZA',
-        counter: 0,
-        device_type: 'singleDevice',
-        backed_up: false,
-        transports: 'internal',
-        aaguid: null,
-      })
-      .returning('id')
-      .executeTakeFirstOrThrow();
+    const inserted = await sql<{ id: string }>`
+      insert into tema.auth_passkeys (name, public_key, user_id, credential_id, counter, device_type, backed_up, transports)
+      values ('Work laptop', 'cHVibGljLWtleQ', ${userId}, 'Y3JlZGVudGlhbC1pZA', 0, 'singleDevice', false, 'internal')
+      returning id`.execute(t.auth);
+    const passkey = { id: inserted.rows[0]?.id ?? '' };
     expect((await entriesFor(t, userId)).at(-1)).toMatchObject({
       action: 'auth.passkey_added',
       actor_id: userId,
@@ -372,10 +416,25 @@ describe('HTTP endpoints', () => {
 
   it('answers 404 for every endpoint outside the allowlist, sign-up included', async () => {
     expect(HTTP_ENDPOINTS.has('/sign-up/email')).toBe(false);
-    const signUpResponse = await post('/sign-up/email', { name: 'X', email: 'http.signup@example.test', password: PASSWORD }, '198.51.100.1');
+    const signUpResponse = await post(
+      '/sign-up/email',
+      { name: 'X', email: 'http.signup@example.test', password: PASSWORD },
+      '198.51.100.1',
+    );
     expect(signUpResponse.status).toBe(404);
-    expect(await t.owner.selectFrom('tema.users').select('id').where('email', '=', 'http.signup@example.test').execute()).toEqual([]);
-    for (const path of ['/update-user', '/delete-user', '/two-factor/send-otp', '/passkey/generate-register-options/../../sign-up/email']) {
+    expect(
+      await t.owner
+        .selectFrom('tema.users')
+        .select('id')
+        .where('email', '=', 'http.signup@example.test')
+        .execute(),
+    ).toEqual([]);
+    for (const path of [
+      '/update-user',
+      '/delete-user',
+      '/two-factor/send-otp',
+      '/passkey/generate-register-options/../../sign-up/email',
+    ]) {
       expect((await post(path, {}, '198.51.100.1')).status).toBe(404);
     }
     const ok = await h.runtime.auth.handler(new Request(`${BASE_URL}/api/auth/ok`));
@@ -384,26 +443,43 @@ describe('HTTP endpoints', () => {
 
   it('signs in over HTTP and rate-limits repeated attempts per client address (shared database store)', async () => {
     await signUp(h, 'http.user@example.test');
-    const good = await post('/sign-in/email', { email: 'http.user@example.test', password: PASSWORD }, '198.51.100.2');
+    const good = await post(
+      '/sign-in/email',
+      { email: 'http.user@example.test', password: PASSWORD },
+      '198.51.100.2',
+    );
     expect(good.status).toBe(200);
     expect(good.headers.getSetCookie().join(';')).toContain('tema.session_token=');
 
     const statuses: number[] = [];
     for (let i = 0; i < 4; i++) {
-      statuses.push((await post('/sign-in/email', { email: 'http.user@example.test', password: 'wrong password 1234' }, '198.51.100.3')).status);
+      statuses.push(
+        (
+          await post(
+            '/sign-in/email',
+            { email: 'http.user@example.test', password: 'wrong password 1234' },
+            '198.51.100.3',
+          )
+        ).status,
+      );
     }
     expect(statuses.slice(0, 3)).toEqual([401, 401, 401]);
     expect(statuses[3]).toBe(429);
     // Another address is not affected; no raw address is stored.
-    expect((await post('/sign-in/email', { email: 'http.user@example.test', password: PASSWORD }, '198.51.100.4')).status).toBe(200);
-    const keys = await t.owner.selectFrom('tema.auth_rate_limits').select('key').execute();
+    expect(
+      (await post('/sign-in/email', { email: 'http.user@example.test', password: PASSWORD }, '198.51.100.4'))
+        .status,
+    ).toBe(200);
+    const keys = (await sql<{ key: string }>`select key from tema.auth_rate_limits`.execute(t.owner)).rows;
     expect(keys.length).toBeGreaterThan(0);
     expect(JSON.stringify(keys)).not.toContain('198.51.100');
   });
 
   it('resolves the client address as the library does (single-value header only, no trusted proxy)', () => {
     expect(h.service.clientAddress(new Headers({ 'x-forwarded-for': '203.0.113.9' }))).toBe('203.0.113.9');
-    expect(h.service.clientAddress(new Headers({ 'x-forwarded-for': 'not-an-address' }))).not.toBe('not-an-address');
+    expect(h.service.clientAddress(new Headers({ 'x-forwarded-for': 'not-an-address' }))).not.toBe(
+      'not-an-address',
+    );
   });
 });
 
@@ -412,7 +488,11 @@ describe('actors and preferences', () => {
     const userId = await signUp(h, 'mixed.roles@example.test');
     await addMembership(t, userId, 'author', companyB);
     await addMembership(t, userId, 'protocol_office', companyA, 3);
-    await t.owner.updateTable('tema.users').set({ two_factor_enabled: true }).where('id', '=', userId).execute();
+    await t.owner
+      .updateTable('tema.users')
+      .set({ two_factor_enabled: true })
+      .where('id', '=', userId)
+      .execute();
 
     const actor = await loadActor(t.app, userId, 'req-actor-1');
     expect(actor).toMatchObject({ userId, twoFactorEnabled: true, requestId: 'req-actor-1' });
@@ -433,18 +513,36 @@ describe('actors and preferences', () => {
   });
 
   it('the application role cannot read authentication tables or password hashes', async () => {
-    for (const table of ['auth_accounts', 'auth_sessions', 'auth_verifications', 'auth_two_factors', 'auth_passkeys', 'auth_rate_limits']) {
-      await expect(sql`select * from ${sql.table(`tema.${table}`)} limit 1`.execute(t.app), table).rejects.toMatchObject({
+    for (const table of [
+      'auth_accounts',
+      'auth_sessions',
+      'auth_verifications',
+      'auth_two_factors',
+      'auth_passkeys',
+      'auth_rate_limits',
+    ]) {
+      await expect(
+        sql`select * from ${sql.table(`tema.${table}`)} limit 1`.execute(t.app),
+        table,
+      ).rejects.toMatchObject({
         code: '42501',
       });
     }
-    await expect(sql`select password from tema.auth_accounts limit 1`.execute(t.app)).rejects.toMatchObject({ code: '42501' });
-    await expect(sql`select password from tema.auth_accounts limit 1`.execute(t.auditor)).rejects.toMatchObject({ code: '42501' });
+    await expect(sql`select password from tema.auth_accounts limit 1`.execute(t.app)).rejects.toMatchObject({
+      code: '42501',
+    });
+    await expect(
+      sql`select password from tema.auth_accounts limit 1`.execute(t.auditor),
+    ).rejects.toMatchObject({ code: '42501' });
   });
 
   it('gives i18n the signed-in person’s language through registerSessionPreferences', async () => {
     const userId = await signUp(h, 'kazakh.speaker@example.test');
-    await t.owner.updateTable('tema.users').set({ locale: 'kk', time_zone: 'Asia/Almaty' }).where('id', '=', userId).execute();
+    await t.owner
+      .updateTable('tema.users')
+      .set({ locale: 'kk', time_zone: 'Asia/Almaty' })
+      .where('id', '=', userId)
+      .execute();
     const s = await signIn(h, 'kazakh.speaker@example.test');
     expect(await h.service.getPreferences(s.headers)).toEqual({ locale: 'kk', timeZone: 'Asia/Almaty' });
     expect(await h.service.getPreferences(new Headers())).toBeNull();
