@@ -1,0 +1,60 @@
+// Registry of every audit action (ADR 0007, skill `audit-log`). An action code never changes meaning;
+// a new body shape is a new `version`. `lane` says where the event goes: decisions are hash-chained
+// synchronously; reads are sealed in Merkle batches later.
+
+export interface AuditActionSpec {
+  version: number;
+  lane: 'decision' | 'read';
+}
+
+export const AUDIT_ACTIONS = {
+  // Sign-in and account security (subject: user)
+  'auth.signed_in': { version: 1, lane: 'decision' },
+  'auth.sign_in_failed': { version: 1, lane: 'decision' },
+  'auth.signed_out': { version: 1, lane: 'decision' },
+  'auth.two_factor_enabled': { version: 1, lane: 'decision' },
+  'auth.two_factor_disabled': { version: 1, lane: 'decision' },
+  'auth.passkey_added': { version: 1, lane: 'decision' },
+  'auth.passkey_removed': { version: 1, lane: 'decision' },
+  'auth.password_changed': { version: 1, lane: 'decision' },
+
+  // Access codes for authors (subject: access_code)
+  'access_code.issued': { version: 1, lane: 'decision' },
+  'access_code.redeemed': { version: 1, lane: 'decision' },
+  'access_code.revoked': { version: 1, lane: 'decision' },
+  'access_code.locked': { version: 1, lane: 'decision' },
+
+  // People and access (subject: user, membership, consent)
+  'user.created': { version: 1, lane: 'decision' },
+  'user.locale_changed': { version: 1, lane: 'decision' },
+  'user.blocked': { version: 1, lane: 'decision' },
+  'membership.granted': { version: 1, lane: 'decision' },
+  'membership.ended': { version: 1, lane: 'decision' },
+  'consent.recorded': { version: 1, lane: 'decision' },
+  'consent.withdrawn': { version: 1, lane: 'decision' },
+
+  // Dictionaries (subject_type = dictionary kind: company, business_line, department, stage, sla,
+  // rejection_reason)
+  'dictionary.created': { version: 1, lane: 'decision' },
+  'dictionary.updated': { version: 1, lane: 'decision' },
+  'dictionary.deactivated': { version: 1, lane: 'decision' },
+  'dictionary.reactivated': { version: 1, lane: 'decision' },
+
+  // Versioned settings (subject: config_version)
+  'config.proposed': { version: 1, lane: 'decision' },
+  'config.approved': { version: 1, lane: 'decision' },
+
+  // The log itself
+  'audit.chain_verified': { version: 1, lane: 'decision' },
+  'audit.checkpoint_created': { version: 1, lane: 'decision' },
+  'audit.log_viewed': { version: 1, lane: 'read' },
+
+  // Seed and system bootstrap (fictional data only; refused in production)
+  'system.seeded': { version: 1, lane: 'decision' },
+} as const satisfies Record<string, AuditActionSpec>;
+
+export type AuditAction = keyof typeof AUDIT_ACTIONS;
+
+export function isAuditAction(code: string): code is AuditAction {
+  return Object.hasOwn(AUDIT_ACTIONS, code);
+}
