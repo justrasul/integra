@@ -476,6 +476,11 @@ Read from `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `licences.all
 | dev: `postcss` | 8.5.34 | — | MIT |
 | dev: `tsx` | 4.23.15 | 4.23.15 | MIT |
 | dev: `@types/node`, `@types/pg`, `@types/react`, `@types/react-dom` | 26.6.11, 8.23.1, 19.3.3, 19.3.0 | — | MIT |
+| dev: `three` | 0.187.0 | — | MIT |
+
+`three` (released 2026-10-30, no dependencies) is used only by the architecture page in
+`design/architecture/`, design tooling that copies it into its static build; it was added on 2026-12-12,
+after which `pnpm licences:check` passed for 195 packages.
 
 Where the installed version is older than the researched one, the researched release was younger than
 seven days on 2026-12-12, so `minimumReleaseAge` kept the previous release. Packages marked "—" were not

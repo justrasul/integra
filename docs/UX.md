@@ -10,6 +10,8 @@ It is built from the same thirteen screens by `design/prototype/` and adds a lan
 list and short presenter notes for each screen. Published 2026-12-12 at the owner's request so the
 concept can be shown on any phone or laptop.
 
+Architecture page (interactive 3D model of the system and a one-pager with sourced charts, not yet published): `design/architecture/`, see its `README.md`.
+
 The canvas is a design artefact, not application code. It holds thirteen screens: eleven phone-first
 (390 px wide) and two desktop workspaces. All are interactive in Play mode and switch between Russian,
 English and Kazakh. The preview opens in Russian

@@ -4,6 +4,9 @@ docs/private/
 # Build output of the clickable prototype site
 design/prototype/dist/
 
+# Build output of the architecture page (3D model and one-pager)
+design/architecture/dist/
+
 # Application
 node_modules/
 .next/
