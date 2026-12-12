@@ -1,0 +1,132 @@
+# TEMA — Roadmap
+
+Status: **draft for owner approval**. No calendar dates until the owner answers question 12
+(pilot deadline, budget, sign-off). Stages are vertical slices: each ends with a working
+end-to-end scenario, tests, seed data with fictional topics, and a Russian demo walkthrough.
+
+## Definition of done for every stage
+
+1. Acceptance criteria below are met and demonstrated on seed data.
+2. Unit, integration and end-to-end tests of the main scenario pass in CI.
+3. No hard-coded user-facing strings; EN, RU and KK catalogs complete; i18n lint green.
+4. Every state-changing action in the slice writes to the audit log; the chain verifies.
+5. `docs/ru/OBZOR.md` updated; `docs/ARCHITECTURE.md` and `docs/DATA_MODEL.md` match the code.
+6. A Russian demo script in `docs/ru/demo/` that the owner can follow by clicking.
+
+## Stage −1 — Research and plan (current)
+
+| Deliverable | State |
+|---|---|
+| `docs/RESEARCH.md` and `docs/research/*` with sources and dates | In this change |
+| `docs/DEPENDENCIES.md` with licence, release and advisory checks | In this change |
+| Project skills in `.claude/skills/` | In this change |
+| Product, architecture, data model, ADRs, roadmap, time-savings model | In this change |
+| Speech-to-text bake-off on 20–30 real anonymised voice notes | **Blocked: needs audio from the owner** |
+| Owner answers to the 12 questions | **Waiting** |
+
+Exit: the owner approves the plan and the proposed ADRs (or changes them).
+
+## Stage 0 — Skeleton
+
+Goal: an empty but real system — sign in, roles, dictionaries, audit log, three languages.
+
+Acceptance criteria:
+- Repository, CI (lint, type-check, tests, i18n lint, dependency audit), containerised local run with one command.
+- Database schema and migrations for organisation, access, configuration and audit entities.
+- Sign-in for staff (local accounts with 2FA now; SSO adapter stubbed until question 9) and for authors (one-time code).
+- Roles and scoping enforced on the server and backed by row-level security; tests prove a curator of company A cannot read company B.
+- Audit log: insert-only, hash-chained, with a verification command and a daily anchor job.
+- Dictionaries (companies, business lines, departments, rejection reasons, stages, SLAs) editable by the protocol office, versioned.
+- i18n scaffolding: EN, RU, KK catalogs, locale switcher, pseudo-locale, one RTL smoke test.
+- Seed script with a fictional holding.
+
+Demo: sign in as protocol office, add a department, switch language, show the log entry and run chain verification.
+
+## Stage 1 — Funnel MVP (web)
+
+Goal: a topic travels from a web form to a decision, and the author sees it.
+
+Acceptance criteria:
+- Web form (PWA): consent, in-browser audio recording, file upload, text input.
+- Transcription through the `SttEngine` interface (engine chosen by the bake-off; until then a pluggable default flagged "provisional").
+- Document text extraction with page, slide and sheet references; antivirus scan; sandboxed parsing.
+- Topic card, up to 3 clarifying questions, author confirmation, topic ID.
+- Tema-meter with criterion scores, code-computed total, reasons linked to quotes or pages, flags, confidence; `evals/` set with at least 25 fictional reference topics in three languages, including injection attempts; eval run in CI.
+- Duplicate search across past topics.
+- Manual routing by the protocol office with a system proposal.
+- Curator actions: take, rework, reject with reason, escalate; conflict-of-interest declaration before deciding.
+- Author cabinet: own topics, stage, decision, reason.
+- Basic executive dashboard: funnel, decision queue, overdue list.
+- Original + canonical English stored; card shown in the reader's language with "show original".
+
+Demo: record a voice note in mixed Kazakh-Russian, attach a deck, confirm the card, decide as curator, see the result as author.
+
+## Stage 2 — WhatsApp
+
+Precondition: a WhatsApp Business number and a verified legal entity (question 7). Template approval
+by Meta takes calendar time, so template submission starts at the beginning of this stage.
+
+Acceptance criteria:
+- `ChannelAdapter` for WhatsApp Cloud API: verified webhooks, idempotent processing, media download to our storage.
+- Intake dialogue identical to the web form; hand-off to the web form for large or confidential material.
+- Message templates in EN, RU, KK for every out-of-window notification; fallback rules when a template is not approved.
+- Status notifications and "where is my topic?".
+- Content minimisation by confidentiality level.
+- A compliance note showing the bot stays a narrow business workflow.
+
+Demo: scan a QR, send a voice note, confirm the card in chat, receive the curator's decision.
+
+## Stage 3 — Protocol agent
+
+Acceptance criteria:
+- SLA clock on a working calendar; pre- and post-deadline reminders; escalation on repeat breach.
+- Daily and weekly digests per role in the recipient's language; quiet hours and frequency settings.
+- One-page topic brief; "next step" proposals for idle topics.
+- Human confirmation for any action on someone's behalf.
+- Morning executive digest in WhatsApp.
+
+Demo: fast-forward the clock on seed data and watch reminders, escalation and the digest.
+
+## Stage 4 — Money and game
+
+Acceptance criteria:
+- Money events with finance confirmation; expected vs. confirmed money on the dashboard by company and line.
+- Attribution shares per closed topic.
+- Author, curator and department ratings from versioned, visible formulas; levels.
+- Anti-gaming rules; two-key rule above the approved threshold.
+- Time-savings calculator with assumed, baseline and measured columns.
+
+Demo: close a topic with confirmed money and see ratings and the dashboard change.
+
+## Stage 5 — Hardening
+
+Acceptance criteria:
+- SSO with the holding's identity provider; mandatory 2FA.
+- Affiliation register and automatic author ↔ decider cross-check; conflict-of-interest report.
+- Tema-meter calibration report (predicted band vs. outcome).
+- Integrations agreed in question 9 (mail, calendar, 1C / ERP).
+- Additional locales through the catalog workflow; RTL screenshots.
+- Security review, backup and restore drill, load test, penetration test by a third party chosen by the holding.
+- "Topics outside protocol" report in use.
+
+## Critical path and external dependencies
+
+| Dependency | Needed by | Lead time risk |
+|---|---|---|
+| Hosting decision and environment (question 5) | Stage 0 deployment | Procurement and security approval |
+| AI data policy (question 6) | Stage 1 scoring and transcription | Determines external vs. self-hosted models and hardware |
+| 20–30 anonymised voice notes | Speech-to-text choice (Stage 1) | Collection and anonymisation effort |
+| Meta business verification and number (question 7) | Stage 2 | Verification and template approval are outside our control |
+| Lawyer review of consent text, retention and cross-border transfer | Before any real personal data enters the system | Legal calendar |
+| Identity provider details (question 9) | Stage 5, can be pulled earlier | IT calendar |
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Mixed Kazakh-Russian speech is transcribed poorly | Bake-off before choosing; engine behind an interface; author confirms the card; text input always available |
+| People keep using the back door | "No ID — no budget" rule from leadership; outside-protocol report; make submission faster than a phone call |
+| AI score is trusted too much or gamed | Advisory only; reasons with quotes; evals with injection cases; calibration report; code-computed total |
+| WhatsApp policy or pricing changes | Channel abstraction; web form always available; templates kept minimal |
+| Legal requirements shift (personal data, AI) | Compliance skill with dated sources; re-check at every stage; lawyers confirm before go-live |
+| Scope creep before the first working slice | Vertical slices; anything not in the stage's acceptance criteria waits |
