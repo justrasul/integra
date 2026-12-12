@@ -22,7 +22,7 @@ export async function register(): Promise<void> {
           { component: 'web' },
           message.startsWith('Invalid co-brand pack')
             ? message
-            : `Co-brand pack in TEMA_COBRAND_DIR=${process.env.TEMA_COBRAND_DIR} could not be loaded: ${message}`,
+            : `Could not check the co-brand pack in TEMA_COBRAND_DIR=${process.env.TEMA_COBRAND_DIR}: ${message}`,
         );
         process.exit(1);
       }

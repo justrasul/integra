@@ -3,9 +3,10 @@ import { isolate } from '@/modules/i18n';
 import { type CoBrand, coBrandForDisplay, coBrandLogoUrl, type LogoVariant } from '@/platform/cobrand';
 
 // "Powered by <parent brand logo>": the quiet co-brand lockup (docs/OWNER_DECISIONS.md, 2026-12-12).
-// Renders nothing unless a co-brand pack is configured (TEMA_COBRAND_DIR) and loaded. The brand name is the
-// logo's alt text; without a logo for the surface the lockup falls back to the text "Powered by
-// <name>". Width and height are set from the file's intrinsic size, so the header never shifts.
+// Renders nothing unless a co-brand pack is configured (TEMA_COBRAND_DIR) and loaded. The brand
+// name is the logo's alt text; without a logo for the surface the lockup falls back to the text
+// "Powered by <name>". Width and height are set from the file's intrinsic size, so the header never
+// shifts.
 
 export type CoBrandTone = 'dark' | 'light';
 export type CoBrandSize = 'md' | 'sm';

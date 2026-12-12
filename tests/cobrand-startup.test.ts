@@ -203,7 +203,7 @@ describe('start-up hook (src/instrumentation.ts)', () => {
       await register();
       expect(exit).toHaveBeenCalledExactlyOnceWith(1);
       expect(fatal.mock.calls[0]?.[1]).toMatch(
-        /^Co-brand pack in TEMA_COBRAND_DIR=.* could not be loaded: Invalid environment: AUTH_SECRET/,
+        /^Could not check the co-brand pack in TEMA_COBRAND_DIR=.*: Invalid environment: AUTH_SECRET/,
       );
     } finally {
       process.env.AUTH_SECRET = secret;

@@ -5,7 +5,8 @@ import { CoBrandLockup, CoBrandLockupView, logoBox } from '../src/components/CoB
 import { loadMessages, stripIsolates } from '../src/modules/i18n';
 import { type CoBrand, loadCoBrandPack, resetCoBrandForTests } from '../src/platform/cobrand';
 import { resetEnvForTests } from '../src/platform/env';
-import { EXAMPLE_BRAND, examplePack, type Pack } from './helpers/cobrand-pack';
+import { logger } from '../src/platform/logger';
+import { EXAMPLE_BRAND, examplePack, type Pack, writePack } from './helpers/cobrand-pack';
 
 // The "Powered by" lockup: rendered only when a co-brand pack is configured. Server translations are
 // the real English catalog through next-intl's own translator.
@@ -36,6 +37,7 @@ beforeEach(() => {
 afterEach(() => {
   setPackDir(saved);
   example.remove();
+  vi.restoreAllMocks();
 });
 
 async function render(element: Promise<ReactElement | null>): Promise<string> {
@@ -47,6 +49,18 @@ describe('CoBrandLockup', () => {
   it('renders nothing when no co-brand is configured', async () => {
     setPackDir(undefined);
     expect(await CoBrandLockup({ tone: 'dark' })).toBeNull();
+  });
+
+  it('renders nothing, instead of failing the page, when the pack cannot be loaded', async () => {
+    const errors = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const broken = writePack({ name: EXAMPLE_BRAND, logo: { onDark: 'gone.png' } });
+    try {
+      setPackDir(broken.dir);
+      expect(await CoBrandLockup({ tone: 'dark' })).toBeNull();
+      expect(errors).toHaveBeenCalledTimes(1);
+    } finally {
+      broken.remove();
+    }
   });
 
   it('renders "Powered by" and the logo for the surface, named by the brand', async () => {

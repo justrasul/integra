@@ -132,12 +132,29 @@ test.describe('start-up check', () => {
     });
   }
 
+  /** The messages of the fatal (level 60) lines the server logged. */
+  function fatalLines(output: string): string[] {
+    const messages: string[] = [];
+    for (const line of output.split('\n')) {
+      if (!line.startsWith('{')) continue;
+      try {
+        const entry = JSON.parse(line) as { level?: number; msg?: string };
+        if (entry.level === 60 && entry.msg) messages.push(entry.msg);
+      } catch {
+        // Not a log line.
+      }
+    }
+    return messages;
+  }
+
   test('a pack with an invalid logo name stops the server with exit code 1', async () => {
     const pack = writePack({ name: EXAMPLE_BRAND, logo: { onDark: '../x.png' } });
     packs.push(pack);
     const { code, output } = await startServer(pack.dir);
-    expect(output).toContain(`Invalid co-brand pack in TEMA_COBRAND_DIR=${pack.dir}`);
-    expect(output).toContain('logo.onDark must be a plain file name');
+    const fatal = fatalLines(output);
+    expect(fatal, output).toHaveLength(1);
+    expect(fatal[0]).toContain(`Invalid co-brand pack in TEMA_COBRAND_DIR=${pack.dir}: `);
+    expect(fatal[0]).toContain('logo.onDark must be a plain file name');
     expect(code).toBe(1);
   });
 
@@ -157,7 +174,10 @@ test.describe('start-up check', () => {
     }
     test.skip(readable, 'this process reads any file (root); CI runs it as an ordinary user');
     const { code, output } = await startServer(pack.dir);
-    expect(output).toContain('logo.onDark "white.png" cannot be read (EACCES)');
+    const fatal = fatalLines(output);
+    expect(fatal, output).toHaveLength(1);
+    expect(fatal[0]).toContain(`Invalid co-brand pack in TEMA_COBRAND_DIR=${pack.dir}: `);
+    expect(fatal[0]).toContain('logo.onDark "white.png" cannot be read (EACCES)');
     expect(code).toBe(1);
   });
 });
