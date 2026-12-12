@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: all topics</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 1640px; box-sizing: border-box; display: flex; flex-direction: column; background: #EEF2F4; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #0C2C3A; color: #FFFFFF; padding: 12px 20px 20px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<div style="font-family: Geologica, sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 0.14em">TEMA</div>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: rgba(255,255,255,0.1); border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</div>
+<h1 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 26px; line-height: 32px">{{t.h1}}</h1>
+<div style="font-size: 13px; line-height: 18px; color: #B4C8D1">{{t.sub}}</div>
+</header>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 20px">{{t.draft}}</div>
+</sc-if>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="q" style="font-size: 13px; font-weight: 600">{{t.searchL}}</label>
+<input id="q" type="search" value="{{q}}" onChange="{{setQ}}" placeholder="{{t.searchPh}}" style="box-sizing: border-box; width: 100%; height: 48px; border: 1.5px solid #8497A1; border-radius: 12px; padding: 0 14px; font: inherit; color: #10222C; background: #FFFFFF">
+</div>
+
+<div role="group" aria-label="{{t.filterAria}}" style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{filters}}" as="f" hint-placeholder-count="4">
+<button type="button" onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="min-height: 44px; padding: 0 14px; border-radius: 22px; font-weight: 600; font-size: 13.5px; background: {{f.bg}}; color: {{f.fg}}; border: 1.5px solid {{f.bd}}">{{f.label}} · {{f.n}}</button>
+</sc-for>
+</div>
+
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+<a href="Topic.dc.html" style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; color: #10222C">
+<span style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #4F616B">{{r.id}}</span>
+<span style="font-size: 12px; line-height: 16px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: {{r.bg}}; color: {{r.fg}}; text-align: end">{{r.stage}}</span>
+</span>
+<span style="font-size: 15px; line-height: 20px; font-weight: 600">{{r.title}}</span>
+<span style="display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; line-height: 17px; color: #4F616B">
+<span>{{r.co}}</span><span style="font-family: Geologica, sans-serif; font-weight: 600; color: #10222C; white-space: nowrap">{{r.amount}}</span>
+</span>
+</a>
+</sc-for>
+
+<sc-if value="{{empty}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFFFFF; border: 1px dashed #8497A1; border-radius: 16px; padding: 20px 16px; font-size: 14px; line-height: 20px; color: #26353D; text-align: center">{{t.empty}}</div>
+</sc-if>
+
+<div style="font-size: 12px; line-height: 16px; color: #4F616B; text-align: center">{{t.demo}}</div>
+</main>
+
+<nav aria-label="Sections" style="margin-top: auto; background: #FFFFFF; border-top: 1px solid #D5DDE1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 8px 10px">
+<a href="Main.dc.html" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 500; color: #4F616B">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h14M4 11h14M4 16h9"/></svg>
+{{t.tab1}}</a>
+<a href="Pipeline.dc.html" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 500; color: #4F616B">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h16l-6 7v5l-4 1v-6z"/></svg>
+{{t.tab2}}</a>
+<a href="Topics.dc.html" aria-current="page" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 600; color: #0C2C3A">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h14v4H4zM4 13h14v4H4z"/></svg>
+{{t.tab3}}</a>
+<a href="Log.dc.html" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 500; color: #4F616B">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V6zM8 11l2.2 2.2L14 9.5"/></svg>
+{{t.tab4}}</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":390,"height":1640}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const L = (a) => a[i];
+    const q = s.q || '';
+    const filter = s.filter || 'all';
+    const D = {
+      draft: ['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.'],
+      h1: ['All topics', 'Все темы', 'Барлық тақырыптар'],
+      sub: ['One registry. A topic without a number gets no budget and no meeting.', 'Один реестр. Тема без номера не получает ни бюджета, ни совещания.', 'Бір тізілім. Нөмірсіз тақырып бюджет те, жиналыс та алмайды.'],
+      searchL: ['Search by title or number', 'Поиск по названию или номеру', 'Атауы немесе нөмірі бойынша іздеу'],
+      searchPh: ['For example: diesel or 000142', 'Например: дизель или 000142', 'Мысалы: дизель немесе 000142'],
+      filterAria: ['Filter', 'Фильтр', 'Сүзгі'],
+      empty: ['Nothing found. Change the search or the filter.', 'Ничего не найдено. Измените поиск или фильтр.', 'Ештеңе табылмады. Іздеуді немесе сүзгіні өзгертіңіз.'],
+      demo: ['Demo data. All names and numbers are fictional.', 'Демо-данные. Все названия и цифры вымышлены.', 'Демо деректер. Барлық атаулар мен сандар ойдан алынған.'],
+      tab1: ['Today', 'Сегодня', 'Бүгін'], tab2: ['Pipeline', 'Воронка', 'Воронка'], tab3: ['Topics', 'Темы', 'Тақырыптар'], tab4: ['Log', 'Журнал', 'Журнал'],
+    };
+    const t = {}; for (const k in D) t[k] = D[k][i];
+    const CO = { gold: ['Gold mining company', 'Золотодобывающая компания', 'Алтын өндіруші компания'], con: ['Construction group', 'Строительная группа', 'Құрылыс тобы'],
+      mm: ['Mining and metals group', 'Горно-металлургическая группа', 'Тау-кен металлургия тобы'], hold: ['Holding', 'Холдинг', 'Холдинг'] };
+    const ST = { dec: [['Decision: with you', 'Решение: у вас', 'Шешім: сізде'], '#10222C', '#FFFFFF'], cur: [['With the curator', 'У куратора', 'Кураторда'], '#E3E9EC', '#26353D'],
+      ret: [['Returned to the author, overdue', 'Возвращена автору, просрочка', 'Авторға қайтарылды, кешікті'], '#FDE5DA', '#8A2A08'],
+      legal: [['Legal review, overdue', 'Юридическая проверка, просрочка', 'Заңдық тексеру, кешікті'], '#FDE5DA', '#8A2A08'],
+      deal: [['Deal signed', 'Сделка подписана', 'Мәміле жасалды'], '#D6EFE8', '#0A4F40'], rej: [['Rejected', 'Отклонена', 'Қабылданбады'], '#E3E9EC', '#26353D'] };
+    const amt = (x) => (lang === 'en' ? '₸' + x.toFixed(1) + ' bn' : x.toFixed(1).replace('.', ',') + ' млрд ₸');
+    const T = [
+      ['T-2026-000142', ['Diesel fuel supply for 2027', 'Поставка дизельного топлива на 2027 год', '2027 жылға дизель отынын жеткізу'], 'gold', 'dec', 4.2, 'mine'],
+      ['T-2026-000137', ['Modular camp for 400 workers', 'Модульный городок на 400 рабочих', '400 жұмысшыға арналған модульдік қалашық'], 'con', 'dec', 1.1, 'mine'],
+      ['T-2026-000133', ['Solar power for the mine camp', 'Солнечная станция для вахтового посёлка', 'Вахталық кентке күн электр станциясы'], 'gold', 'cur', 0.9, 'open'],
+      ['T-2026-000129', ['Tailings reprocessing partnership', 'Партнёрство по переработке хвостов', 'Қалдықтарды қайта өңдеу бойынша серіктестік'], 'mm', 'dec', 9.8, 'mine'],
+      ['T-2026-000121', ['Explosives supply contract', 'Договор на поставку взрывчатых веществ', 'Жарылғыш заттар жеткізу шарты'], 'mm', 'ret', 2.3, 'stuck'],
+      ['T-2026-000118', ['Office complex joint venture', 'Совместное предприятие по офисному комплексу', 'Кеңсе кешені бойынша бірлескен кәсіпорын'], 'con', 'legal', 6.4, 'stuck'],
+      ['T-2026-000110', ['Rail freight tariff agreement', 'Соглашение о тарифе на железнодорожные перевозки', 'Теміржол тасымалы тарифі туралы келісім'], 'hold', 'deal', 1.5, 'open'],
+      ['T-2026-000097', ['Heavy equipment rental for 2027', 'Аренда спецтехники на 2027 год', '2027 жылға арнайы техниканы жалға алу'], 'con', 'rej', 0.7, 'closed'],
+    ];
+    const count = (g) => T.filter((r) => g === 'all' || r[5] === g).length;
+    const filters = [['all', ['All', 'Все', 'Барлығы']], ['mine', ['Need my decision', 'Ждут меня', 'Мені күтеді']], ['stuck', ['Stuck', 'Застряли', 'Тоқтап қалған']], ['closed', ['Closed', 'Закрыты', 'Жабылған']]]
+      .map((f) => ({ label: L(f[1]), n: count(f[0]), on: f[0] === filter, bg: f[0] === filter ? '#0C2C3A' : '#FFFFFF', fg: f[0] === filter ? '#FFFFFF' : '#10222C', bd: f[0] === filter ? '#0C2C3A' : '#8497A1', pick: () => this.setState({ filter: f[0] }) }));
+    const needle = q.trim().toLowerCase();
+    const rows = T.filter((r) => (filter === 'all' || r[5] === filter) && (!needle || (r[0] + ' ' + L(r[1])).toLowerCase().includes(needle)))
+      .map((r) => ({ id: r[0], title: L(r[1]), co: L(CO[r[2]]), stage: L(ST[r[3]][0]), bg: ST[r[3]][1], fg: ST[r[3]][2], amount: amt(r[4]) }));
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#FFFFFF' : 'transparent', fg: c === lang ? '#0C2C3A' : '#D3E0E6', pick: () => this.pick(c) }));
+    return { t, langs, isKk: lang === 'kk', q, filters, rows, empty: rows.length === 0, setQ: (e) => this.setState({ q: e.target.value }) };
+  }
+}
+</script>
+</body>
+</html>

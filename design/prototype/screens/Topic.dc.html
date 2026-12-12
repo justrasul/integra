@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: topic card</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 2760px; box-sizing: border-box; display: flex; flex-direction: column; background: #EEF2F4; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #0C2C3A; color: #FFFFFF; padding: 8px 12px 8px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<a href="Main.dc.html" style="min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 8px; color: #FFFFFF; font-weight: 600">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l-6 6 6 6"/></svg>
+{{t.back}}</a>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: rgba(255,255,255,0.1); border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</header>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 20px">{{t.draft}}</div>
+</sc-if>
+
+<div style="background: #FFFFFF; padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid #D5DDE1">
+<div style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #4F616B">T-2026-000142</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<span style="font-size: 12px; line-height: 16px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #10222C; color: #FFFFFF">{{t.due}}</span>
+<span style="font-size: 12px; line-height: 16px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #E3E9EC; color: #26353D">{{t.lvl}}</span>
+<span style="font-size: 12px; line-height: 16px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #E3E9EC; color: #26353D">{{t.keys}}</span>
+</div>
+<h1 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 22px; line-height: 28px; text-wrap: balance">{{t.title}}</h1>
+<div style="font-size: 13px; line-height: 18px; color: #4F616B">{{t.co}}</div>
+</div>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 16px">
+
+<dl style="margin: 0; background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{facts}}" as="f" hint-placeholder-count="6">
+<div style="display: flex; flex-direction: column; gap: 1px">
+<dt style="font-size: 11.5px; line-height: 16px; color: #4F616B; font-weight: 500">{{f.k}}</dt>
+<dd style="margin: 0; font-size: 14px; line-height: 20px; font-weight: {{f.w}}">{{f.v}}</dd>
+</div>
+</sc-for>
+</dl>
+
+<section style="background: #FDE5DA; border: 1px solid #E9B49C; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; color: #5E1D06">
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 15px; line-height: 20px; display: flex; gap: 8px; align-items: center">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M9 2.5l7 12.5H2zM9 7.5v3.5M9 13.4v.1"/></svg>
+{{t.flagsH}}</h2>
+<sc-for list="{{flags}}" as="g" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 14px; line-height: 19px; font-weight: 600">{{g.h}}</div>
+<div style="font-size: 13px; line-height: 18px">{{g.d}}</div>
+</div>
+</sc-for>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 10px">
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 15px; line-height: 20px">{{t.meter}}</h2>
+<span style="font-size: 11.5px; line-height: 15px; font-weight: 600; padding: 4px 8px; border-radius: 8px; background: #E3E9EC; color: #26353D; text-align: end; max-width: 190px">{{t.advice}}</span>
+</div>
+
+<div style="display: flex; align-items: baseline; gap: 10px">
+<span style="font-family: Geologica, sans-serif; font-weight: 600; font-size: 40px; line-height: 44px">68</span>
+<span style="font-size: 13px; line-height: 18px; font-weight: 600; padding: 4px 10px; border-radius: 8px; background: #D6EFE8; color: #0A4F40">{{t.bandNow}}</span>
+</div>
+
+<div role="img" aria-label="{{t.trackAria}}" style="display: flex; flex-direction: column; gap: 6px">
+<div style="position: relative; height: 30px">
+<div style="position: absolute; inset-inline: 0; top: 12px; height: 12px; display: flex; gap: 2px">
+<div style="flex: 1; background: #C9D1D6; border-radius: 3px"></div>
+<div style="flex: 1; background: #F2B866; border-radius: 3px"></div>
+<div style="flex: 1; background: #6DBFAA; border-radius: 3px"></div>
+<div style="flex: 1; background: #6E93EE; border-radius: 3px"></div>
+</div>
+<div style="position: absolute; inset-inline-start: 64%; width: 7%; top: 3px; height: 4px; background: #10222C; border-radius: 2px"></div>
+<div style="position: absolute; inset-inline-start: calc(68% - 2px); top: 0; width: 4px; height: 30px; background: #10222C; border-radius: 2px"></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; font-size: 11px; line-height: 14px; color: #4F616B">
+<span>{{t.b0}}<br>0–24</span><span>{{t.b1}}<br>25–49</span><span style="color: #10222C; font-weight: 600">{{t.b2}}<br>50–74</span><span>{{t.b3}}<br>75–100</span>
+</div>
+</div>
+<div style="font-size: 13px; line-height: 18px; color: #26353D">{{t.runs}}</div>
+
+<div style="display: flex; flex-direction: column; gap: 12px; border-top: 1px solid #E6EBEE; padding-top: 12px">
+<h3 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 600">{{t.reasonsH}}</h3>
+<sc-for list="{{reasons}}" as="r" hint-placeholder-count="3">
+<div style="display: flex; gap: 10px; align-items: flex-start">
+<span style="flex: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; background: {{r.bg}}; color: {{r.fg}}">{{r.sign}}</span>
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+<div style="font-size: 14px; line-height: 19px">{{r.text}}</div>
+<sc-if value="{{r.hasQ}}" hint-placeholder-val="{{true}}">
+<blockquote style="margin: 0; padding: 6px 10px; background: #EEF2F4; border-radius: 8px; font-size: 13px; line-height: 18px; color: #26353D; unicode-bidi: isolate">{{r.q}}</blockquote>
+</sc-if>
+<div style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; line-height: 16px; color: #4F616B">{{r.src}}</div>
+</div>
+</div>
+</sc-for>
+<sc-if value="{{notRu}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
+<span style="font-size: 12px; line-height: 16px; color: #4F616B; flex: 1 1 150px">{{t.mt}}</span>
+<button type="button" onClick="{{toggleOrig}}" aria-pressed="{{showOrig}}" style="min-height: 44px; padding: 0 12px; border-radius: 10px; background: #EEF2F4; color: #0B5FD9; font-weight: 600; font-size: 13px">{{origLabel}}</button>
+</div>
+</sc-if>
+</div>
+
+<div style="background: #EEF2F4; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 12px; line-height: 16px; font-weight: 600">{{t.missH}}</div>
+<div style="font-size: 13px; line-height: 18px">{{t.miss}}</div>
+</div>
+
+<button type="button" onClick="{{toggleCrit}}" aria-expanded="{{open}}" style="min-height: 44px; display: flex; align-items: center; justify-content: space-between; background: transparent; color: #0B5FD9; font-weight: 600; font-size: 14px; padding: 0; border-top: 1px solid #E6EBEE">
+<span>{{t.critH}}</span><span aria-hidden="true" style="font-family: 'IBM Plex Mono', monospace">{{critMark}}</span>
+</button>
+<sc-if value="{{open}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{crit}}" as="k" hint-placeholder-count="7">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
+<span style="font-size: 13px; line-height: 17px; min-width: 0">{{k.name}}</span>
+<span style="flex: none; display: flex; align-items: center; gap: 8px">
+<span aria-hidden="true" style="display: flex; gap: 3px">
+<sc-for list="{{k.pips}}" as="p" hint-placeholder-count="4">
+<span style="width: 14px; height: 8px; border-radius: 2px; background: {{p.bg}}; border: 1px solid #10222C; box-sizing: border-box"></span>
+</sc-for>
+</span>
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; width: 26px; text-align: end">{{k.lv}}/4</span>
+</span>
+</div>
+</sc-for>
+<div style="font-size: 12px; line-height: 16px; color: #4F616B">{{t.trackNote}}</div>
+<div style="font-size: 13px; line-height: 18px; font-weight: 600">{{t.total}}</div>
+</div>
+</sc-if>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 15px; line-height: 20px">{{t.logH}}</h2>
+<div style="display: flex; gap: 8px; align-items: center; font-size: 12.5px; line-height: 17px; font-weight: 600; color: #0A4F40; background: #D6EFE8; border-radius: 8px; padding: 6px 10px">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M3 8.5l3.2 3.2L13 5"/></svg>
+{{t.chain}}</div>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column">
+<sc-for list="{{log}}" as="e" hint-placeholder-count="5">
+<li style="padding: 9px 0; border-bottom: 1px solid #E6EBEE; display: flex; flex-direction: column; gap: 1px">
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; line-height: 16px; color: #4F616B">{{e.when}} · #{{e.hash}}</span>
+<span style="font-size: 13.5px; line-height: 19px"><strong style="font-weight: 600">{{e.who}}</strong> · {{e.what}}</span>
+</li>
+</sc-for>
+</ol>
+</section>
+</main>
+
+<div style="margin-top: auto; background: #FFFFFF; border-top: 1px solid #D5DDE1; padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 8px">
+<a href="Decide.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 12px; border-radius: 12px; background: #0B5FD9; color: #FFFFFF; font-weight: 600; font-size: 15px">{{t.approve}}</a>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<a href="Decide.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 8px; border-radius: 12px; border: 1.5px solid #10222C; color: #10222C; font-weight: 600; font-size: 14px; line-height: 18px">{{t.rework}}</a>
+<a href="Decide.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 8px; border-radius: 12px; border: 1.5px solid #8A2A08; color: #8A2A08; font-weight: 600; font-size: 14px; line-height: 18px">{{t.reject}}</a>
+</div>
+<div style="font-size: 12px; line-height: 16px; color: #4F616B; text-align: center">{{t.note}}</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":390,"height":2760}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const open = s.open !== false;
+    const showOrig = !!s.orig;
+    const D = {
+      back: ['Today', 'Сегодня', 'Бүгін'],
+      draft: ['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.'],
+      due: ['Due today', 'Срок сегодня', 'Мерзімі бүгін'],
+      lvl: ['C2 · Confidential', 'C2 · Конфиденциально', 'C2 · Құпия'],
+      keys: ['Two keys', 'Два ключа', 'Екі кілт'],
+      title: ['Diesel fuel supply for 2027', 'Поставка дизельного топлива на 2027 год', '2027 жылға дизель отынын жеткізу'],
+      co: ['Gold mining company · Procurement and supply', 'Золотодобывающая компания · Закупки и снабжение', 'Алтын өндіруші компания · Сатып алу және жабдықтау'],
+      flagsH: ['Flags: check before you decide', 'Флаги: проверьте до решения', 'Белгілер: шешімге дейін тексеріңіз'],
+      meter: ['Tema-meter', 'Тема-метр', 'Тема-метр'],
+      advice: ['AI advice. A person decides.', 'Совет ИИ. Решает человек.', 'ЖИ кеңесі. Шешімді адам қабылдайды.'],
+      bandNow: ['Workable', 'Рабочая', 'Жұмысқа жарамды'],
+      trackAria: ['Score 68 of 100, band workable, runs from 64 to 71', 'Оценка 68 из 100, полоса «рабочая», прогоны от 64 до 71', 'Баға 100-ден 68, «жұмысқа жарамды», есептеулер 64-тен 71-ге дейін'],
+      b0: ['Not ours', 'Не наша', 'Біздікі емес'], b1: ['Raw', 'Сырая', 'Шикі'], b2: ['Workable', 'Рабочая', 'Жарамды'], b3: ['Flying', 'Летит', 'Ұшады'],
+      runs: ['Three runs gave 64, 68 and 71. Confidence 0.74: medium.', 'Три прогона дали 64, 68 и 71. Уверенность 0,74: средняя.', 'Үш есептеу 64, 68 және 71 берді. Сенімділік 0,74: орташа.'],
+      reasonsH: ['Main reasons', 'Главные причины', 'Негізгі себептер'],
+      mt: ['Quotes are machine-translated from Russian.', '', 'Дәйексөздер орыс тілінен машинамен аударылған.'],
+      missH: ['What is missing to raise the score', 'Чего не хватает, чтобы поднять оценку', 'Бағаны көтеру үшін не жетіспейді'],
+      miss: ['Fuel quality certificate, storage plan, written price formula.', 'Сертификат качества топлива, план хранения, письменная формула цены.', 'Отын сапасының сертификаты, сақтау жоспары, жазбаша баға формуласы.'],
+      critH: ['All 7 criteria', 'Все 7 критериев', 'Барлық 7 критерий'],
+      trackNote: ['The last line is counted from system facts, not by AI. A new author gets a neutral 2.', 'Последняя строка считается по фактам системы, не ИИ. Новый автор получает нейтральные 2.', 'Соңғы жол ЖИ емес, жүйе деректерімен есептеледі. Жаңа автор бейтарап 2 алады.'],
+      total: ['19 of 28 points, equal weights = 68. The total is computed in code.', '19 из 28 баллов, веса равные = 68. Итог считает код.', '28-ден 19 ұпай, салмақтары тең = 68. Қорытындыны код есептейді.'],
+      logH: ['Log', 'Журнал', 'Журнал'],
+      chain: ['Chain intact. Checked today at 09:14.', 'Цепочка цела. Проверено сегодня в 09:14.', 'Тізбек бүтін. Бүгін 09:14-те тексерілді.'],
+      approve: ['Approve: sign as the second key', 'Принять: подписать вторым ключом', 'Қабылдау: екінші кілтпен қол қою'],
+      rework: ['Return for rework', 'Вернуть на доработку', 'Пысықтауға қайтару'],
+      reject: ['Reject', 'Отклонить', 'Қабылдамау'],
+      note: ['Any decision goes to the log and is shown to the author.', 'Любое решение попадает в журнал и видно автору.', 'Кез келген шешім журналға жазылады және авторға көрінеді.'],
+    };
+    const t = {}; for (const k in D) t[k] = D[k][i];
+    const L = (a) => a[i];
+    const facts = [
+      [['The ask', 'Что просят', 'Не сұрайды'], ['Admit the supplier to the 2027 diesel tender with a price fixed per quarter.', 'Допустить поставщика к тендеру на дизель 2027 года с фиксацией цены на квартал.', 'Жеткізушіні 2027 жылғы дизель тендеріне тоқсанға бекітілген бағамен жіберу.'], 400],
+      [['Expected amount', 'Ожидаемая сумма', 'Күтілетін сома'], ['₸4.2 bn per year, the author\'s estimate', '4,2 млрд ₸ в год, оценка автора', 'жылына 4,2 млрд ₸, автордың бағалауы'], 600],
+      [['Author', 'Автор', 'Автор'], ['External supplier, signed in with an access code', 'Внешний поставщик, вход по коду доступа', 'Сыртқы жеткізуші, кіру кодымен кірген'], 400],
+      [['Sponsor inside the holding', 'Спонсор внутри холдинга', 'Холдинг ішіндегі демеуші'], ['Curator for commerce', 'Куратор по коммерции', 'Коммерция жөніндегі куратор'], 400],
+      [['With now', 'Сейчас у кого', 'Қазір кімде'], ['You: second signature. The curator signed on 10 Dec.', 'У вас: вторая подпись. Куратор подписал 10 декабря.', 'Сізде: екінші қол. Куратор 10 желтоқсанда қол қойды.'], 600],
+      [['Next step', 'Следующий шаг', 'Келесі қадам'], ['After approval, Procurement starts the tender within 5 working days.', 'После одобрения закупки запускают тендер за 5 рабочих дней.', 'Мақұлданған соң сатып алу бөлімі 5 жұмыс күнінде тендер бастайды.'], 400],
+    ].map((f) => ({ k: L(f[0]), v: L(f[1]), w: f[2] }));
+    const flags = [
+      { h: L(['Regulated procurement', 'Регулируемые закупки', 'Реттелетін сатып алу']), d: L(['A subsoil user cannot award this contract directly. Tender only.', 'Недропользователь не может отдать этот контракт напрямую. Только тендер.', 'Жер қойнауын пайдаланушы бұл келісімшартты тікелей бере алмайды. Тек тендер.']) },
+      { h: L(['Promise without proof', 'Обещание без подтверждения', 'Дәлелсіз уәде']), d: L(['The 6% discount is said in the voice note and is in no document.', 'Скидка 6% прозвучала в голосовом и не записана ни в одном документе.', '6% жеңілдік дауыстық хабарламада айтылған, бірақ ешбір құжатта жоқ.']) },
+    ];
+    const plus = ['#D6EFE8', '#0A4F40'], minus = ['#FDE5DA', '#8A2A08'];
+    const useOrig = lang === 'ru' || showOrig;
+    const reasons = [
+      { c: plus, sign: '+', text: L(['Fits the plan: the mine\'s fuel volume for 2027 is not contracted yet.', 'Совпадает с планом: объём топлива рудника на 2027 год ещё не законтрактован.', 'Жоспарға сай: кеніштің 2027 жылғы отын көлемі әлі келісімшартқа отырмаған.']),
+        q: ['“Your volume for 2027 is still open, twelve thousand tonnes.”', '«Объём на двадцать седьмой год у вас пока открыт, двенадцать тысяч тонн.»', '«Жиырма жетінші жылға көлеміңіз әлі ашық, он екі мың тонна.»'], src: L(['Voice note, 00:42', 'Голосовое, 00:42', 'Дауыстық хабарлама, 00:42']) },
+      { c: plus, sign: '+', text: L(['Saves about 6% against the current contract, if the price holds.', 'Экономия около 6% к текущему контракту, если цена удержится.', 'Баға сақталса, қолданыстағы келісімшарттан шамамен 6% үнемдейді.']),
+        q: ['“We go six percent below your current price and fix it for a quarter.”', '«Дадим на шесть процентов ниже вашей текущей цены и зафиксируем на квартал.»', '«Қазіргі бағаңыздан алты пайыз төмен береміз және тоқсанға бекітеміз.»'], src: L(['Voice note, 01:15', 'Голосовое, 01:15', 'Дауыстық хабарлама, 01:15']) },
+      { c: minus, sign: '−', text: L(['Preparation is weak: no quality certificate and no storage plan.', 'Подготовка слабая: нет сертификата качества и плана хранения.', 'Дайындығы әлсіз: сапа сертификаты мен сақтау жоспары жоқ.']),
+        q: null, src: L(['2 files attached, 4 expected', 'Приложено 2 файла, ожидалось 4', '2 файл тіркелген, 4 күтілген']) },
+    ].map((r) => ({ sign: r.sign, text: r.text, src: r.src, bg: r.c[0], fg: r.c[1], hasQ: !!r.q, q: r.q ? (useOrig ? r.q[1] : r.q[i]) : '' }));
+    const crit = [
+      [['Strategic fit', 'Стратегическое соответствие', 'Стратегиялық сәйкестік'], 4],
+      [['Size and realism of the economics', 'Размер и реализм экономики', 'Экономиканың көлемі мен шынайылығы'], 3],
+      [['Resources needed from the holding', 'Ресурсы от холдинга', 'Холдингтен қажет ресурстар'], 3],
+      [['Maturity of preparation', 'Зрелость подготовки', 'Дайындық деңгейі'], 2],
+      [['Legal, sanctions and reputation risk', 'Юридический, санкционный и репутационный риск', 'Заңдық, санкциялық және бедел тәуекелі'], 2],
+      [['Speed to first money', 'Скорость до первых денег', 'Алғашқы ақшаға дейінгі жылдамдық'], 3],
+      [['Track record in the system', 'История в системе', 'Жүйедегі тарих'], 2],
+    ].map((k) => ({ name: L(k[0]), lv: k[1], pips: [1, 2, 3, 4].map((n) => ({ bg: n <= k[1] ? '#10222C' : '#FFFFFF' })) }));
+    const log = [
+      ['10.12 16:40', 'a41f…9c', ['Curator for commerce', 'Куратор по коммерции', 'Коммерция жөніндегі куратор'], ['signed “approve”, key 1 of 2', 'подписал «принять», ключ 1 из 2', '«қабылдау» деп қол қойды, 2 кілттің 1-і']],
+      ['09.12 11:05', '7be2…41', ['Procurement and supply', 'Закупки и снабжение', 'Сатып алу және жабдықтау'], ['added the department review', 'добавили заключение департамента', 'департамент қорытындысын қосты']],
+      ['05.12 10:12', '03c8…d7', ['Chief of staff', 'Руководитель аппарата', 'Аппарат басшысы'], ['confirmed the route', 'подтвердил маршрут', 'бағытты растады']],
+      ['05.12 09:58', 'e9a0…15', ['Tema-meter v0.3', 'Тема-метр v0.3', 'Тема-метр v0.3'], ['recorded score 68', 'записал оценку 68', '68 бағасын жазды']],
+      ['05.12 09:51', '52d6…b3', ['Author', 'Автор', 'Автор'], ['confirmed the card, ID issued', 'подтвердил карточку, выдан номер', 'карточканы растады, нөмір берілді']],
+    ].map((e) => ({ when: e[0], hash: e[1], who: L(e[2]), what: L(e[3]) }));
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#FFFFFF' : 'transparent', fg: c === lang ? '#0C2C3A' : '#D3E0E6', pick: () => this.pick(c) }));
+    return { t, facts, flags, reasons, crit, log, langs, isKk: lang === 'kk', notRu: lang !== 'ru', open, showOrig,
+      critMark: open ? '−' : '+',
+      origLabel: showOrig ? L(['Show translation', 'Показать перевод', 'Аударманы көрсету']) : L(['Show original', 'Показать оригинал', 'Түпнұсқаны көрсету']),
+      toggleOrig: () => this.setState({ orig: !showOrig }), toggleCrit: () => this.setState({ open: !open }) };
+  }
+}
+</script>
+</body>
+</html>

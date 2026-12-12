@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: curator workspace</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #EEF2F4; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #0C2C3A; color: #FFFFFF; padding: 10px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px">
+<span style="font-family: Geologica, sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 0.14em">TEMA</span>
+<span style="font-size: 14px; color: #D3E0E6">{{t.role}}</span>
+</div>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: rgba(255,255,255,0.1); border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</header>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 24px">{{t.draft}}</div>
+</sc-if>
+
+<div style="max-width: 1320px; margin: 0 auto; padding: 24px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px">
+
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px">
+<h1 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 26px; line-height: 32px">{{t.h1}}</h1>
+<div style="font-size: 13px; line-height: 18px; color: #4F616B">{{t.sla}}</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<span style="font-size: 13px; line-height: 18px; font-weight: 600; padding: 5px 12px; border-radius: 999px; background: #FDE5DA; color: #8A2A08">{{t.c1}}</span>
+<span style="font-size: 13px; line-height: 18px; font-weight: 600; padding: 5px 12px; border-radius: 999px; background: #10222C; color: #FFFFFF">{{t.c2}}</span>
+<span style="font-size: 13px; line-height: 18px; font-weight: 600; padding: 5px 12px; border-radius: 999px; background: #E3E9EC; color: #26353D">{{t.c3}}</span>
+</div>
+
+<div style="overflow-x: auto; background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px">
+<table class="t" style="width: 100%; min-width: 640px; font-size: 13.5px; line-height: 19px">
+<thead>
+<tr>
+<th scope="col" style="width: 42%; text-align: start; padding: 12px 14px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.th1}}</th>
+<th scope="col" style="width: 14%; text-align: end; padding: 12px 14px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.th2}}</th>
+<th scope="col" style="width: 18%; text-align: start; padding: 12px 14px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.th3}}</th>
+<th scope="col" style="width: 14%; text-align: start; padding: 12px 14px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.th4}}</th>
+<th scope="col" style="width: 12%; text-align: end; padding: 12px 14px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1"><br></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row" style="text-align: start; padding: 12px 14px; font-weight: 400; border-bottom: 1px solid #E6EBEE"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #4F616B">{{q1.id}}</span><span style="font-size: 14.5px; font-weight: 600">{{q1.title}}</span><span style="font-size: 12.5px; color: #4F616B">{{q1.co}}</span></div></th>
+<td style="text-align: end; padding: 12px 14px; font-family: Geologica, sans-serif; font-weight: 600; white-space: nowrap; border-bottom: 1px solid #E6EBEE">{{q1.amount}}</td>
+<td style="padding: 12px 14px; border-bottom: 1px solid #E6EBEE"><span style="display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 8px; background: {{q1.bandBg}}; color: {{q1.bandFg}}">{{q1.band}}</span><div style="font-size: 12px; line-height: 16px; font-weight: 600; color: {{q1.flagFg}}; margin-top: 3px">{{q1.flag}}</div></td>
+<td style="padding: 12px 14px; font-weight: 600; color: {{q1.dueFg}}; border-bottom: 1px solid #E6EBEE">{{q1.due}}</td>
+<td style="text-align: end; padding: 12px 14px; border-bottom: 1px solid #E6EBEE"><button type="button" onClick="{{q1.open}}" aria-pressed="{{q1.on}}" style="min-height: 44px; padding: 0 14px; border-radius: 10px; font-weight: 600; font-size: 13.5px; background: {{q1.btnBg}}; color: {{q1.btnFg}}; border: 1.5px solid #0C2C3A">{{t.open}}</button></td>
+</tr>
+<tr>
+<th scope="row" style="text-align: start; padding: 12px 14px; font-weight: 400; border-bottom: 1px solid #E6EBEE"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #4F616B">{{q2.id}}</span><span style="font-size: 14.5px; font-weight: 600">{{q2.title}}</span><span style="font-size: 12.5px; color: #4F616B">{{q2.co}}</span></div></th>
+<td style="text-align: end; padding: 12px 14px; font-family: Geologica, sans-serif; font-weight: 600; white-space: nowrap; border-bottom: 1px solid #E6EBEE">{{q2.amount}}</td>
+<td style="padding: 12px 14px; border-bottom: 1px solid #E6EBEE"><span style="display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 8px; background: {{q2.bandBg}}; color: {{q2.bandFg}}">{{q2.band}}</span><div style="font-size: 12px; line-height: 16px; font-weight: 600; color: {{q2.flagFg}}; margin-top: 3px">{{q2.flag}}</div></td>
+<td style="padding: 12px 14px; font-weight: 600; color: {{q2.dueFg}}; border-bottom: 1px solid #E6EBEE">{{q2.due}}</td>
+<td style="text-align: end; padding: 12px 14px; border-bottom: 1px solid #E6EBEE"><button type="button" onClick="{{q2.open}}" aria-pressed="{{q2.on}}" style="min-height: 44px; padding: 0 14px; border-radius: 10px; font-weight: 600; font-size: 13.5px; background: {{q2.btnBg}}; color: {{q2.btnFg}}; border: 1.5px solid #0C2C3A">{{t.open}}</button></td>
+</tr>
+<tr>
+<th scope="row" style="text-align: start; padding: 12px 14px; font-weight: 400; border-bottom: 1px solid #E6EBEE"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #4F616B">{{q3.id}}</span><span style="font-size: 14.5px; font-weight: 600">{{q3.title}}</span><span style="font-size: 12.5px; color: #4F616B">{{q3.co}}</span></div></th>
+<td style="text-align: end; padding: 12px 14px; font-family: Geologica, sans-serif; font-weight: 600; white-space: nowrap; border-bottom: 1px solid #E6EBEE">{{q3.amount}}</td>
+<td style="padding: 12px 14px; border-bottom: 1px solid #E6EBEE"><span style="display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 8px; background: {{q3.bandBg}}; color: {{q3.bandFg}}">{{q3.band}}</span><div style="font-size: 12px; line-height: 16px; font-weight: 600; color: {{q3.flagFg}}; margin-top: 3px">{{q3.flag}}</div></td>
+<td style="padding: 12px 14px; font-weight: 600; color: {{q3.dueFg}}; border-bottom: 1px solid #E6EBEE">{{q3.due}}</td>
+<td style="text-align: end; padding: 12px 14px; border-bottom: 1px solid #E6EBEE"><button type="button" onClick="{{q3.open}}" aria-pressed="{{q3.on}}" style="min-height: 44px; padding: 0 14px; border-radius: 10px; font-weight: 600; font-size: 13.5px; background: {{q3.btnBg}}; color: {{q3.btnFg}}; border: 1.5px solid #0C2C3A">{{t.open}}</button></td>
+</tr>
+<tr>
+<th scope="row" style="text-align: start; padding: 12px 14px; font-weight: 400; border-bottom: 1px solid #E6EBEE"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #4F616B">{{q4.id}}</span><span style="font-size: 14.5px; font-weight: 600">{{q4.title}}</span><span style="font-size: 12.5px; color: #4F616B">{{q4.co}}</span></div></th>
+<td style="text-align: end; padding: 12px 14px; font-family: Geologica, sans-serif; font-weight: 600; white-space: nowrap; border-bottom: 1px solid #E6EBEE">{{q4.amount}}</td>
+<td style="padding: 12px 14px; border-bottom: 1px solid #E6EBEE"><span style="display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 8px; background: {{q4.bandBg}}; color: {{q4.bandFg}}">{{q4.band}}</span><div style="font-size: 12px; line-height: 16px; font-weight: 600; color: {{q4.flagFg}}; margin-top: 3px">{{q4.flag}}</div></td>
+<td style="padding: 12px 14px; font-weight: 600; color: {{q4.dueFg}}; border-bottom: 1px solid #E6EBEE">{{q4.due}}</td>
+<td style="text-align: end; padding: 12px 14px; border-bottom: 1px solid #E6EBEE"><button type="button" onClick="{{q4.open}}" aria-pressed="{{q4.on}}" style="min-height: 44px; padding: 0 14px; border-radius: 10px; font-weight: 600; font-size: 13.5px; background: {{q4.btnBg}}; color: {{q4.btnFg}}; border: 1.5px solid #0C2C3A">{{t.open}}</button></td>
+</tr>
+<tr>
+<th scope="row" style="text-align: start; padding: 12px 14px; font-weight: 400; border-bottom: 1px solid #E6EBEE"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #4F616B">{{q5.id}}</span><span style="font-size: 14.5px; font-weight: 600">{{q5.title}}</span><span style="font-size: 12.5px; color: #4F616B">{{q5.co}}</span></div></th>
+<td style="text-align: end; padding: 12px 14px; font-family: Geologica, sans-serif; font-weight: 600; white-space: nowrap; border-bottom: 1px solid #E6EBEE">{{q5.amount}}</td>
+<td style="padding: 12px 14px; border-bottom: 1px solid #E6EBEE"><span style="display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 8px; background: {{q5.bandBg}}; color: {{q5.bandFg}}">{{q5.band}}</span><div style="font-size: 12px; line-height: 16px; font-weight: 600; color: {{q5.flagFg}}; margin-top: 3px">{{q5.flag}}</div></td>
+<td style="padding: 12px 14px; font-weight: 600; color: {{q5.dueFg}}; border-bottom: 1px solid #E6EBEE">{{q5.due}}</td>
+<td style="text-align: end; padding: 12px 14px; border-bottom: 1px solid #E6EBEE"><button type="button" onClick="{{q5.open}}" aria-pressed="{{q5.on}}" style="min-height: 44px; padding: 0 14px; border-radius: 10px; font-weight: 600; font-size: 13.5px; background: {{q5.btnBg}}; color: {{q5.btnFg}}; border: 1.5px solid #0C2C3A">{{t.open}}</button></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{t.order}}</div>
+<div style="font-size: 12px; line-height: 16px; color: #4F616B">{{t.demo}}</div>
+</main>
+
+<aside aria-label="{{t.panelAria}}" style="flex: 1 1 380px; min-width: 0; background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #4F616B">{{sel.id}} · {{sel.co}}</span>
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 20px; line-height: 26px">{{sel.title}}</h2>
+</div>
+<div><div style="font-size: 11.5px; line-height: 16px; color: #4F616B; font-weight: 500">{{t.askL}}</div><div style="font-size: 14px; line-height: 20px">{{sel.ask}}</div></div>
+
+<sc-if value="{{sel.hasFlag}}" hint-placeholder-val="{{true}}">
+<div style="background: #FDE5DA; border: 1px solid #E9B49C; border-radius: 12px; padding: 10px 12px; color: #5E1D06; display: flex; gap: 8px; align-items: flex-start">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 1px"><path d="M9 2.5l7 12.5H2zM9 7.5v3.5M9 13.4v.1"/></svg>
+<span style="font-size: 13.5px; line-height: 19px; font-weight: 600">{{sel.flagLong}}</span>
+</div>
+</sc-if>
+
+<div style="border: 1px solid #D5DDE1; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap">
+<span style="font-family: Geologica, sans-serif; font-weight: 600; font-size: 15px">{{t.meter}}</span>
+<span style="font-size: 11.5px; line-height: 15px; font-weight: 600; padding: 4px 8px; border-radius: 8px; background: #E3E9EC; color: #26353D">{{t.advice}}</span>
+</div>
+<div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap">
+<span style="font-family: Geologica, sans-serif; font-weight: 600; font-size: 34px; line-height: 38px">{{sel.score}}</span>
+<span style="font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 8px; background: {{sel.bandBg}}; color: {{sel.bandFg}}">{{sel.bandName}}</span>
+<span style="font-size: 13px; color: #26353D">{{sel.conf}}</span>
+</div>
+<div style="display: flex; gap: 10px; align-items: flex-start"><span style="flex: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; background: #D6EFE8; color: #0A4F40">+</span><span style="font-size: 13.5px; line-height: 19px">{{sel.plus}}</span></div>
+<div style="display: flex; gap: 10px; align-items: flex-start"><span style="flex: none; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; background: #FDE5DA; color: #8A2A08">−</span><span style="font-size: 13.5px; line-height: 19px">{{sel.minus}}</span></div>
+<a href="Topic.dc.html" style="min-height: 44px; display: flex; align-items: center; font-weight: 600; font-size: 13.5px; border-top: 1px solid #E6EBEE">{{t.full}}</a>
+</div>
+
+<sc-if value="{{idle}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<label for="dept" style="font-size: 13px; font-weight: 600">{{t.deptL}}</label>
+<select id="dept" style="height: 48px; border: 1.5px solid #8497A1; border-radius: 12px; padding: 0 12px; font: inherit; color: #10222C; background: #FFFFFF">
+<sc-for list="{{depts}}" as="d" hint-placeholder-count="6"><option>{{d.x}}</option></sc-for>
+</select>
+</div>
+<button type="button" onClick="{{take}}" style="min-height: 48px; padding: 4px 12px; border-radius: 12px; background: #0B5FD9; color: #FFFFFF; font-weight: 600; font-size: 15px">{{t.take}}</button>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px">
+<a href="Decide.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 8px; border-radius: 12px; border: 1.5px solid #10222C; color: #10222C; font-weight: 600; font-size: 14px">{{t.rework}}</a>
+<a href="Decide.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 8px; border-radius: 12px; border: 1.5px solid #8A2A08; color: #8A2A08; font-weight: 600; font-size: 14px">{{t.reject}}</a>
+</div>
+<button type="button" onClick="{{escalate}}" style="min-height: 44px; border-radius: 12px; background: transparent; color: #0B5FD9; font-weight: 600; font-size: 14px">{{t.escalate}}</button>
+</div>
+</sc-if>
+<sc-if value="{{acted}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div role="status" style="font-size: 14px; line-height: 20px; font-weight: 600; color: #0A4F40; background: #D6EFE8; border-radius: 12px; padding: 12px">{{actedMsg}}</div>
+<button type="button" onClick="{{undo}}" style="min-height: 44px; border-radius: 12px; background: transparent; color: #0B5FD9; font-weight: 600; font-size: 14px">{{t.undo}}</button>
+</div>
+</sc-if>
+<div style="font-size: 12px; line-height: 16px; color: #4F616B">{{t.logNote}}</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":1360,"height":1200}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const L = (a) => a[i];
+    const cur = s.sel === undefined ? 2 : s.sel;
+    const acts = s.acts || {};
+    const D = {
+      draft: ['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.'],
+      role: ['Curator for commerce', 'Куратор по коммерции', 'Коммерция жөніндегі куратор'],
+      h1: ['My queue: 5 topics', 'Моя очередь: 5 тем', 'Менің кезегім: 5 тақырып'],
+      sla: ['First decision is due in 3 working days', 'Первое решение: 3 рабочих дня', 'Алғашқы шешім: 3 жұмыс күні'],
+      c1: ['Overdue: 1', 'Просрочено: 1', 'Мерзімі өткен: 1'], c2: ['Due today: 1', 'Срок сегодня: 1', 'Мерзімі бүгін: 1'], c3: ['On time: 3', 'В срок: 3', 'Мерзімінде: 3'],
+      th1: ['Topic', 'Тема', 'Тақырып'], th2: ['Amount', 'Сумма', 'Сома'], th3: ['AI advice', 'Совет ИИ', 'ЖИ кеңесі'], th4: ['Deadline', 'Срок', 'Мерзім'],
+      open: ['Open', 'Открыть', 'Ашу'],
+      order: ['Sorted by deadline, not by score. The score never moves a topic up or down the queue.', 'Сортировка по сроку, а не по оценке. Оценка не двигает тему в очереди ни вверх, ни вниз.', 'Баға бойынша емес, мерзім бойынша сұрыпталған. Баға тақырыпты кезекте жоғары да, төмен де жылжытпайды.'],
+      demo: ['Demo data. All names and numbers are fictional.', 'Демо-данные. Все названия и цифры вымышлены.', 'Демо деректер. Барлық атаулар мен сандар ойдан алынған.'],
+      panelAria: ['Selected topic', 'Выбранная тема', 'Таңдалған тақырып'],
+      askL: ['The ask', 'Что просят', 'Не сұрайды'],
+      meter: ['Tema-meter', 'Тема-метр', 'Тема-метр'],
+      advice: ['AI advice. A person decides.', 'Совет ИИ. Решает человек.', 'ЖИ кеңесі. Шешімді адам қабылдайды.'],
+      full: ['Full card: criteria, quotes, files, log', 'Полная карточка: критерии, цитаты, файлы, журнал', 'Толық карточка: критерийлер, дәйексөздер, файлдар, журнал'],
+      deptL: ['Department for the review', 'Департамент для экспертизы', 'Сараптама жасайтын департамент'],
+      take: ['Take and send to the department', 'Взять и отправить в департамент', 'Алу және департаментке жіберу'],
+      rework: ['Return for rework', 'Вернуть на доработку', 'Пысықтауға қайтару'],
+      reject: ['Reject', 'Отклонить', 'Қабылдамау'],
+      escalate: ['Pass up to the top executive', 'Передать выше, первому руководителю', 'Жоғары, бірінші басшыға беру'],
+      undo: ['Undo (demo only)', 'Отменить (только в демо)', 'Болдырмау (тек демо)'],
+      logNote: ['Every action here is written to the log and the author sees the new status.', 'Каждое действие здесь попадает в журнал, а автор видит новый статус.', 'Мұндағы әр әрекет журналға жазылады, ал автор жаңа күйді көреді.'],
+    };
+    const t = {}; for (const k in D) t[k] = D[k][i];
+    const B = { fly: [['flying', 'летит', 'ұшады'], '#DCE7FF', '#0F2E8C'], work: [['workable', 'рабочая', 'жарамды'], '#D6EFE8', '#0A4F40'], raw: [['raw', 'сырая', 'шикі'], '#FFE7C2', '#6E3D00'], no: [['not ours', 'не наша', 'біздікі емес'], '#E3E9EC', '#26353D'] };
+    const CO = { gold: ['Gold mining company', 'Золотодобывающая компания', 'Алтын өндіруші компания'], con: ['Construction group', 'Строительная группа', 'Құрылыс тобы'],
+      mm: ['Mining and metals group', 'Горно-металлургическая группа', 'Тау-кен металлургия тобы'], hold: ['Holding', 'Холдинг', 'Холдинг'] };
+    const amt = (x) => (lang === 'en' ? '₸' + x.toFixed(1) + ' bn' : x.toFixed(1).replace('.', ',') + ' млрд ₸');
+    const none = ['No flags', 'Флагов нет', 'Белгі жоқ'];
+    const Q = [
+      { id: 'T-2026-000139', co: 'gold', a: 0.9, b: 'no', sc: 21, cf: 0.81, due: ['1 day overdue', 'Просрочка 1 день', '1 күнге кешікті'], dc: '#8A2A08',
+        title: ['Seasonal railcar lease', 'Аренда вагонов на сезон', 'Маусымдық вагон жалдау'],
+        flag: ['Possible duplicate', 'Возможный дубль', 'Қайталануы мүмкін'], flagLong: ['Looks like T-2026-000102, rejected in October. Compare before deciding.', 'Похожа на T-2026-000102, отклонённую в октябре. Сравните до решения.', 'Қазанда қабылданбаған T-2026-000102-ге ұқсайды. Шешімге дейін салыстырыңыз.'],
+        ask: ['Lease 40 railcars for the spring season.', 'Арендовать 40 вагонов на весенний сезон.', 'Көктемгі маусымға 40 вагон жалдау.'],
+        plus: ['The volume and dates are stated clearly.', 'Объём и даты названы чётко.', 'Көлемі мен мерзімдері анық айтылған.'],
+        minus: ['The holding already has a rail contract for this period.', 'У холдинга уже есть договор на перевозки на этот период.', 'Холдингтің осы кезеңге тасымал шарты бар.'] },
+      { id: 'T-2026-000146', co: 'mm', a: 1.8, b: 'fly', sc: 79, cf: 0.86, due: ['Due today', 'Срок сегодня', 'Мерзімі бүгін'], dc: '#10222C',
+        title: ['Drill bit supply for 2027', 'Поставка буровых коронок на 2027 год', '2027 жылға бұрғылау қашауларын жеткізу'],
+        flag: none, flagLong: null,
+        ask: ['Admit the manufacturer to the 2027 tender for drill bits.', 'Допустить производителя к тендеру на буровые коронки 2027 года.', 'Өндірушіні 2027 жылғы бұрғылау қашаулары тендеріне жіберу.'],
+        plus: ['Test results from two mines are attached.', 'Приложены результаты испытаний на двух рудниках.', 'Екі кеніштегі сынақ нәтижелері тіркелген.'],
+        minus: ['Delivery time depends on one plant.', 'Срок поставки зависит от одного завода.', 'Жеткізу мерзімі бір зауытқа тәуелді.'] },
+      { id: 'T-2026-000144', co: 'mm', a: 12.4, b: 'raw', sc: 46, cf: 0.52, due: ['2 days left', 'Осталось 2 дня', '2 күн қалды'], dc: '#26353D',
+        title: ['Concentrate sale to a trader', 'Продажа концентрата трейдеру', 'Концентратты трейдерге сату'],
+        flag: ['Low AI confidence', 'Низкая уверенность ИИ', 'ЖИ сенімділігі төмен'], flagLong: ['Low AI confidence and a price promise above the market. Read the materials yourself.', 'Низкая уверенность ИИ и обещание цены выше рынка. Прочитайте материалы сами.', 'ЖИ сенімділігі төмен және нарықтан жоғары баға уәдесі. Материалдарды өзіңіз оқыңыз.'],
+        ask: ['Sell 30% of next year\'s concentrate to one trader at a premium to the exchange price.', 'Продать 30% концентрата следующего года одному трейдеру с премией к биржевой цене.', 'Келесі жылғы концентраттың 30%-ын бір трейдерге биржа бағасына үстемемен сату.'],
+        plus: ['The amount is large and the buyer is named.', 'Сумма крупная, покупатель назван.', 'Сома ірі, сатып алушы аталған.'],
+        minus: ['The premium is promised in the voice note and is in no document.', 'Премия обещана в голосовом и не записана ни в одном документе.', 'Үстеме дауыстық хабарламада уәде етілген, бірақ ешбір құжатта жоқ.'] },
+      { id: 'T-2026-000145', co: 'hold', a: 0.6, b: 'work', sc: 61, cf: 0.78, due: ['2 days left', 'Осталось 2 дня', '2 күн қалды'], dc: '#26353D',
+        title: ['Cargo insurance: a single contract', 'Страхование грузов: единый договор', 'Жүк сақтандыру: бірыңғай шарт'],
+        flag: ['Possible affiliation', 'Возможная аффилированность', 'Үлестестік болуы мүмкін'], flagLong: ['The affiliation register shows a possible tie between the author and a staff member. This is a fact from the register, not an AI opinion.', 'Реестр аффилированности показывает возможную связь автора с сотрудником. Это факт из реестра, а не мнение ИИ.', 'Үлестестік тізілімі автор мен қызметкер арасында ықтимал байланысты көрсетеді. Бұл ЖИ пікірі емес, тізілім дерегі.'],
+        ask: ['Move all cargo insurance of the holding to one insurer.', 'Перевести всё страхование грузов холдинга к одному страховщику.', 'Холдингтің барлық жүк сақтандыруын бір сақтандырушыға ауыстыру.'],
+        plus: ['A saving against three current contracts is calculated.', 'Посчитана экономия против трёх текущих договоров.', 'Қазіргі үш шартпен салыстырғанда үнемдеу есептелген.'],
+        minus: ['No data on how past claims were paid.', 'Нет данных о том, как платили по прошлым убыткам.', 'Бұрынғы шығындар қалай төленгені туралы дерек жоқ.'] },
+      { id: 'T-2026-000143', co: 'con', a: 0.3, b: 'work', sc: 58, cf: 0.8, due: ['3 days left', 'Осталось 3 дня', '3 күн қалды'], dc: '#26353D',
+        title: ['Fuel cards for the vehicle fleet', 'Топливные карты для автопарка', 'Автопаркке арналған отын карталары'],
+        flag: none, flagLong: null,
+        ask: ['Switch 120 vehicles to fuel cards with a volume discount.', 'Перевести 120 машин на топливные карты со скидкой за объём.', '120 көлікті көлемге жеңілдігі бар отын карталарына ауыстыру.'],
+        plus: ['The discount is confirmed by a signed offer.', 'Скидка подтверждена подписанным предложением.', 'Жеңілдік қол қойылған ұсыныспен расталған.'],
+        minus: ['The network does not cover two remote sites.', 'Сеть не покрывает две удалённые площадки.', 'Желі екі шалғай алаңды қамтымайды.'] },
+    ];
+    const row = (q, n) => ({ id: q.id, title: L(q.title), co: L(CO[q.co]), amount: amt(q.a), band: L(B[q.b][0]) + ', ' + q.sc, bandBg: B[q.b][1], bandFg: B[q.b][2],
+      flag: L(q.flag), flagFg: q.flagLong ? '#8A2A08' : '#4F616B', due: L(q.due), dueFg: q.dc, on: n === cur,
+      btnBg: n === cur ? '#0C2C3A' : '#FFFFFF', btnFg: n === cur ? '#FFFFFF' : '#0C2C3A', open: () => this.setState({ sel: n }) });
+    const q = Q[cur];
+    const confTxt = (lang === 'en' ? q.cf.toFixed(2) : q.cf.toFixed(2).replace('.', ','));
+    const sel = { id: q.id, co: L(CO[q.co]), title: L(q.title), ask: L(q.ask), hasFlag: !!q.flagLong, flagLong: q.flagLong ? L(q.flagLong) : '', score: q.sc,
+      bandName: L(B[q.b][0]), bandBg: B[q.b][1], bandFg: B[q.b][2], conf: L(['confidence ', 'уверенность ', 'сенімділік ']) + confTxt, plus: L(q.plus), minus: L(q.minus) };
+    const depts = [['Procurement and supply', 'Закупки и снабжение', 'Сатып алу және жабдықтау'], ['Sales and marketing', 'Продажи и маркетинг', 'Сату және маркетинг'], ['Production and technical', 'Производство и техника', 'Өндіріс және техника'],
+      ['Finance and treasury', 'Финансы и казначейство', 'Қаржы және қазынашылық'], ['Legal', 'Юридический', 'Заң'], ['Security and compliance', 'Безопасность и комплаенс', 'Қауіпсіздік және комплаенс']].map((d) => ({ x: L(d) }));
+    const act = acts[q.id];
+    const actedMsg = act === 'take' ? L(['Taken. The department has 10 working days for its review.', 'Взято. У департамента 10 рабочих дней на экспертизу.', 'Алынды. Департаментте сараптамаға 10 жұмыс күні бар.'])
+      : L(['Passed up. The top executive answers within 2 working days.', 'Передано выше. Первый руководитель ответит за 2 рабочих дня.', 'Жоғары берілді. Бірінші басшы 2 жұмыс күнінде жауап береді.']);
+    const setAct = (v) => this.setState({ acts: Object.assign({}, acts, { [q.id]: v }) });
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#FFFFFF' : 'transparent', fg: c === lang ? '#0C2C3A' : '#D3E0E6', pick: () => this.pick(c) }));
+    return { t, langs, isKk: lang === 'kk', q1: row(Q[0], 0), q2: row(Q[1], 1), q3: row(Q[2], 2), q4: row(Q[3], 3), q5: row(Q[4], 4), sel, depts,
+      idle: !act, acted: !!act, actedMsg, take: () => setAct('take'), escalate: () => setAct('esc'), undo: () => setAct(null) };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: messenger bot</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 1260px; box-sizing: border-box; display: flex; flex-direction: column; background: #E3E9EC; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #0C2C3A; color: #FFFFFF; padding: 8px 12px 8px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<div style="display: flex; flex-direction: column">
+<span style="font-family: Geologica, sans-serif; font-weight: 600; font-size: 16px; line-height: 22px">{{t.name}}</span>
+<span style="font-size: 12px; line-height: 16px; color: #B4C8D1">{{t.kind}}</span>
+</div>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: rgba(255,255,255,0.1); border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</header>
+
+<div style="background: #FFFFFF; border-bottom: 1px solid #D5DDE1; padding: 10px 16px; font-size: 12.5px; line-height: 17px; color: #26353D">{{t.rule}}</div>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 16px">{{t.draft}}</div>
+</sc-if>
+
+<main style="padding: 14px 12px; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{msgs}}" as="m" hint-placeholder-count="11">
+<div style="align-self: {{m.side}}; max-width: 300px; background: {{m.bg}}; border-radius: 14px; padding: 9px 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 0 rgba(16,34,44,0.08)">
+<sc-if value="{{m.isText}}" hint-placeholder-val="{{true}}">
+<div style="font-size: 14px; line-height: 20px; overflow-wrap: anywhere">{{m.text}}</div>
+</sc-if>
+<sc-if value="{{m.isVoice}}" hint-placeholder-val="{{false}}">
+<div role="img" aria-label="{{m.text}}" style="display: flex; align-items: center; gap: 10px">
+<span style="flex: none; width: 34px; height: 34px; border-radius: 50%; background: #0C2C3A; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M4 2.5v9l7.5-4.5z" fill="#FFFFFF"/></svg>
+</span>
+<span aria-hidden="true" style="display: flex; align-items: center; gap: 2px; height: 26px">
+<sc-for list="{{wave}}" as="b" hint-placeholder-count="24"><span style="width: 3px; height: {{b.h}}px; border-radius: 2px; background: #0C2C3A"></span></sc-for>
+</span>
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px">02:36</span>
+</div>
+</sc-if>
+<sc-if value="{{m.isFile}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; align-items: center; gap: 10px">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="#0C2C3A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5"/></svg>
+<span style="font-size: 14px; line-height: 19px; overflow-wrap: anywhere">{{m.text}}</span>
+</div>
+</sc-if>
+<sc-if value="{{m.hasChips}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{m.chips}}" as="c" hint-placeholder-count="2">
+<span style="font-size: 13px; line-height: 18px; font-weight: 600; padding: 7px 12px; border-radius: 10px; border: 1.5px solid #0C2C3A; background: {{c.bg}}; color: {{c.fg}}">{{c.label}}</span>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</sc-for>
+</main>
+
+<div aria-hidden="true" style="margin-top: auto; background: #FFFFFF; border-top: 1px solid #D5DDE1; padding: 10px 12px 14px; display: flex; align-items: center; gap: 10px">
+<div style="flex: 1; min-height: 44px; box-sizing: border-box; border: 1.5px solid #C9D1D6; border-radius: 22px; padding: 11px 16px; font-size: 14px; line-height: 20px; color: #4F616B">{{t.composer}}</div>
+<div style="flex: none; width: 44px; height: 44px; border-radius: 50%; background: #0B5FD9; display: flex; align-items: center; justify-content: center">
+<svg width="20" height="20" viewBox="0 0 34 34" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="12" y="4" width="10" height="17" rx="5"/><path d="M7 16a10 10 0 0 0 20 0M17 26v5"/></svg>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":390,"height":1260}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const L = (a) => a[i];
+    const t = {
+      name: 'TEMA',
+      kind: L(['Topic intake bot', 'Бот приёма тем', 'Тақырып қабылдау боты']),
+      rule: L(['Stage 2. The bot follows a fixed script and does not chat freely. Strictly confidential material goes through the protected form, by a one-time link.', 'Этап 2. Бот ведёт по сценарию и не поддерживает свободный разговор. Строго конфиденциальное подаётся через защищённую форму, по одноразовой ссылке.', '2-кезең. Бот сценарий бойынша жүреді, еркін әңгіме жүргізбейді. Қатаң құпия материал бір реттік сілтемемен қорғалған форма арқылы беріледі.']),
+      draft: L(['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.']),
+      composer: L(['Message', 'Сообщение', 'Хабарлама']),
+    };
+    const chip = (label, on) => ({ label: L(label), bg: on ? '#0C2C3A' : '#FFFFFF', fg: on ? '#FFFFFF' : '#0C2C3A' });
+    const M = [
+      ['bot', 'text', ['Hello. I take topics for the holding and show their status. Enter your access code.', 'Здравствуйте. Я принимаю темы для холдинга и показываю их статус. Введите код доступа.', 'Сәлеметсіз бе. Мен холдингке тақырыптар қабылдаймын және олардың күйін көрсетемін. Кіру кодын енгізіңіз.']],
+      ['me', 'text', ['TEMA-7KQ2-M9XD', 'TEMA-7KQ2-M9XD', 'TEMA-7KQ2-M9XD']],
+      ['bot', 'text', ['Code accepted. AI reads the topic first, a person decides. Data is stored in Kazakhstan. Do you agree?', 'Код принят. Тему сначала читает ИИ, решение принимает человек. Данные хранятся в Казахстане. Согласны?', 'Код қабылданды. Тақырыпты алдымен ЖИ оқиды, шешімді адам қабылдайды. Деректер Қазақстанда сақталады. Келісесіз бе?'],
+        [chip(['I agree', 'Согласен', 'Келісемін'], true), chip(['Without AI', 'Без ИИ', 'ЖИ-сіз'], false)]],
+      ['me', 'voice', ['Voice note, 2 minutes 36 seconds', 'Голосовое сообщение, 2 минуты 36 секунд', 'Дауыстық хабарлама, 2 минут 36 секунд']],
+      ['me', 'file', ['Commercial offer.pdf', 'Коммерческое предложение.pdf', 'Коммерциялық ұсыныс.pdf']],
+      ['bot', 'text', ['Here is how I understood you. Supply of 12,000 t of diesel in 2027 for the gold mining company, ₸4.2 bn per year. You ask for admission to the tender. Correct?', 'Вот как я вас понял. Поставка 12 000 т дизеля в 2027 году для золотодобывающей компании, 4,2 млрд ₸ в год. Просите допуск к тендеру. Верно?', 'Сізді былай түсіндім. 2027 жылы алтын өндіруші компанияға 12 000 т дизель жеткізу, жылына 4,2 млрд ₸. Тендерге жіберуді сұрайсыз. Дұрыс па?'],
+        [chip(['Correct', 'Верно', 'Дұрыс'], true), chip(['Fix it', 'Исправить', 'Түзету'], false)]],
+      ['bot', 'text', ['Topic received. Number T-2026-000142. The curator answers by 10 December.', 'Тема принята. Номер T-2026-000142. Куратор ответит до 10 декабря.', 'Тақырып қабылданды. Нөмірі T-2026-000142. Куратор 10 желтоқсанға дейін жауап береді.']],
+      ['me', 'text', ['What does diesel cost on the market now?', 'Сколько сейчас стоит дизель на рынке?', 'Қазір нарықта дизель қанша тұрады?']],
+      ['bot', 'text', ['I do not answer general questions. I can take a new topic, show a status or add a file.', 'Я не отвечаю на общие вопросы. Могу принять новую тему, показать статус или добавить файл.', 'Мен жалпы сұрақтарға жауап бермеймін. Жаңа тақырып қабылдай аламын, күйін көрсете аламын немесе файл қоса аламын.'],
+        [chip(['New topic', 'Новая тема', 'Жаңа тақырып'], false), chip(['Status', 'Статус', 'Күйі'], true), chip(['Add a file', 'Добавить файл', 'Файл қосу'], false)]],
+      ['bot', 'text', ['T-2026-000142: the decision is with the top executive, deadline today. We need the fuel quality certificate from you.', 'T-2026-000142: решение у первого руководителя, срок сегодня. От вас нужен сертификат качества топлива.', 'T-2026-000142: шешім бірінші басшыда, мерзімі бүгін. Сізден отын сапасының сертификаты керек.']],
+    ];
+    const msgs = M.map((m) => ({ side: m[0] === 'me' ? 'flex-end' : 'flex-start', bg: m[0] === 'me' ? '#DCE7FF' : '#FFFFFF', text: L(m[2]),
+      isText: m[1] === 'text', isVoice: m[1] === 'voice', isFile: m[1] === 'file', hasChips: !!m[3], chips: m[3] || [] }));
+    const wave = [6, 12, 18, 9, 22, 14, 8, 20, 26, 12, 7, 16, 24, 10, 20, 9, 18, 26, 14, 8, 12, 22, 9, 16].map((h) => ({ h }));
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#FFFFFF' : 'transparent', fg: c === lang ? '#0C2C3A' : '#D3E0E6', pick: () => this.pick(c) }));
+    return { t, langs, isKk: lang === 'kk', msgs, wave };
+  }
+}
+</script>
+</body>
+</html>

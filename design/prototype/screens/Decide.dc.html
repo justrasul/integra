@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: decision</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+input[type=radio],input[type=checkbox]{width:22px;height:22px;margin:0;flex:none;accent-color:#0C2C3A}
+</style>
+</helmet>
+<div style="width: 390px; height: 1240px; box-sizing: border-box; display: flex; flex-direction: column; background: #EEF2F4; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #0C2C3A; color: #FFFFFF; padding: 8px 12px 8px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<a href="Topic.dc.html" style="min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 8px; color: #FFFFFF; font-weight: 600">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l-6 6 6 6"/></svg>
+{{t.back}}</a>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: rgba(255,255,255,0.1); border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</header>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 20px">{{t.draft}}</div>
+</sc-if>
+
+<div style="background: #FFFFFF; padding: 14px 20px; display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid #D5DDE1">
+<div style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #4F616B">T-2026-000142 · {{t.amount}}</div>
+<h1 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 19px; line-height: 25px">{{t.title}}</h1>
+</div>
+
+<sc-if value="{{form}}" hint-placeholder-val="{{true}}">
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 18px">
+
+<div role="group" aria-label="{{t.modeAria}}" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+<sc-for list="{{modes}}" as="m" hint-placeholder-count="3">
+<button type="button" onClick="{{m.pick}}" aria-pressed="{{m.on}}" style="min-height: 48px; padding: 4px 6px; border-radius: 12px; font-weight: 600; font-size: 13.5px; line-height: 17px; background: {{m.bg}}; color: {{m.fg}}; border: 1.5px solid {{m.bd}}">{{m.label}}</button>
+</sc-for>
+</div>
+
+<sc-if value="{{isReject}}" hint-placeholder-val="{{true}}">
+<fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<legend style="padding: 0; font-weight: 600; font-size: 14px; line-height: 20px; margin-bottom: 6px">{{t.reasonH}}</legend>
+<div style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 2px 14px; display: flex; flex-direction: column">
+<sc-for list="{{reasons}}" as="r" hint-placeholder-count="6">
+<label style="min-height: 48px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #E6EBEE; font-size: 14px; line-height: 19px; cursor: pointer; padding: 4px 0; box-sizing: border-box">
+<input type="radio" name="reason" id="{{r.id}}" checked="{{r.on}}" onChange="{{r.pick}}">
+<span>{{r.label}}</span>
+</label>
+</sc-for>
+</div>
+</fieldset>
+</sc-if>
+
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="comment" style="font-weight: 600; font-size: 14px; line-height: 20px">{{commentH}}</label>
+<textarea id="comment" rows="4" value="{{comment}}" onChange="{{setComment}}" placeholder="{{t.ph}}" style="box-sizing: border-box; width: 100%; min-height: 104px; resize: vertical; border: 1.5px solid #8497A1; border-radius: 12px; padding: 10px 12px; font: inherit; color: #10222C; background: #FFFFFF"></textarea>
+<div style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; line-height: 16px; color: #4F616B; text-align: end">{{count}}</div>
+</div>
+
+<div style="background: #FFFFFF; border: 1px dashed #8497A1; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px">
+<div style="font-size: 12px; line-height: 16px; color: #4F616B; font-weight: 600">{{t.seeH}}</div>
+<div style="font-size: 14px; line-height: 19px; font-weight: 600">{{seeHead}}</div>
+<div style="font-size: 13.5px; line-height: 19px; color: #26353D; overflow-wrap: anywhere; unicode-bidi: isolate">{{seeBody}}</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label style="min-height: 48px; display: flex; align-items: flex-start; gap: 12px; font-size: 14px; line-height: 19px; cursor: pointer; background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 12px 14px">
+<input type="checkbox" id="noconf" checked="{{noConf}}" onChange="{{toggleConf}}">
+<span>{{t.conf}}</span>
+</label>
+<div style="font-size: 12px; line-height: 16px; color: #4F616B; padding: 0 4px">{{t.confNote}}</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<button type="button" onClick="{{submit}}" disabled="{{blocked}}" style="min-height: 52px; padding: 6px 12px; border-radius: 12px; font-weight: 600; font-size: 15px; line-height: 20px; background: {{btnBg}}; color: {{btnFg}}">{{submitLabel}}</button>
+<sc-if value="{{blocked}}" hint-placeholder-val="{{true}}">
+<div style="font-size: 12.5px; line-height: 17px; color: #8A2A08; text-align: center">{{need}}</div>
+</sc-if>
+</div>
+</main>
+</sc-if>
+
+<sc-if value="{{done}}" hint-placeholder-val="{{false}}">
+<main style="padding: 24px 16px; display: flex; flex-direction: column; gap: 16px">
+<div style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 20px 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="width: 48px; height: 48px; border-radius: 50%; background: #D6EFE8; color: #0A4F40; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13.5l5.4 5.4L21 8"/></svg>
+</div>
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 22px; line-height: 28px">{{t.doneH}}</h2>
+<div style="font-size: 14px; line-height: 20px">{{doneWhat}}</div>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 19px; color: #26353D; border-top: 1px solid #E6EBEE; padding-top: 12px">
+<li><span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px">#c77a…02 · 11.12 14:07</span><br>{{t.doneLog}}</li>
+<li>{{t.doneAuthor}}</li>
+<li>{{doneNext}}</li>
+</ul>
+</div>
+<a href="Main.dc.html" style="min-height: 52px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #0B5FD9; color: #FFFFFF; font-weight: 600; font-size: 15px">{{t.toList}}</a>
+<button type="button" onClick="{{reset}}" style="min-height: 48px; border-radius: 12px; background: transparent; color: #0B5FD9; font-weight: 600; font-size: 14px">{{t.again}}</button>
+</main>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":390,"height":1240}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const L = (a) => a[i];
+    const mode = s.mode || 'reject';
+    const comment = s.comment || '';
+    const reason = s.reason || null;
+    const noConf = !!s.noConf;
+    const done = !!s.done;
+    const MIN = 20;
+    const D = {
+      back: ['Card', 'Карточка', 'Карточка'],
+      draft: ['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.'],
+      amount: ['₸4.2 bn', '4,2 млрд ₸', '4,2 млрд ₸'],
+      title: ['Diesel fuel supply for 2027', 'Поставка дизельного топлива на 2027 год', '2027 жылға дизель отынын жеткізу'],
+      modeAria: ['Decision', 'Решение', 'Шешім'],
+      reasonH: ['Reason from the dictionary (required)', 'Причина из справочника (обязательно)', 'Анықтамалықтан себеп (міндетті)'],
+      ph: ['Write so that the author understands what to do next', 'Напишите так, чтобы автор понял, что делать дальше', 'Автор әрі қарай не істеу керегін түсінетіндей жазыңыз'],
+      seeH: ['The author will see this, in their language', 'Автор увидит это на своём языке', 'Автор мұны өз тілінде көреді'],
+      conf: ['I have no personal interest in this topic and no ties to the author.', 'У меня нет личного интереса в этой теме и связей с автором.', 'Бұл тақырыпта жеке мүддем де, автормен байланысым да жоқ.'],
+      confNote: ['If you do have one, the system passes the decision to another signer and records it.', 'Если конфликт есть, система передаст решение другому подписанту и запишет это.', 'Қақтығыс болса, жүйе шешімді басқа қол қоюшыға береді және оны жазып қояды.'],
+      doneH: ['Decision recorded', 'Решение записано', 'Шешім жазылды'],
+      doneLog: ['Entry added to the log. It cannot be edited.', 'Запись добавлена в журнал. Изменить её нельзя.', 'Жазба журналға қосылды. Оны өзгерту мүмкін емес.'],
+      doneAuthor: ['The author is notified in their language: Russian.', 'Автор уведомлён на своём языке: русском.', 'Автор өз тілінде хабардар етілді: орыс тілінде.'],
+      toList: ['Next topic', 'К следующей теме', 'Келесі тақырыпқа'],
+      again: ['Open the form again (demo only)', 'Открыть форму снова (только в демо)', 'Форманы қайта ашу (тек демо)'],
+    };
+    const t = {}; for (const k in D) t[k] = D[k][i];
+    const modes = [
+      ['approve', ['Approve', 'Принять', 'Қабылдау']],
+      ['rework', ['Rework', 'На доработку', 'Пысықтауға']],
+      ['reject', ['Reject', 'Отклонить', 'Қабылдамау']],
+    ].map((m) => ({ label: L(m[1]), on: m[0] === mode, bg: m[0] === mode ? '#0C2C3A' : '#FFFFFF', fg: m[0] === mode ? '#FFFFFF' : '#10222C', bd: m[0] === mode ? '#0C2C3A' : '#8497A1', pick: () => this.setState({ mode: m[0] }) }));
+    const RS = [
+      ['r1', ['Outside the holding\'s strategy', 'Вне стратегии холдинга', 'Холдинг стратегиясынан тыс']],
+      ['r2', ['Economics not proven', 'Экономика не подтверждена', 'Экономикасы расталмаған']],
+      ['r3', ['Not enough documents', 'Не хватает документов', 'Құжаттар жеткіліксіз']],
+      ['r4', ['Legal or sanctions risk', 'Юридический или санкционный риск', 'Заңдық немесе санкциялық тәуекел']],
+      ['r5', ['Duplicate of an existing topic', 'Дубль существующей темы', 'Бар тақырыптың қайталануы']],
+      ['r6', ['Conflict of interest not resolved', 'Конфликт интересов не снят', 'Мүдделер қақтығысы шешілмеген']],
+    ];
+    const reasons = RS.map((r) => ({ id: r[0], label: L(r[1]), on: reason === r[0], pick: () => this.setState({ reason: r[0] }) }));
+    const picked = RS.find((r) => r[0] === reason);
+    const isReject = mode === 'reject';
+    const needComment = mode !== 'approve';
+    const okComment = !needComment || comment.trim().length >= MIN;
+    const okReason = !isReject || !!reason;
+    const blocked = !(okComment && okReason && noConf);
+    const commentH = { approve: L(['Comment (optional)', 'Комментарий (по желанию)', 'Түсініктеме (қалауыңызша)']),
+      rework: L(['What the author must add (required)', 'Что автору нужно добавить (обязательно)', 'Автор не қосуы керек (міндетті)']),
+      reject: L(['Comment for the author (required)', 'Комментарий автору (обязательно)', 'Авторға түсініктеме (міндетті)']) }[mode];
+    const headBy = { approve: L(['Approved', 'Принято', 'Қабылданды']), rework: L(['Returned for rework', 'Возвращено на доработку', 'Пысықтауға қайтарылды']),
+      reject: L(['Rejected', 'Отклонено', 'Қабылданбады']) }[mode];
+    const seeHead = isReject ? headBy + ': ' + (picked ? L(picked[1]) : L(['reason not chosen yet', 'причина ещё не выбрана', 'себеп әлі таңдалмаған'])) : headBy;
+    const seeBody = comment.trim() || L(['Your comment will appear here.', 'Здесь появится ваш комментарий.', 'Мұнда сіздің түсініктемеңіз шығады.']);
+    const missing = [];
+    if (!okReason) missing.push(L(['choose a reason', 'выберите причину', 'себепті таңдаңыз']));
+    if (!okComment) missing.push(L(['write a comment of at least 20 characters', 'напишите комментарий не короче 20 символов', 'кемінде 20 таңбалы түсініктеме жазыңыз']));
+    if (!noConf) missing.push(L(['confirm there is no conflict', 'подтвердите, что конфликта нет', 'қақтығыс жоқ екенін растаңыз']));
+    const need = L(['To continue: ', 'Чтобы продолжить: ', 'Жалғастыру үшін: ']) + missing.join(', ') + '.';
+    const submitLabel = { approve: L(['Sign as the second key', 'Подписать вторым ключом', 'Екінші кілтпен қол қою']),
+      rework: L(['Return and notify the author', 'Вернуть и сообщить автору', 'Қайтару және авторға хабарлау']),
+      reject: L(['Reject and notify the author', 'Отклонить и сообщить автору', 'Қабылдамау және авторға хабарлау']) }[mode];
+    const doneNext = { approve: L(['Both keys are in place. Procurement received the task.', 'Оба ключа на месте. Закупки получили задачу.', 'Екі кілт те орнында. Сатып алу бөлімі тапсырма алды.']),
+      rework: L(['The clock is now on the author: 10 working days.', 'Срок теперь идёт у автора: 10 рабочих дней.', 'Мерзім енді авторда: 10 жұмыс күні.']),
+      reject: L(['The topic is closed. The author can submit a new one.', 'Тема закрыта. Автор может подать новую.', 'Тақырып жабылды. Автор жаңасын бере алады.']) }[mode];
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#FFFFFF' : 'transparent', fg: c === lang ? '#0C2C3A' : '#D3E0E6', pick: () => this.pick(c) }));
+    return { t, langs, modes, reasons, isKk: lang === 'kk', isReject, form: !done, done, comment, noConf, blocked,
+      commentH, seeHead, seeBody, need, submitLabel, doneNext, doneWhat: seeHead,
+      count: needComment ? comment.trim().length + ' / ' + MIN : '',
+      btnBg: blocked ? '#C9D1D6' : (isReject ? '#8A2A08' : '#0B5FD9'), btnFg: blocked ? '#26353D' : '#FFFFFF',
+      setComment: (e) => this.setState({ comment: e.target.value }),
+      toggleConf: () => this.setState({ noConf: !noConf }),
+      submit: () => { if (!blocked) this.setState({ done: true }); },
+      reset: () => this.setState({ done: false, comment: '', reason: null, noConf: false }) };
+  }
+}
+</script>
+</body>
+</html>

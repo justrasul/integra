@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: my topics</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 1480px; box-sizing: border-box; display: flex; flex-direction: column; background: #EEF2F4; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #D5DDE1; padding: 8px 12px 8px 20px; display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<div style="font-family: Geologica, sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 0.14em; color: #0C2C3A">TEMA</div>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: #EEF2F4; border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</header>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 20px">{{t.draft}}</div>
+</sc-if>
+
+<main style="padding: 20px 16px; display: flex; flex-direction: column; gap: 16px">
+<h1 style="margin: 0 4px; font-family: Geologica, sans-serif; font-weight: 600; font-size: 26px; line-height: 32px">{{t.h1}}</h1>
+
+<article style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 16px 14px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #4F616B">T-2026-000142</span>
+<span style="font-size: 12px; line-height: 16px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #DCE7FF; color: #0F2E8C">{{t.active}}</span>
+</div>
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 18px; line-height: 24px">{{t.title1}}</h2>
+</div>
+
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column">
+<sc-for list="{{steps}}" as="p" hint-placeholder-count="7">
+<li style="display: flex; gap: 12px; align-items: stretch">
+<span aria-hidden="true" style="flex: none; width: 22px; display: flex; flex-direction: column; align-items: center">
+<span style="width: 18px; height: 18px; border-radius: 50%; box-sizing: border-box; background: {{p.dot}}; border: 2.5px solid {{p.ring}}; margin-top: 2px"></span>
+<span style="flex: 1; width: 2px; background: {{p.line}}; min-height: 14px"></span>
+</span>
+<span style="display: flex; flex-direction: column; gap: 1px; padding-bottom: 12px; min-width: 0">
+<span style="font-size: 14px; line-height: 20px; font-weight: {{p.w}}; color: {{p.fg}}">{{p.name}}</span>
+<span style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{p.note}}</span>
+</span>
+</li>
+</sc-for>
+</ol>
+
+<section style="background: #FFE7C2; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; color: #4A2A00">
+<h3 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 600">{{t.needH}}</h3>
+<div style="font-size: 14px; line-height: 20px">{{t.need}}</div>
+<sc-if value="{{canAdd}}" hint-placeholder-val="{{true}}">
+<button type="button" onClick="{{add}}" style="min-height: 44px; border-radius: 10px; background: #4A2A00; color: #FFFFFF; font-weight: 600; font-size: 14px">{{t.addFile}}</button>
+</sc-if>
+<sc-if value="{{added}}" hint-placeholder-val="{{false}}">
+<div style="font-size: 13px; line-height: 18px; font-weight: 600">{{t.addedMsg}}</div>
+</sc-if>
+</section>
+
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{t.reward}}</div>
+</article>
+
+<article style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 16px 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #4F616B">T-2026-000097</span>
+<span style="font-size: 12px; line-height: 16px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #FDE5DA; color: #8A2A08">{{t.rejected}}</span>
+</div>
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 18px; line-height: 24px">{{t.title2}}</h2>
+<dl style="margin: 0; display: flex; flex-direction: column; gap: 8px">
+<div><dt style="font-size: 11.5px; line-height: 16px; color: #4F616B; font-weight: 500">{{t.reasonL}}</dt><dd style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">{{t.reason}}</dd></div>
+<div><dt style="font-size: 11.5px; line-height: 16px; color: #4F616B; font-weight: 500">{{t.commentL}}</dt><dd style="margin: 0; font-size: 14px; line-height: 20px; background: #EEF2F4; border-radius: 8px; padding: 8px 10px; margin-top: 2px">{{t.comment}}</dd></div>
+<div><dt style="font-size: 11.5px; line-height: 16px; color: #4F616B; font-weight: 500">{{t.whoL}}</dt><dd style="margin: 0; font-size: 14px; line-height: 20px">{{t.who}}</dd></div>
+</dl>
+<a href="AuthorSubmit.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px 10px; border-radius: 12px; border: 1.5px solid #10222C; color: #10222C; font-weight: 600; font-size: 14px">{{t.resubmit}}</a>
+</article>
+
+<a href="AuthorSubmit.dc.html" style="min-height: 52px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #0B5FD9; color: #FFFFFF; font-weight: 600; font-size: 16px">{{t.newTopic}}</a>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":390,"height":1480}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const L = (a) => a[i];
+    const added = !!s.added;
+    const D = {
+      draft: ['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.'],
+      h1: ['My topics', 'Мои темы', 'Менің тақырыптарым'],
+      active: ['In progress', 'В работе', 'Жұмыста'],
+      title1: ['Diesel fuel supply for 2027', 'Поставка дизельного топлива на 2027 год', '2027 жылға дизель отынын жеткізу'],
+      needH: ['What we need from you', 'Что нужно от вас', 'Сізден не керек'],
+      need: ['Procurement asks for the fuel quality certificate. Without it the tender cannot start.', 'Закупки просят сертификат качества топлива. Без него тендер не начнётся.', 'Сатып алу бөлімі отын сапасының сертификатын сұрайды. Онсыз тендер басталмайды.'],
+      addFile: ['Add the file', 'Добавить файл', 'Файл қосу'],
+      addedMsg: ['File added. Procurement is notified.', 'Файл добавлен. Закупки получили уведомление.', 'Файл қосылды. Сатып алу бөлімі хабардар етілді.'],
+      reward: ['Reward: credited after finance confirms the money. The rules are being approved.', 'Вознаграждение: начисляется после того, как финансы подтвердят деньги. Правила утверждаются.', 'Сыйақы: қаржы қызметі ақшаны растағаннан кейін есептеледі. Ережелер бекітілуде.'],
+      rejected: ['Rejected', 'Отклонено', 'Қабылданбады'],
+      title2: ['Heavy equipment rental for 2027', 'Аренда спецтехники на 2027 год', '2027 жылға арнайы техниканы жалға алу'],
+      reasonL: ['Reason', 'Причина', 'Себебі'],
+      reason: ['Economics not proven', 'Экономика не подтверждена', 'Экономикасы расталмаған'],
+      commentL: ['Comment from the decision maker', 'Комментарий того, кто решал', 'Шешім қабылдаушының түсініктемесі'],
+      comment: ['The rates are 14% above our current contracts. Send a calculation with a new price and we will look again.', 'Ставки выше текущих договоров на 14%. Пришлите расчёт с новой ценой, рассмотрим снова.', 'Мөлшерлемелер қазіргі шарттардан 14%-ға жоғары. Жаңа бағамен есеп жіберіңіз, қайта қараймыз.'],
+      whoL: ['Who decided and when', 'Кто решил и когда', 'Кім және қашан шешті'],
+      who: ['Curator for commerce, 28 November', 'Куратор по коммерции, 28 ноября', 'Коммерция жөніндегі куратор, 28 қараша'],
+      resubmit: ['Submit again with changes', 'Подать заново с исправлениями', 'Түзетіп қайта беру'],
+      newTopic: ['New topic', 'Новая тема', 'Жаңа тақырып'],
+    };
+    const t = {}; for (const k in D) t[k] = D[k][i];
+    const S = [
+      ['done', ['Submitted', 'Подано', 'Берілді'], ['5 December, you confirmed the card', '5 декабря, вы подтвердили карточку', '5 желтоқсан, карточканы растадыңыз']],
+      ['done', ['With the curator', 'У куратора', 'Кураторда'], ['Curator for commerce took it the same day', 'Куратор по коммерции взял в тот же день', 'Коммерция жөніндегі куратор сол күні алды']],
+      ['done', ['Department review', 'Экспертиза департамента', 'Департамент сараптамасы'], ['Procurement and supply, review given on 9 December', 'Закупки и снабжение, заключение 9 декабря', 'Сатып алу және жабдықтау, қорытынды 9 желтоқсанда']],
+      ['now', ['Decision', 'Решение', 'Шешім'], ['Now with the top executive: second signature. Deadline: today.', 'Сейчас у первого руководителя: вторая подпись. Срок: сегодня.', 'Қазір бірінші басшыда: екінші қол. Мерзімі: бүгін.']],
+      ['todo', ['In progress', 'В работе', 'Жұмыста'], ['Tender starts within 5 working days after approval', 'Тендер начнётся за 5 рабочих дней после одобрения', 'Мақұлданғаннан кейін 5 жұмыс күнінде тендер басталады']],
+      ['todo', ['Deal signed', 'Сделка подписана', 'Мәміле жасалды'], ['', '', '']],
+      ['todo', ['Money received', 'Деньги получены', 'Ақша түсті'], ['Confirmed by finance', 'Подтверждают финансы', 'Қаржы қызметі растайды']],
+    ];
+    const steps = S.map((p, n) => ({ name: L(p[1]), note: L(p[2]),
+      dot: p[0] === 'done' ? '#0C2C3A' : (p[0] === 'now' ? '#F2B233' : '#FFFFFF'),
+      ring: p[0] === 'todo' ? '#8497A1' : '#0C2C3A',
+      line: n === S.length - 1 ? 'transparent' : (p[0] === 'done' ? '#0C2C3A' : '#C9D1D6'),
+      w: p[0] === 'now' ? 600 : (p[0] === 'done' ? 500 : 400), fg: p[0] === 'todo' ? '#4F616B' : '#10222C' }));
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#0C2C3A' : 'transparent', fg: c === lang ? '#FFFFFF' : '#26353D', pick: () => this.pick(c) }));
+    return { t, langs, isKk: lang === 'kk', steps, added, canAdd: !added, add: () => this.setState({ added: true }) };
+  }
+}
+</script>
+</body>
+</html>

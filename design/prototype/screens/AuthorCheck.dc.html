@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: here is how we understood you</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 1480px; box-sizing: border-box; display: flex; flex-direction: column; background: #EEF2F4; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #D5DDE1; padding: 8px 12px 8px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<a href="AuthorSubmit.dc.html" style="min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 8px; color: #0C2C3A; font-weight: 600">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l-6 6 6 6"/></svg>
+{{t.back}}</a>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: #EEF2F4; border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</header>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 20px">{{t.draft}}</div>
+</sc-if>
+
+<sc-if value="{{form}}" hint-placeholder-val="{{true}}">
+<main style="padding: 20px; display: flex; flex-direction: column; gap: 16px">
+<ol aria-label="{{t.stepsAria}}" style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+<li style="border-top: 4px solid #0C2C3A; padding-top: 6px; font-size: 12px; line-height: 16px; color: #4F616B">1. {{t.st1}}</li>
+<li style="border-top: 4px solid #0C2C3A; padding-top: 6px; font-size: 12px; line-height: 16px; color: #4F616B">2. {{t.st2}}</li>
+<li style="border-top: 4px solid #0C2C3A; padding-top: 6px; font-size: 12px; line-height: 16px; font-weight: 600">3. {{t.st3}}</li>
+</ol>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<h1 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 26px; line-height: 32px; text-wrap: balance">{{t.h1}}</h1>
+<div style="font-size: 14.5px; line-height: 21px; color: #26353D">{{t.sub}}</div>
+<div style="align-self: flex-start; font-size: 12px; line-height: 16px; font-weight: 600; padding: 4px 10px; border-radius: 8px; background: #E3E9EC; color: #26353D">{{t.aiMade}}</div>
+</div>
+
+<dl style="margin: 0; background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 4px 14px; display: flex; flex-direction: column">
+<sc-for list="{{fields}}" as="f" hint-placeholder-count="5">
+<div style="padding: 10px 0; border-bottom: 1px solid #E6EBEE; display: flex; flex-direction: column; gap: 2px">
+<dt style="font-size: 11.5px; line-height: 16px; color: #4F616B; font-weight: 500">{{f.k}}</dt>
+<dd style="margin: 0; font-size: 14.5px; line-height: 20px; font-weight: 500">{{f.v}}</dd>
+<dd style="margin: 0; font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; line-height: 16px; color: #4F616B">{{f.src}}</dd>
+</div>
+</sc-for>
+</dl>
+
+<section style="background: #FFE7C2; border: 1px solid #E5C48A; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; color: #4A2A00">
+<div style="font-size: 14px; line-height: 20px"><strong style="font-weight: 600">{{t.heardH}}</strong> {{t.heard}}</div>
+<sc-if value="{{heardOpen}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<button type="button" onClick="{{heardYes}}" style="min-height: 44px; border-radius: 10px; background: #4A2A00; color: #FFFFFF; font-weight: 600; font-size: 14px">{{t.yes}}</button>
+<button type="button" onClick="{{openFix}}" style="min-height: 44px; border-radius: 10px; background: transparent; border: 1.5px solid #4A2A00; color: #4A2A00; font-weight: 600; font-size: 14px">{{t.no}}</button>
+</div>
+</sc-if>
+<sc-if value="{{heardOk}}" hint-placeholder-val="{{false}}">
+<div style="font-size: 13px; line-height: 18px; font-weight: 600">{{t.heardDone}}</div>
+</sc-if>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">{{t.missH}}</h2>
+<ul style="margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 3px; font-size: 14px; line-height: 20px">
+<li>{{t.miss1}}</li><li>{{t.miss2}}</li>
+</ul>
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{t.missNote}}</div>
+<div style="display: flex; gap: 8px; align-items: center; font-size: 12.5px; line-height: 17px; color: #0A4F40; font-weight: 600; border-top: 1px solid #E6EBEE; padding-top: 8px">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M3 8.5l3.2 3.2L13 5"/></svg>
+{{t.dup}}</div>
+</section>
+
+<sc-if value="{{fixing}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="fix" style="font-weight: 600; font-size: 14px">{{t.fixL}}</label>
+<textarea id="fix" rows="3" placeholder="{{t.fixPh}}" style="box-sizing: border-box; width: 100%; min-height: 84px; border: 1.5px solid #8497A1; border-radius: 12px; padding: 10px 12px; font: inherit; color: #10222C; background: #FFFFFF"></textarea>
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{t.fixNote}}</div>
+</div>
+</sc-if>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<button type="button" onClick="{{submit}}" style="min-height: 52px; padding: 6px 12px; border-radius: 12px; background: #0B5FD9; color: #FFFFFF; font-weight: 600; font-size: 16px">{{t.ok}}</button>
+<button type="button" onClick="{{openFix}}" style="min-height: 48px; border-radius: 12px; background: transparent; border: 1.5px solid #10222C; color: #10222C; font-weight: 600; font-size: 14px">{{t.fix}}</button>
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B; text-align: center">{{t.okNote}}</div>
+</div>
+</main>
+</sc-if>
+
+<sc-if value="{{sent}}" hint-placeholder-val="{{false}}">
+<main style="padding: 24px 20px; display: flex; flex-direction: column; gap: 16px">
+<div style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 20px 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="width: 48px; height: 48px; border-radius: 50%; background: #D6EFE8; color: #0A4F40; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13.5l5.4 5.4L21 8"/></svg>
+</div>
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 22px; line-height: 28px">{{t.sentH}}</h2>
+<div style="font-family: 'IBM Plex Mono', monospace; font-weight: 500; font-size: 24px; line-height: 32px; letter-spacing: 0.02em">T-2026-000142</div>
+<div style="font-size: 14px; line-height: 20px; color: #26353D">{{t.sentKeep}}</div>
+<div style="font-size: 14px; line-height: 20px; border-top: 1px solid #E6EBEE; padding-top: 10px">{{t.sentWhen}}</div>
+</div>
+<a href="AuthorStatus.dc.html" style="min-height: 52px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #0B5FD9; color: #FFFFFF; font-weight: 600; font-size: 16px">{{t.track}}</a>
+<button type="button" onClick="{{reset}}" style="min-height: 48px; border-radius: 12px; background: transparent; color: #0B5FD9; font-weight: 600; font-size: 14px">{{t.again}}</button>
+</main>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":390,"height":1480}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const L = (a) => a[i];
+    const sent = !!s.sent, fixing = !!s.fixing, heardOk = !!s.heardOk;
+    const D = {
+      back: ['Back', 'Назад', 'Артқа'],
+      draft: ['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.'],
+      stepsAria: ['Steps', 'Шаги', 'Қадамдар'],
+      st1: ['Code', 'Код', 'Код'], st2: ['Voice and files', 'Голос и файлы', 'Дауыс пен файлдар'], st3: ['Check', 'Проверка', 'Тексеру'],
+      h1: ['Here is how we understood you', 'Вот как мы вас поняли', 'Сізді былай түсіндік'],
+      sub: ['Please check. The topic number is issued only after you confirm.', 'Проверьте. Номер темы выдаётся только после вашего подтверждения.', 'Тексеріңіз. Тақырып нөмірі тек сіз растағаннан кейін беріледі.'],
+      aiMade: ['Prepared by AI from your voice note and files', 'Подготовил ИИ из вашего голосового и файлов', 'ЖИ дауыстық хабарламаңыз бен файлдарыңыздан дайындады'],
+      heardH: ['We are not sure we heard the number.', 'Не уверены, что расслышали число.', 'Санды дұрыс естігенімізге сенімді емеспіз.'],
+      heard: ['Is it 12,000 tonnes?', 'Это 12 000 тонн?', 'Бұл 12 000 тонна ма?'],
+      yes: ['Yes, correct', 'Да, верно', 'Иә, дұрыс'], no: ['No, fix it', 'Нет, исправить', 'Жоқ, түзету'],
+      heardDone: ['Confirmed by you: 12,000 tonnes.', 'Вы подтвердили: 12 000 тонн.', 'Сіз растадыңыз: 12 000 тонна.'],
+      missH: ['What is missing', 'Чего не хватает', 'Не жетіспейді'],
+      miss1: ['Fuel quality certificate', 'Сертификат качества топлива', 'Отын сапасының сертификаты'],
+      miss2: ['Storage and delivery plan', 'План хранения и доставки', 'Сақтау және жеткізу жоспары'],
+      missNote: ['You can add them later. With them the assessment will be stronger.', 'Можно добавить позже. С ними оценка будет выше.', 'Кейін қосуға болады. Олармен баға жоғары болады.'],
+      dup: ['No similar topics found in the registry.', 'Похожих тем в реестре не найдено.', 'Тізілімде ұқсас тақырыптар табылмады.'],
+      fixL: ['What should we correct?', 'Что исправить?', 'Нені түзету керек?'],
+      fixPh: ['For example: the volume is 14,000 tonnes', 'Например: объём 14 000 тонн', 'Мысалы: көлемі 14 000 тонна'],
+      fixNote: ['You can also record a new voice note. The card is rebuilt and shown to you again.', 'Можно и записать новое голосовое. Карточка пересоберётся, и вы увидите её снова.', 'Жаңа дауыстық хабарлама жазуға да болады. Карточка қайта жиналып, сізге тағы көрсетіледі.'],
+      ok: ['All correct, submit', 'Всё верно, подать', 'Бәрі дұрыс, беру'],
+      fix: ['Correct the card', 'Исправить карточку', 'Карточканы түзету'],
+      okNote: ['Nothing reaches the holding until you press submit.', 'Пока вы не нажмёте «подать», в холдинг ничего не уходит.', '«Беру» түймесін баспайынша, холдингке ештеңе жіберілмейді.'],
+      sentH: ['Topic received', 'Тема принята', 'Тақырып қабылданды'],
+      sentKeep: ['Keep this number. It shows where the topic is and who holds it.', 'Сохраните номер. По нему видно, где тема и у кого она.', 'Нөмірді сақтаңыз. Ол тақырыптың қайда және кімде екенін көрсетеді.'],
+      sentWhen: ['The curator answers by 10 December. If not, the topic goes up to the manager automatically.', 'Куратор ответит до 10 декабря. Если нет, тема сама уйдёт выше, к руководителю.', 'Куратор 10 желтоқсанға дейін жауап береді. Болмаса, тақырып өздігінен жоғары, басшыға өтеді.'],
+      track: ['Track the status', 'Следить за статусом', 'Күйін бақылау'],
+      again: ['Show the card again (demo only)', 'Показать карточку снова (только в демо)', 'Карточканы қайта көрсету (тек демо)'],
+    };
+    const t = {}; for (const k in D) t[k] = D[k][i];
+    const voice = (x) => L(['Voice note, ', 'Голосовое, ', 'Дауыстық хабарлама, ']) + x;
+    const fields = [
+      [['Title', 'Название', 'Атауы'], ['Diesel fuel supply for 2027', 'Поставка дизельного топлива на 2027 год', '2027 жылға дизель отынын жеткізу'], voice('00:05')],
+      [['For which company', 'Для какой компании', 'Қай компанияға'], ['Gold mining company', 'Золотодобывающая компания', 'Алтын өндіруші компания'], voice('00:08')],
+      [['What you propose', 'Что вы предлагаете', 'Не ұсынасыз'], ['Supply 12,000 tonnes of diesel in 2027, price fixed for each quarter, 6% below the current contract.', 'Поставить 12 000 тонн дизеля в 2027 году, цена фиксируется на квартал, на 6% ниже текущего контракта.', '2027 жылы 12 000 тонна дизель жеткізу, баға тоқсанға бекітіледі, қазіргі келісімшарттан 6% төмен.'], voice('00:42')],
+      [['Amount', 'Сумма', 'Сома'], ['₸4.2 bn per year', '4,2 млрд ₸ в год', 'жылына 4,2 млрд ₸'], L(['File 2, sheet 1', 'Файл 2, лист 1', '2-файл, 1-парақ'])],
+      [['What you ask for', 'Что вы просите', 'Не сұрайсыз'], ['Admission to the tender', 'Допуск к тендеру', 'Тендерге жіберу'], voice('02:10')],
+    ].map((f) => ({ k: L(f[0]), v: L(f[1]), src: f[2] }));
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#0C2C3A' : 'transparent', fg: c === lang ? '#FFFFFF' : '#26353D', pick: () => this.pick(c) }));
+    return { t, langs, isKk: lang === 'kk', fields, form: !sent, sent, fixing, heardOk, heardOpen: !heardOk,
+      heardYes: () => this.setState({ heardOk: true }), openFix: () => this.setState({ fixing: true }),
+      submit: () => this.setState({ sent: true }), reset: () => this.setState({ sent: false }) };
+  }
+}
+</script>
+</body>
+</html>

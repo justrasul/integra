@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: voice and files</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+input[type=radio]{width:22px;height:22px;margin:0;flex:none;accent-color:#0C2C3A}
+</style>
+</helmet>
+<div style="width: 390px; height: 1400px; box-sizing: border-box; display: flex; flex-direction: column; background: #EEF2F4; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #FFFFFF; border-bottom: 1px solid #D5DDE1; padding: 8px 12px 8px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<a href="AuthorStart.dc.html" style="min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 8px; color: #0C2C3A; font-weight: 600">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l-6 6 6 6"/></svg>
+{{t.back}}</a>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: #EEF2F4; border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</header>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 20px">{{t.draft}}</div>
+</sc-if>
+
+<main style="padding: 20px; display: flex; flex-direction: column; gap: 18px">
+<ol aria-label="{{t.stepsAria}}" style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+<li style="border-top: 4px solid #0C2C3A; padding-top: 6px; font-size: 12px; line-height: 16px; color: #4F616B">1. {{t.st1}}</li>
+<li style="border-top: 4px solid #0C2C3A; padding-top: 6px; font-size: 12px; line-height: 16px; font-weight: 600">2. {{t.st2}}</li>
+<li style="border-top: 4px solid #C9D1D6; padding-top: 6px; font-size: 12px; line-height: 16px; color: #4F616B">3. {{t.st3}}</li>
+</ol>
+
+<h1 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 26px; line-height: 32px">{{t.h1}}</h1>
+
+<section style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: #4F616B">{{t.sayH}}</h2>
+<ol style="margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 3px; font-size: 14px; line-height: 20px">
+<sc-for list="{{say}}" as="q" hint-placeholder-count="4"><li>{{q.x}}</li></sc-for>
+</ol>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 18px 14px; display: flex; flex-direction: column; align-items: center; gap: 12px">
+<button type="button" onClick="{{tapRec}}" aria-label="{{recAria}}" style="width: 88px; height: 88px; border-radius: 50%; background: {{recBg}}; color: #FFFFFF; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{isIdle}}" hint-placeholder-val="{{false}}">
+<svg aria-hidden="true" width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="12" y="4" width="10" height="17" rx="5"/><path d="M7 16a10 10 0 0 0 20 0M17 26v5"/></svg>
+</sc-if>
+<sc-if value="{{isRec}}" hint-placeholder-val="{{false}}">
+<svg aria-hidden="true" width="30" height="30" viewBox="0 0 30 30"><rect x="6" y="6" width="18" height="18" rx="3" fill="currentColor"/></svg>
+</sc-if>
+<sc-if value="{{isDone}}" hint-placeholder-val="{{true}}">
+<svg aria-hidden="true" width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18l7 7L27 10"/></svg>
+</sc-if>
+</button>
+<div aria-hidden="true" style="display: flex; align-items: center; gap: 3px; height: 34px">
+<sc-for list="{{wave}}" as="b" hint-placeholder-count="30"><span style="width: 4px; height: {{b.h}}px; border-radius: 2px; background: {{waveFg}}"></span></sc-for>
+</div>
+<div style="font-family: Geologica, sans-serif; font-weight: 600; font-size: 17px; line-height: 22px; text-align: center">{{recHead}}</div>
+<div style="font-size: 13px; line-height: 18px; color: #4F616B; text-align: center">{{recSub}}</div>
+<button type="button" onClick="{{toggleType}}" aria-expanded="{{typing}}" style="min-height: 44px; padding: 0 12px; background: transparent; color: #0B5FD9; font-weight: 600; font-size: 14px">{{t.typeBtn}}</button>
+<sc-if value="{{typing}}" hint-placeholder-val="{{false}}">
+<div style="align-self: stretch; display: flex; flex-direction: column; gap: 6px">
+<label for="typed" style="font-size: 13px; font-weight: 600">{{t.typeL}}</label>
+<textarea id="typed" rows="4" style="box-sizing: border-box; width: 100%; min-height: 96px; border: 1.5px solid #8497A1; border-radius: 12px; padding: 10px 12px; font: inherit; color: #10222C; background: #FFFFFF"></textarea>
+</div>
+</sc-if>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">{{t.filesH}}</h2>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{files}}" as="f" hint-placeholder-count="2">
+<li style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 12px; padding: 10px 12px; display: flex; align-items: center; gap: 10px">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#0C2C3A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex: none"><path d="M5 2.5h7l3.5 3.5v11.5H5zM12 2.5V6h3.5"/></svg>
+<span style="min-width: 0; display: flex; flex-direction: column"><span style="font-size: 14px; line-height: 19px; overflow-wrap: anywhere">{{f.name}}</span><span style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; line-height: 16px; color: #4F616B">{{f.size}}</span></span>
+</li>
+</sc-for>
+</ul>
+<sc-if value="{{canAdd}}" hint-placeholder-val="{{true}}">
+<button type="button" onClick="{{addFile}}" style="min-height: 48px; border-radius: 12px; background: #FFFFFF; border: 1.5px dashed #8497A1; color: #0B5FD9; font-weight: 600; font-size: 14px">{{t.addFile}}</button>
+</sc-if>
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{t.filesNote}}</div>
+</section>
+
+<fieldset style="margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column">
+<legend style="padding: 0; font-weight: 600; font-size: 14px; line-height: 20px; margin-bottom: 8px">{{t.confH}}</legend>
+<div style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 2px 14px; display: flex; flex-direction: column">
+<sc-for list="{{levels}}" as="v" hint-placeholder-count="3">
+<label style="min-height: 56px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #E6EBEE; cursor: pointer; padding: 8px 0; box-sizing: border-box">
+<input type="radio" name="level" id="{{v.id}}" checked="{{v.on}}" onChange="{{v.pick}}">
+<span style="display: flex; flex-direction: column"><span style="font-size: 14px; line-height: 19px; font-weight: 600">{{v.name}}</span><span style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{v.note}}</span></span>
+</label>
+</sc-for>
+</div>
+</fieldset>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<a href="AuthorCheck.dc.html" style="min-height: 52px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: #0B5FD9; color: #FFFFFF; font-weight: 600; font-size: 16px">{{t.go}}</a>
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B; text-align: center">{{t.goNote}}</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":390,"height":1400}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const L = (a) => a[i];
+    const rec = s.rec || 'done';
+    const level = s.level || 'c2';
+    const extra = !!s.extra, typing = !!s.typing;
+    const D = {
+      back: ['Back', 'Назад', 'Артқа'],
+      draft: ['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.'],
+      stepsAria: ['Steps', 'Шаги', 'Қадамдар'],
+      st1: ['Code', 'Код', 'Код'], st2: ['Voice and files', 'Голос и файлы', 'Дауыс пен файлдар'], st3: ['Check', 'Проверка', 'Тексеру'],
+      h1: ['Tell it by voice', 'Расскажите голосом', 'Дауыспен айтыңыз'],
+      sayH: ['What to say', 'Что сказать', 'Не айту керек'],
+      typeBtn: ['Or type it instead', 'Или напишите текстом', 'Немесе мәтінмен жазыңыз'],
+      typeL: ['Your topic in your own words', 'Ваша тема своими словами', 'Тақырыбыңыз өз сөзіңізбен'],
+      filesH: ['Files', 'Файлы', 'Файлдар'],
+      addFile: ['Add a file', 'Добавить файл', 'Файл қосу'],
+      filesNote: ['PDF, Word, Excel, photos. Files are checked for viruses and stay in Kazakhstan.', 'PDF, Word, Excel, фото. Файлы проверяются на вирусы и хранятся в Казахстане.', 'PDF, Word, Excel, фото. Файлдар вирусқа тексеріледі және Қазақстанда сақталады.'],
+      confH: ['How closed is this information', 'Насколько закрыта эта информация', 'Бұл ақпарат қаншалықты жабық'],
+      go: ['Send for processing', 'Отправить на разбор', 'Өңдеуге жіберу'],
+      goNote: ['The card is usually ready in a few minutes. You check it before anything is submitted.', 'Карточка обычно готова за несколько минут. Вы проверите её до подачи.', 'Карточка әдетте бірнеше минутта дайын болады. Берер алдында оны өзіңіз тексересіз.'],
+    };
+    const t = {}; for (const k in D) t[k] = D[k][i];
+    const say = [
+      ['What you propose', 'Что вы предлагаете', 'Не ұсынасыз'],
+      ['To which company of the holding', 'Какой компании холдинга', 'Холдингтің қай компаниясына'],
+      ['How much money and when', 'Сколько это денег и когда', 'Қанша ақша және қашан'],
+      ['What you need from us', 'Что вам нужно от нас', 'Бізден не керек'],
+    ].map((q) => ({ x: L(q) }));
+    const recHead = { idle: L(['Tap and speak', 'Нажмите и говорите', 'Басып, сөйлеңіз']), rec: L(['Recording… 00:47', 'Идёт запись… 00:47', 'Жазылып жатыр… 00:47']), done: L(['Recorded: 02:36', 'Записано: 02:36', 'Жазылды: 02:36']) }[rec];
+    const recSub = { idle: L(['Up to 5 minutes, in any language.', 'До 5 минут, на любом языке.', '5 минутқа дейін, кез келген тілде.']), rec: L(['Tap the button to stop.', 'Нажмите кнопку, чтобы остановить.', 'Тоқтату үшін түймені басыңыз.']), done: L(['Tap the button to record again.', 'Нажмите кнопку, чтобы записать заново.', 'Қайта жазу үшін түймені басыңыз.']) }[rec];
+    const recAria = { idle: L(['Start recording', 'Начать запись', 'Жазуды бастау']), rec: L(['Stop recording', 'Остановить запись', 'Жазуды тоқтату']), done: L(['Record again', 'Записать заново', 'Қайта жазу']) }[rec];
+    const next = { idle: 'rec', rec: 'done', done: 'idle' }[rec];
+    const H = [8, 14, 22, 12, 28, 18, 10, 24, 32, 16, 9, 20, 30, 14, 26, 12, 22, 34, 18, 10, 16, 28, 12, 24, 8, 20, 30, 14, 10, 18];
+    const wave = H.map((h) => ({ h: rec === 'idle' ? 4 : h }));
+    const files = [
+      { name: L(['Commercial offer.pdf', 'Коммерческое предложение.pdf', 'Коммерциялық ұсыныс.pdf']), size: L(['1.2 MB', '1,2 МБ', '1,2 МБ']) },
+      { name: L(['Price calculation 2027.xlsx', 'Расчёт цены 2027.xlsx', '2027 баға есебі.xlsx']), size: L(['84 KB', '84 КБ', '84 КБ']) },
+    ];
+    if (extra) files.push({ name: L(['Quality certificate.pdf', 'Сертификат качества.pdf', 'Сапа сертификаты.pdf']), size: L(['640 KB', '640 КБ', '640 КБ']) });
+    const levels = [
+      ['c1', ['Normal', 'Обычная', 'Қалыпты'], ['Seen by the people on the route.', 'Видят участники маршрута.', 'Бағыттағы адамдар көреді.']],
+      ['c2', ['Confidential', 'Конфиденциальная', 'Құпия'], ['Names and amounts are hidden from AI abroad.', 'Имена и суммы скрываются от ИИ за рубежом.', 'Атаулар мен сомалар шетелдегі ЖИ-ден жасырылады.']],
+      ['c3', ['Strictly confidential', 'Строго конфиденциальная', 'Қатаң құпия'], ['Processed only on servers in Kazakhstan.', 'Обрабатывается только на серверах в Казахстане.', 'Тек Қазақстандағы серверлерде өңделеді.']],
+    ].map((v) => ({ id: v[0], name: L(v[1]), note: L(v[2]), on: v[0] === level, pick: () => this.setState({ level: v[0] }) }));
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#0C2C3A' : 'transparent', fg: c === lang ? '#FFFFFF' : '#26353D', pick: () => this.pick(c) }));
+    return { t, langs, isKk: lang === 'kk', say, wave, files, levels, typing, canAdd: !extra,
+      recHead, recSub, recAria, isIdle: rec === 'idle', isRec: rec === 'rec', isDone: rec === 'done',
+      recBg: rec === 'rec' ? '#8A2A08' : (rec === 'done' ? '#0A4F40' : '#0B5FD9'), waveFg: rec === 'rec' ? '#8A2A08' : '#8497A1',
+      tapRec: () => this.setState({ rec: next }), toggleType: () => this.setState({ typing: !typing }), addFile: () => this.setState({ extra: true }) };
+  }
+}
+</script>
+</body>
+</html>

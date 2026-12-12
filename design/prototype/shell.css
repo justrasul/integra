@@ -1,0 +1,99 @@
+/* Presenter shell around the prototype screens: top bar, screen list, device frame, notes. */
+
+html, body { margin: 0; }
+body { background: #EEF2F4; -webkit-text-size-adjust: 100%; }
+
+.ts-bar {
+  box-sizing: border-box; height: 44px; display: flex; align-items: center; gap: 4px;
+  padding: 0 4px 0 12px; background: #06151C; color: #D3E0E6;
+  font: 500 12px/16px 'IBM Plex Mono', ui-monospace, monospace;
+}
+.ts-bar a { color: inherit; text-decoration: none; }
+.ts-home { display: flex; align-items: center; gap: 10px; min-height: 44px; flex: none; }
+.ts-home:hover .ts-all, .ts-btn:hover { color: #FFFFFF; }
+.ts-mark { font: 700 13px/16px Geologica, sans-serif; letter-spacing: 0.14em; color: #F2B233; }
+.ts-where { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px; white-space: nowrap; overflow: hidden; }
+.ts-num { color: #FFFFFF; flex: none; }
+.ts-title { overflow: hidden; text-overflow: ellipsis; }
+.ts-demo { color: #8FA4AE; overflow: hidden; text-overflow: ellipsis; }
+.ts-btn {
+  flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+  background: transparent; border: 0; color: #D3E0E6; font: 500 20px/1 'IBM Plex Mono', monospace; cursor: pointer;
+}
+.ts-notes-btn { font-size: 15px; }
+.ts-bar a:focus-visible, .ts-btn:focus-visible, .ts-rail a:focus-visible, .ts-notes a:focus-visible { outline: 3px solid #F2B233; outline-offset: -3px; }
+
+.ts-rail, .ts-hint { display: none; }
+
+/* Notes: a drop-down panel by default, a fixed column next to the phone on wide screens. */
+.ts-notes {
+  display: none; box-sizing: border-box; position: fixed; z-index: 60; top: 50px; right: 6px;
+  width: min(380px, calc(100vw - 12px)); max-height: calc(100vh - 62px); overflow: auto;
+  background: #0C2C3A; color: #E6EEF1; border-radius: 16px; padding: 18px 18px 16px;
+  box-shadow: 0 18px 48px rgba(6, 21, 28, 0.45);
+  font: 400 14px/20px 'IBM Plex Sans', system-ui, sans-serif;
+}
+.ts-notes.open { display: block; }
+.ts-n-kicker { font: 500 12px/16px 'IBM Plex Mono', monospace; color: #9DB3BD; }
+.ts-n-title { margin: 6px 0 0; font: 600 22px/28px Geologica, sans-serif; color: #FFFFFF; text-wrap: balance; }
+.ts-n-label { margin-top: 18px; font: 500 12px/16px 'IBM Plex Mono', monospace; letter-spacing: 0.04em; text-transform: uppercase; color: #F2B233; }
+.ts-n-list { margin: 8px 0 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 8px; }
+.ts-n-try { margin-top: 8px; }
+.ts-n-nav { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 8px; }
+.ts-n-nav a { min-height: 44px; box-sizing: border-box; display: flex; align-items: center; padding: 6px 14px; border-radius: 12px; text-decoration: none; font-weight: 600; }
+.ts-n-prev { color: #E6EEF1; border: 1.5px solid #4F6B78; }
+.ts-n-next { flex: 1; background: #F2B233; color: #10222C; }
+.ts-n-prev:hover { color: #FFFFFF; border-color: #9DB3BD; }
+.ts-n-next:hover { color: #10222C; background: #FFC552; }
+
+/* Screens. */
+body.k-phone .ts-device { display: flex; flex-direction: column; min-height: calc(100vh - 44px); min-height: calc(100dvh - 44px); }
+body.k-phone #tema-root { flex: 1 0 auto; display: flex; flex-direction: column; }
+.tema-phone { width: 100%; flex: 1 0 auto; }
+.tema-dock { position: sticky; bottom: 0; z-index: 5; padding-bottom: max(10px, env(safe-area-inset-bottom)) !important; }
+
+@media (max-width: 999px) {
+  body.k-phone { background: #0A222D; }
+  body.k-phone .ts-device { max-width: 520px; margin: 0 auto; }
+  .ts-demo { display: none; }
+}
+@media (max-width: 420px) {
+  .ts-all { display: none; }
+}
+
+@media (min-width: 1000px) {
+  .ts-bar { position: sticky; top: 0; z-index: 50; padding-left: 20px; }
+
+  body.k-phone { background: #0A222D; overflow: hidden; }
+  body.k-phone .ts-notes-btn { display: none; }
+  body.k-phone .ts-stage {
+    box-sizing: border-box; height: calc(100vh - 44px); padding: 24px 28px;
+    display: grid; grid-template-columns: minmax(200px, 300px) 410px minmax(240px, 380px);
+    justify-content: center; gap: 44px;
+  }
+  body.k-phone .ts-rail { display: block; overflow: auto; padding: 4px 4px 4px 0; scrollbar-width: thin; scrollbar-color: #24424F transparent; }
+  .ts-group { margin: 18px 0 6px; font: 500 11px/15px 'IBM Plex Mono', monospace; letter-spacing: 0.04em; text-transform: uppercase; color: #8FA4AE; }
+  .ts-group:first-child { margin-top: 0; }
+  .ts-link {
+    display: flex; gap: 10px; align-items: baseline; padding: 9px 10px; border-radius: 10px;
+    color: #C9D8DE; text-decoration: none; font: 400 14px/20px 'IBM Plex Sans', system-ui, sans-serif;
+  }
+  .ts-link:hover { background: #12333F; color: #FFFFFF; }
+  .ts-link.on { background: #F2B233; color: #10222C; font-weight: 600; }
+  .ts-link-n { flex: none; width: 20px; font: 500 12px/20px 'IBM Plex Mono', monospace; opacity: 0.75; }
+
+  body.k-phone .ts-device-wrap { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  body.k-phone .ts-device {
+    width: 390px; flex: 0 1 844px; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+    border: 10px solid #06151C; border-radius: 44px; background: #EEF2F4;
+    box-shadow: 0 0 0 1.5px #2B4A57, 0 30px 80px rgba(0, 0, 0, 0.45);
+    scrollbar-width: none;
+  }
+  body.k-phone .ts-device::-webkit-scrollbar { display: none; }
+  body.k-phone .ts-hint { display: block; flex: none; font: 400 11px/14px 'IBM Plex Mono', monospace; color: #6F8894; }
+
+  body.k-phone .ts-notes {
+    display: block; position: static; width: auto; max-height: none; align-self: start;
+    background: transparent; box-shadow: none; padding: 8px 0 0; overflow: visible;
+  }
+}

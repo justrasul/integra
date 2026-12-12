@@ -1,2 +1,5 @@
 # Materials that name real people or companies stay local
 docs/private/
+
+# Build output of the clickable prototype site
+design/prototype/dist/

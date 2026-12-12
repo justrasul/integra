@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: log and chain check</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 1800px; box-sizing: border-box; display: flex; flex-direction: column; background: #EEF2F4; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #0C2C3A; color: #FFFFFF; padding: 12px 20px 20px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<div style="font-family: Geologica, sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 0.14em">TEMA</div>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: rgba(255,255,255,0.1); border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</div>
+<h1 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 26px; line-height: 32px">{{t.h1}}</h1>
+<div style="font-size: 13px; line-height: 18px; color: #B4C8D1">{{t.sub}}</div>
+</header>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 20px">{{t.draft}}</div>
+</sc-if>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<section style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; gap: 10px; align-items: center">
+<span style="flex: none; width: 36px; height: 36px; border-radius: 50%; background: #D6EFE8; color: #0A4F40; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>
+</span>
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 18px; line-height: 24px">{{t.chainH}}</h2>
+</div>
+<dl style="margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 19px">
+<div style="display: flex; justify-content: space-between; gap: 10px"><dt style="color: #4F616B">{{t.k1}}</dt><dd style="margin: 0; font-family: 'IBM Plex Mono', monospace; font-size: 13px">{{t.v1}}</dd></div>
+<div style="display: flex; justify-content: space-between; gap: 10px"><dt style="color: #4F616B">{{t.k2}}</dt><dd style="margin: 0; font-family: 'IBM Plex Mono', monospace; font-size: 13px; text-align: end">{{t.v2}}</dd></div>
+<div style="display: flex; flex-direction: column; gap: 1px"><dt style="color: #4F616B">{{t.k3}}</dt><dd style="margin: 0">{{t.v3}}</dd></div>
+</dl>
+<button type="button" onClick="{{verify}}" style="min-height: 48px; border-radius: 12px; background: #0B5FD9; color: #FFFFFF; font-weight: 600; font-size: 15px">{{t.verify}}</button>
+<sc-if value="{{verified}}" hint-placeholder-val="{{false}}">
+<div role="status" style="font-size: 13.5px; line-height: 19px; font-weight: 600; color: #0A4F40; background: #D6EFE8; border-radius: 10px; padding: 10px 12px">{{t.verifyOk}}</div>
+</sc-if>
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{t.chainNote}}</div>
+</section>
+
+<div role="group" aria-label="{{t.filterAria}}" style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{filters}}" as="f" hint-placeholder-count="4">
+<button type="button" onClick="{{f.pick}}" aria-pressed="{{f.on}}" style="min-height: 44px; padding: 0 14px; border-radius: 22px; font-weight: 600; font-size: 13.5px; background: {{f.bg}}; color: {{f.fg}}; border: 1.5px solid {{f.bd}}">{{f.label}} · {{f.n}}</button>
+</sc-for>
+</div>
+
+<ol style="margin: 0; padding: 0 14px; list-style: none; background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; display: flex; flex-direction: column">
+<sc-for list="{{rows}}" as="e" hint-placeholder-count="8">
+<li style="padding: 11px 0; border-bottom: 1px solid #E6EBEE; display: flex; flex-direction: column; gap: 2px">
+<span style="display: flex; justify-content: space-between; gap: 8px; font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; line-height: 16px; color: #4F616B"><span>{{e.when}} · #{{e.hash}}</span><span>{{e.topic}}</span></span>
+<span style="font-size: 14px; line-height: 19px; font-weight: 600">{{e.who}}</span>
+<span style="font-size: 13.5px; line-height: 19px; color: #26353D">{{e.what}}</span>
+<span style="align-self: flex-start; font-size: 11.5px; line-height: 15px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: {{e.bg}}; color: {{e.fg}}">{{e.kind}}</span>
+</li>
+</sc-for>
+</ol>
+
+<div style="font-size: 12px; line-height: 16px; color: #4F616B; text-align: center">{{t.demo}}</div>
+</main>
+
+<nav aria-label="Sections" style="margin-top: auto; background: #FFFFFF; border-top: 1px solid #D5DDE1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 8px 10px">
+<a href="Main.dc.html" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 500; color: #4F616B">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h14M4 11h14M4 16h9"/></svg>
+{{t.tab1}}</a>
+<a href="Pipeline.dc.html" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 500; color: #4F616B">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h16l-6 7v5l-4 1v-6z"/></svg>
+{{t.tab2}}</a>
+<a href="Topics.dc.html" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 500; color: #4F616B">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h14v4H4zM4 13h14v4H4z"/></svg>
+{{t.tab3}}</a>
+<a href="Log.dc.html" aria-current="page" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 600; color: #0C2C3A">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V6zM8 11l2.2 2.2L14 9.5"/></svg>
+{{t.tab4}}</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":390,"height":1800}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const L = (a) => a[i];
+    const filter = s.filter || 'all';
+    const D = {
+      draft: ['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.'],
+      h1: ['Log', 'Журнал', 'Журнал'],
+      sub: ['Every action is recorded. A record cannot be edited: a correction is a new record.', 'Каждое действие записано. Запись нельзя исправить: исправление — это новая запись.', 'Әр әрекет жазылған. Жазбаны түзету мүмкін емес: түзету — жаңа жазба.'],
+      chainH: ['The chain is intact', 'Цепочка цела', 'Тізбек бүтін'],
+      k1: ['Records', 'Записей', 'Жазбалар'], v1: ['4,812', '4 812', '4 812'],
+      k2: ['Last checkpoint', 'Последняя контрольная точка', 'Соңғы бақылау нүктесі'], v2: ['11.12 09:00', '11.12 09:00', '11.12 09:00'],
+      k3: ['Where the checkpoint copies are kept', 'Где хранятся копии контрольной точки', 'Бақылау нүктесінің көшірмелері қайда сақталады'],
+      v3: ['External time stamp, write-once storage, the auditor\'s mailbox', 'Внешняя метка времени, хранилище без права перезаписи, почта аудитора', 'Сыртқы уақыт белгісі, қайта жазылмайтын қойма, аудитордың поштасы'],
+      verify: ['Check the chain now', 'Проверить цепочку сейчас', 'Тізбекті қазір тексеру'],
+      verifyOk: ['Checked 4,812 records. No mismatches.', 'Проверено 4 812 записей. Расхождений нет.', '4 812 жазба тексерілді. Сәйкессіздік жоқ.'],
+      chainNote: ['The log cannot promise that nobody will ever try to change it. It guarantees that any change made after the fact will be visible.', 'Журнал не обещает, что его никто не попытается изменить. Он гарантирует, что любая правка задним числом будет заметна.', 'Журнал оны ешкім өзгертуге тырыспайды деп уәде бермейді. Ол кез келген кейінгі өзгерістің байқалатынына кепілдік береді.'],
+      filterAria: ['Filter', 'Фильтр', 'Сүзгі'],
+      demo: ['Demo data. All names and numbers are fictional.', 'Демо-данные. Все названия и цифры вымышлены.', 'Демо деректер. Барлық атаулар мен сандар ойдан алынған.'],
+      tab1: ['Today', 'Сегодня', 'Бүгін'], tab2: ['Pipeline', 'Воронка', 'Воронка'], tab3: ['Topics', 'Темы', 'Тақырыптар'], tab4: ['Log', 'Журнал', 'Журнал'],
+    };
+    const t = {}; for (const k in D) t[k] = D[k][i];
+    const K = { dec: [['Decision', 'Решение', 'Шешім'], '#10222C', '#FFFFFF'], view: [['View', 'Просмотр', 'Қарау'], '#E3E9EC', '#26353D'], chg: [['Change', 'Изменение', 'Өзгеріс'], '#FFE7C2', '#6E3D00'] };
+    const E = [
+      ['11.12 09:14', '9d20…e1', '', ['Auditor', 'Аудитор', 'Аудитор'], ['checked the chain, no mismatches', 'проверил цепочку, расхождений нет', 'тізбекті тексерді, сәйкессіздік жоқ'], 'view'],
+      ['11.12 08:52', '4c1b…70', 'T-2026-000142', ['Top executive', 'Первый руководитель', 'Бірінші басшы'], ['opened the card', 'открыл карточку', 'карточканы ашты'], 'view'],
+      ['10.12 16:40', 'a41f…9c', 'T-2026-000142', ['Curator for commerce', 'Куратор по коммерции', 'Коммерция жөніндегі куратор'], ['signed “approve”, key 1 of 2', 'подписал «принять», ключ 1 из 2', '«қабылдау» деп қол қойды, 2 кілттің 1-і'], 'dec'],
+      ['10.12 11:20', 'f3a7…2d', 'T-2026-000142', ['Author', 'Автор', 'Автор'], ['changed the amount: was ₸4.6 bn, now ₸4.2 bn', 'изменил сумму: было 4,6 млрд ₸, стало 4,2 млрд ₸', 'соманы өзгертті: 4,6 млрд ₸ болған, енді 4,2 млрд ₸'], 'chg'],
+      ['09.12 11:05', '7be2…41', 'T-2026-000142', ['Procurement and supply', 'Закупки и снабжение', 'Сатып алу және жабдықтау'], ['added the department review', 'добавили заключение департамента', 'департамент қорытындысын қосты'], 'chg'],
+      ['08.12 17:31', '1e58…aa', 'T-2026-000121', ['Curator for mining operations', 'Куратор по горному производству', 'Тау-кен өндірісі жөніндегі куратор'], ['returned for rework: not enough documents', 'вернул на доработку: не хватает документов', 'пысықтауға қайтарды: құжаттар жеткіліксіз'], 'dec'],
+      ['08.12 10:02', 'c06d…38', 'T-2026-000118', ['Legal department', 'Юридический департамент', 'Заң департаменті'], ['opened a strictly confidential file', 'открыл строго конфиденциальный файл', 'қатаң құпия файлды ашты'], 'view'],
+      ['05.12 09:58', 'e9a0…15', 'T-2026-000142', ['Tema-meter v0.3', 'Тема-метр v0.3', 'Тема-метр v0.3'], ['recorded score 68; model, prompt and rules versions are stored', 'записал оценку 68; версии модели, запроса и правил сохранены', '68 бағасын жазды; модель, сұрау және ережелер нұсқалары сақталды'], 'chg'],
+    ];
+    const count = (g) => E.filter((e) => g === 'all' || e[5] === g).length;
+    const filters = [['all', ['All', 'Все', 'Барлығы']], ['dec', ['Decisions', 'Решения', 'Шешімдер']], ['view', ['Views', 'Просмотры', 'Қараулар']], ['chg', ['Changes', 'Изменения', 'Өзгерістер']]]
+      .map((f) => ({ label: L(f[1]), n: count(f[0]), on: f[0] === filter, bg: f[0] === filter ? '#0C2C3A' : '#FFFFFF', fg: f[0] === filter ? '#FFFFFF' : '#10222C', bd: f[0] === filter ? '#0C2C3A' : '#8497A1', pick: () => this.setState({ filter: f[0] }) }));
+    const rows = E.filter((e) => filter === 'all' || e[5] === filter).map((e) => ({ when: e[0], hash: e[1], topic: e[2], who: L(e[3]), what: L(e[4]), kind: L(K[e[5]][0]), bg: K[e[5]][1], fg: K[e[5]][2] }));
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#FFFFFF' : 'transparent', fg: c === lang ? '#0C2C3A' : '#D3E0E6', pick: () => this.pick(c) }));
+    return { t, langs, isKk: lang === 'kk', filters, rows, verified: !!s.verified, verify: () => this.setState({ verified: true }) };
+  }
+}
+</script>
+</body>
+</html>

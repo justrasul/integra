@@ -5,6 +5,11 @@ Created 2026-12-12. All data on the screens is fictional; no real people or comp
 
 Clickable canvas (private to the owner): https://claude.ai/artifact/7YxKr9u4VLB3AQKcjYc9Fq
 
+Public prototype site (open to anyone with the link, not indexed): https://tema-demo.vercel.app
+It is built from the same thirteen screens by `design/prototype/` and adds a landing page, a screen
+list and short presenter notes for each screen. Published 2026-12-12 at the owner's request so the
+concept can be shown on any phone or laptop.
+
 The canvas is a design artefact, not application code. It holds thirteen screens: eleven phone-first
 (390 px wide) and two desktop workspaces. All are interactive in Play mode and switch between Russian,
 English and Kazakh. The preview opens in Russian

@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: protocol office</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #EEF2F4; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #0C2C3A; color: #FFFFFF; padding: 10px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px">
+<span style="font-family: Geologica, sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 0.14em">TEMA</span>
+<span style="font-size: 14px; color: #D3E0E6">{{t.role}}</span>
+</div>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: rgba(255,255,255,0.1); border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</header>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 24px">{{t.draft}}</div>
+</sc-if>
+
+<div style="max-width: 1320px; margin: 0 auto; padding: 24px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px">
+
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px">
+<h1 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 26px; line-height: 32px">{{t.routeH}}</h1>
+<div style="font-size: 13px; line-height: 18px; color: #4F616B">{{t.routeSla}}</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px">
+<sc-for list="{{routes}}" as="r" hint-placeholder-count="2">
+<article style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; color: #4F616B">{{r.id}} · {{r.co}}</span>
+<h2 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">{{r.title}}</h2>
+</div>
+<div style="background: #EEF2F4; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 11.5px; line-height: 15px; font-weight: 600; color: #26353D">{{t.aiSuggests}}</span>
+<span style="font-size: 14px; line-height: 20px; font-weight: 600">{{r.curator}}</span>
+<span style="font-size: 13.5px; line-height: 19px">{{r.dept}}</span>
+<span style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{r.why}}</span>
+</div>
+<sc-if value="{{r.open}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<button type="button" onClick="{{r.confirm}}" style="min-height: 48px; padding: 4px 12px; border-radius: 12px; background: #0B5FD9; color: #FFFFFF; font-weight: 600; font-size: 15px">{{t.confirm}}</button>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<label for="{{r.selId}}" style="font-size: 12.5px; font-weight: 600; color: #26353D">{{t.other}}</label>
+<select id="{{r.selId}}" style="height: 44px; border: 1.5px solid #8497A1; border-radius: 12px; padding: 0 12px; font: inherit; color: #10222C; background: #FFFFFF">
+<sc-for list="{{curators}}" as="c" hint-placeholder-count="5"><option>{{c.x}}</option></sc-for>
+</select>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{r.done}}" hint-placeholder-val="{{false}}">
+<div role="status" style="font-size: 13.5px; line-height: 19px; font-weight: 600; color: #0A4F40; background: #D6EFE8; border-radius: 12px; padding: 10px 12px">{{t.confirmed}}</div>
+</sc-if>
+</article>
+</sc-for>
+</div>
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{t.routeNote}}</div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 14px">
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 20px; line-height: 26px">{{t.codesH}}</h2>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px">
+<div style="flex: 2 1 220px; display: flex; flex-direction: column; gap: 4px">
+<label for="who" style="font-size: 13px; font-weight: 600">{{t.whoL}}</label>
+<input id="who" type="text" placeholder="{{t.whoPh}}" style="box-sizing: border-box; width: 100%; height: 48px; border: 1.5px solid #8497A1; border-radius: 12px; padding: 0 12px; font: inherit; color: #10222C; background: #FFFFFF">
+</div>
+<div style="flex: 1 1 140px; display: flex; flex-direction: column; gap: 4px">
+<label for="alang" style="font-size: 13px; font-weight: 600">{{t.langL}}</label>
+<select id="alang" style="height: 48px; border: 1.5px solid #8497A1; border-radius: 12px; padding: 0 12px; font: inherit; color: #10222C; background: #FFFFFF"><option>Русский</option><option>Қазақша</option><option>English</option></select>
+</div>
+<button type="button" onClick="{{issue}}" style="flex: 1 1 140px; min-height: 48px; padding: 4px 14px; border-radius: 12px; background: #0B5FD9; color: #FFFFFF; font-weight: 600; font-size: 15px">{{t.issue}}</button>
+</div>
+<sc-if value="{{issued}}" hint-placeholder-val="{{false}}">
+<div role="status" style="background: #D6EFE8; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; color: #0A4F40">
+<span style="font-family: 'IBM Plex Mono', monospace; font-weight: 500; font-size: 22px; line-height: 28px; letter-spacing: 0.06em; color: #10222C">TEMA-4HX8-P2RC</span>
+<span style="font-size: 13.5px; line-height: 19px; font-weight: 600">{{t.issuedNote}}</span>
+</div>
+</sc-if>
+<div style="overflow-x: auto; border: 1px solid #D5DDE1; border-radius: 12px">
+<table class="t" style="width: 100%; min-width: 520px; font-size: 13.5px; line-height: 19px">
+<thead>
+<tr>
+<th scope="col" style="width: 26%; text-align: start; padding: 10px 12px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.ch1}}</th>
+<th scope="col" style="width: 34%; text-align: start; padding: 10px 12px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.ch2}}</th>
+<th scope="col" style="width: 22%; text-align: start; padding: 10px 12px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.ch3}}</th>
+<th scope="col" style="width: 18%; text-align: start; padding: 10px 12px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.ch4}}</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row" style="text-align: start; padding: 10px 12px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; border-bottom: 1px solid #E6EBEE">TEMA-7KQ2-····</th>
+<td style="padding: 10px 12px; border-bottom: 1px solid #E6EBEE">{{t.c1who}}</td>
+<td style="padding: 10px 12px; font-weight: 600; color: #0A4F40; border-bottom: 1px solid #E6EBEE">{{t.c1st}}</td>
+<td style="padding: 10px 12px; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; border-bottom: 1px solid #E6EBEE">05.12</td>
+</tr>
+<tr>
+<th scope="row" style="text-align: start; padding: 10px 12px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; border-bottom: 1px solid #E6EBEE">TEMA-9FD1-····</th>
+<td style="padding: 10px 12px; border-bottom: 1px solid #E6EBEE">{{t.c2who}}</td>
+<td style="padding: 10px 12px; font-weight: 600; color: #10222C; border-bottom: 1px solid #E6EBEE">{{t.c2st}}</td>
+<td style="padding: 10px 12px; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; border-bottom: 1px solid #E6EBEE">22.12</td>
+</tr>
+<tr>
+<th scope="row" style="text-align: start; padding: 10px 12px; font-weight: 500; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; border-bottom: 1px solid #E6EBEE">TEMA-2MB6-····</th>
+<td style="padding: 10px 12px; border-bottom: 1px solid #E6EBEE">{{t.c3who}}</td>
+<td style="padding: 10px 12px; font-weight: 600; color: #8A2A08; border-bottom: 1px solid #E6EBEE">{{t.c3st}}</td>
+<td style="padding: 10px 12px; font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; border-bottom: 1px solid #E6EBEE">30.11</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B">{{t.codesNote}}</div>
+</section>
+<div style="font-size: 12px; line-height: 16px; color: #4F616B">{{t.demo}}</div>
+</main>
+
+<aside aria-label="{{t.rulesH}}" style="flex: 1 1 420px; min-width: 0; background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 20px; line-height: 26px">{{t.rulesH}}</h2>
+<span style="align-self: flex-start; font-size: 12px; line-height: 16px; font-weight: 600; padding: 4px 10px; border-radius: 8px; background: #FFE7C2; color: #6E3D00">{{t.version}}</span>
+</div>
+<div style="overflow-x: auto; border: 1px solid #D5DDE1; border-radius: 12px">
+<table class="t" style="width: 100%; min-width: 360px; font-size: 13.5px; line-height: 19px">
+<thead>
+<tr>
+<th scope="col" style="width: 44%; text-align: start; padding: 10px 12px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.sh1}}</th>
+<th scope="col" style="width: 36%; text-align: start; padding: 10px 12px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.sh2}}</th>
+<th scope="col" style="width: 20%; text-align: end; padding: 10px 12px; font-size: 12px; font-weight: 600; color: #4F616B; border-bottom: 1px solid #D5DDE1">{{t.sh3}}</th>
+</tr>
+</thead>
+<tbody>
+<tr><th scope="row" style="text-align: start; padding: 10px 12px; font-weight: 500; border-bottom: 1px solid #E6EBEE">{{s1.a}}</th><td style="padding: 10px 12px; border-bottom: 1px solid #E6EBEE">{{s1.b}}</td><td style="text-align: end; padding: 10px 12px; font-family: Geologica, sans-serif; font-weight: 600; border-bottom: 1px solid #E6EBEE">1</td></tr>
+<tr><th scope="row" style="text-align: start; padding: 10px 12px; font-weight: 500; border-bottom: 1px solid #E6EBEE">{{s2.a}}</th><td style="padding: 10px 12px; border-bottom: 1px solid #E6EBEE">{{s2.b}}</td><td style="text-align: end; padding: 10px 12px; font-family: Geologica, sans-serif; font-weight: 600; border-bottom: 1px solid #E6EBEE">3</td></tr>
+<tr><th scope="row" style="text-align: start; padding: 10px 12px; font-weight: 500; border-bottom: 1px solid #E6EBEE">{{s3.a}}</th><td style="padding: 10px 12px; border-bottom: 1px solid #E6EBEE">{{s3.b}}</td><td style="text-align: end; padding: 10px 12px; font-family: Geologica, sans-serif; font-weight: 600; border-bottom: 1px solid #E6EBEE">10</td></tr>
+<tr><th scope="row" style="text-align: start; padding: 10px 12px; font-weight: 500; border-bottom: 1px solid #E6EBEE">{{s4.a}}</th><td style="padding: 10px 12px; border-bottom: 1px solid #E6EBEE">{{s4.b}}</td><td style="text-align: end; padding: 10px 12px; font-family: Geologica, sans-serif; font-weight: 600; border-bottom: 1px solid #E6EBEE">10</td></tr>
+<tr><th scope="row" style="text-align: start; padding: 10px 12px; font-weight: 500; border-bottom: 1px solid #E6EBEE">{{s5.a}}</th><td style="padding: 10px 12px; border-bottom: 1px solid #E6EBEE">{{s5.b}}</td><td style="text-align: end; padding: 10px 12px; font-family: Geologica, sans-serif; font-weight: 600; border-bottom: 1px solid #E6EBEE">5</td></tr>
+<tr><th scope="row" style="text-align: start; padding: 10px 12px; font-weight: 500; border-bottom: 1px solid #E6EBEE">{{s6.a}}</th><td style="padding: 10px 12px; border-bottom: 1px solid #E6EBEE">{{s6.b}}</td><td style="text-align: end; padding: 10px 12px; font-family: Geologica, sans-serif; font-weight: 600; border-bottom: 1px solid #E6EBEE">2</td></tr>
+<tr><th scope="row" style="text-align: start; padding: 10px 12px; font-weight: 500; border-bottom: 1px solid #E6EBEE">{{s7.a}}</th><td style="padding: 10px 12px; border-bottom: 1px solid #E6EBEE">{{s7.b}}</td><td style="text-align: end; padding: 10px 12px; font-family: Geologica, sans-serif; font-weight: 600; border-bottom: 1px solid #E6EBEE">5</td></tr>
+</tbody>
+</table>
+</div>
+<dl style="margin: 0; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{rules}}" as="k" hint-placeholder-count="5">
+<div style="display: flex; flex-direction: column; gap: 1px; border-top: 1px solid #E6EBEE; padding-top: 10px">
+<dt style="font-size: 12px; line-height: 16px; color: #4F616B; font-weight: 500">{{k.k}}</dt>
+<dd style="margin: 0; font-size: 14px; line-height: 20px">{{k.v}}</dd>
+</div>
+</sc-for>
+</dl>
+<div style="font-size: 12.5px; line-height: 17px; color: #4F616B; background: #EEF2F4; border-radius: 10px; padding: 10px 12px">{{t.rulesNote}}</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":1360,"height":1340}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const L = (a) => a[i];
+    const done = s.done || {};
+    const D = {
+      draft: ['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.'],
+      role: ['Protocol office · chief of staff', 'Аппарат · руководитель аппарата', 'Аппарат · аппарат басшысы'],
+      routeH: ['New topics: confirm the route', 'Новые темы: подтвердите маршрут', 'Жаңа тақырыптар: бағытты растаңыз'],
+      routeSla: ['Routing is due in 1 working day', 'Срок маршрутизации: 1 рабочий день', 'Бағыттау мерзімі: 1 жұмыс күні'],
+      aiSuggests: ['AI suggests. A person confirms.', 'ИИ предлагает. Подтверждает человек.', 'ЖИ ұсынады. Адам растайды.'],
+      confirm: ['Confirm the route', 'Подтвердить маршрут', 'Бағытты растау'],
+      other: ['Or choose another curator', 'Или выберите другого куратора', 'Немесе басқа кураторды таңдаңыз'],
+      confirmed: ['Route confirmed. The curator has 3 working days.', 'Маршрут подтверждён. У куратора 3 рабочих дня.', 'Бағыт расталды. Кураторда 3 жұмыс күні бар.'],
+      routeNote: ['A topic goes nowhere until a person confirms its route. The suggestion comes from the routing rules, and the reason is always shown.', 'Тема никуда не уходит, пока маршрут не подтвердил человек. Предложение строится по правилам маршрутов, причина всегда показана.', 'Адам бағытты растамайынша, тақырып ешқайда кетпейді. Ұсыныс бағыттау ережелері бойынша жасалады, себебі әрқашан көрсетіледі.'],
+      codesH: ['Access codes for authors', 'Коды доступа для авторов', 'Авторларға арналған кіру кодтары'],
+      whoL: ['Who is the code for', 'Для кого код', 'Код кімге арналған'],
+      whoPh: ['Author and their company', 'Автор и его компания', 'Автор және оның компаниясы'],
+      langL: ['Author\'s language', 'Язык автора', 'Автордың тілі'],
+      issue: ['Issue a code', 'Выдать код', 'Код беру'],
+      issuedNote: ['Single use, valid until 25.12.2026. Give it to the author personally.', 'Одноразовый, действует до 25.12.2026. Передайте автору лично.', 'Бір реттік, 25.12.2026 дейін жарамды. Авторға жеке өзіне беріңіз.'],
+      ch1: ['Code', 'Код', 'Код'], ch2: ['For whom', 'Для кого', 'Кімге'], ch3: ['Status', 'Состояние', 'Күйі'], ch4: ['Date', 'Дата', 'Күні'],
+      c1who: ['External fuel supplier', 'Внешний поставщик топлива', 'Сыртқы отын жеткізуші'], c1st: ['Used', 'Использован', 'Қолданылған'],
+      c2who: ['Construction contractor', 'Подрядчик по строительству', 'Құрылыс мердігері'], c2st: ['Waiting for sign-in', 'Ждёт входа', 'Кіруді күтуде'],
+      c3who: ['Employee, production', 'Сотрудник, производство', 'Қызметкер, өндіріс'], c3st: ['Expired', 'Истёк', 'Мерзімі өткен'],
+      codesNote: ['The full code is shown once, at issue. After the first sign-in the author sets their own password or passkey.', 'Полный код виден один раз, при выдаче. После первого входа автор задаёт свой пароль или ключ доступа.', 'Толық код бір рет, берілген кезде көрінеді. Алғашқы кіруден кейін автор өз құпиясөзін немесе кіру кілтін орнатады.'],
+      demo: ['Demo data. All names and numbers are fictional.', 'Демо-данные. Все названия и цифры вымышлены.', 'Демо деректер. Барлық атаулар мен сандар ойдан алынған.'],
+      rulesH: ['Rules', 'Правила', 'Ережелер'],
+      version: ['Version 0.3 · draft, to be approved', 'Версия 0.3 · черновик, на утверждение', '0.3 нұсқа · жоба, бекітуге'],
+      sh1: ['Stage', 'Этап', 'Кезең'], sh2: ['Whose clock', 'Чей срок', 'Кімнің мерзімі'], sh3: ['Working days', 'Рабочих дней', 'Жұмыс күні'],
+      rulesNote: ['A change creates a new version. Every score remembers the version it was computed with, and old scores are never silently recalculated.', 'Изменение создаёт новую версию. Каждая оценка помнит, по какой версии её считали, и старые оценки молча не пересчитываются.', 'Өзгеріс жаңа нұсқа жасайды. Әр баға қай нұсқамен есептелгенін сақтайды, ескі бағалар үнсіз қайта есептелмейді.'],
+    };
+    const t = {}; for (const k in D) t[k] = D[k][i];
+    const SLA = [
+      [['Routing', 'Маршрутизация', 'Бағыттау'], ['Protocol office', 'Аппарат', 'Аппарат']],
+      [['Curator\'s first decision', 'Первое решение куратора', 'Куратордың алғашқы шешімі'], ['Curator', 'Куратор', 'Куратор']],
+      [['Rework', 'Доработка', 'Пысықтау'], ['Author', 'Автор', 'Автор']],
+      [['Department review', 'Экспертиза департамента', 'Департамент сараптамасы'], ['Department', 'Департамент', 'Департамент']],
+      [['Decision', 'Решение', 'Шешім'], ['Curator', 'Куратор', 'Куратор']],
+      [['Answer to an escalation', 'Ответ на эскалацию', 'Эскалацияға жауап'], ['Top executive', 'Первый руководитель', 'Бірінші басшы']],
+      [['Money confirmation', 'Подтверждение денег', 'Ақшаны растау'], ['Finance', 'Финансы', 'Қаржы']],
+    ].map((r) => ({ a: L(r[0]), b: L(r[1]) }));
+    const rules = [
+      [['Two signatures are needed', 'Две подписи нужны', 'Екі қол қажет'], ['From USD 1 million equivalent, or any exploration budget', 'От 1 млн долларов США в эквиваленте или при любом бюджете на геологоразведку', '1 млн АҚШ доллары баламасынан бастап немесе кез келген геологиялық барлау бюджетінде']],
+      [['Tema-meter bands', 'Полосы Тема-метра', 'Тема-метр жолақтары'], ['Flying from 75, workable 50–74, raw 25–49, not ours below 25', 'Летит от 75, рабочая 50–74, сырая 25–49, не наша ниже 25', 'Ұшады 75-тен, жарамды 50–74, шикі 25–49, біздікі емес 25-тен төмен']],
+      [['Criterion weights', 'Веса критериев', 'Критерий салмақтары'], ['Equal across the 7 criteria', 'Равные по всем 7 критериям', 'Барлық 7 критерий бойынша тең']],
+      [['Low AI confidence', 'Низкая уверенность ИИ', 'ЖИ сенімділігі төмен'], ['Below 0.6 the topic is marked for manual review', 'Ниже 0,6 тема помечается для ручного просмотра', '0,6-дан төмен болса, тақырып қолмен қарауға белгіленеді']],
+      [['Quiet hours for notifications', 'Тихие часы для уведомлений', 'Хабарландырулардың тыныш сағаттары'], ['21:00–08:00, Almaty time', '21:00–08:00 по времени Алматы', 'Алматы уақытымен 21:00–08:00']],
+    ].map((k) => ({ k: L(k[0]), v: L(k[1]) }));
+    const R = [
+      { id: 'T-2026-000147', co: ['Mining and metals group', 'Горно-металлургическая группа', 'Тау-кен металлургия тобы'],
+        title: ['Processing plant repair: contractor', 'Ремонт обогатительной фабрики: подрядчик', 'Байыту фабрикасын жөндеу: мердігер'],
+        curator: ['Curator for mining and metallurgy operations', 'Куратор по горно-металлургическому производству', 'Тау-кен металлургия өндірісі жөніндегі куратор'],
+        dept: ['then Production and technical', 'затем Производство и техника', 'кейін Өндіріс және техника'],
+        why: ['Why: repair of production assets, routing rule 6.', 'Почему: ремонт производственных активов, правило маршрута № 6.', 'Неге: өндірістік активтерді жөндеу, №6 бағыттау ережесі.'] },
+      { id: 'T-2026-000148', co: ['Construction group', 'Строительная группа', 'Құрылыс тобы'],
+        title: ['Housing complex for staff', 'Жилой комплекс для сотрудников', 'Қызметкерлерге арналған тұрғын үй кешені'],
+        curator: ['Curator for construction and capital projects', 'Куратор по строительству и капитальным проектам', 'Құрылыс және күрделі жобалар жөніндегі куратор'],
+        dept: ['then Finance and treasury', 'затем Финансы и казначейство', 'кейін Қаржы және қазынашылық'],
+        why: ['Why: capital construction with outside financing, routing rule 9.', 'Почему: капитальное строительство с внешним финансированием, правило маршрута № 9.', 'Неге: сыртқы қаржыландырумен күрделі құрылыс, №9 бағыттау ережесі.'] },
+    ];
+    const routes = R.map((r, n) => ({ id: r.id, co: L(r.co), title: L(r.title), curator: L(r.curator), dept: L(r.dept), why: L(r.why), selId: 'cur' + n,
+      open: !done[r.id], done: !!done[r.id], confirm: () => this.setState({ done: Object.assign({}, done, { [r.id]: true }) }) }));
+    const curators = [['Curator for commerce', 'Куратор по коммерции', 'Коммерция жөніндегі куратор'], ['Curator for mining and metallurgy operations', 'Куратор по горно-металлургическому производству', 'Тау-кен металлургия өндірісі жөніндегі куратор'],
+      ['Curator for energy and coal', 'Куратор по энергетике и углю', 'Энергетика және көмір жөніндегі куратор'], ['Curator for construction and capital projects', 'Куратор по строительству и капитальным проектам', 'Құрылыс және күрделі жобалар жөніндегі куратор'],
+      ['Curator for strategy and investments', 'Куратор по стратегии и инвестициям', 'Стратегия және инвестициялар жөніндегі куратор']].map((c) => ({ x: L(c) }));
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#FFFFFF' : 'transparent', fg: c === lang ? '#0C2C3A' : '#D3E0E6', pick: () => this.pick(c) }));
+    return { t, langs, isKk: lang === 'kk', routes, curators, rules, s1: SLA[0], s2: SLA[1], s3: SLA[2], s4: SLA[3], s5: SLA[4], s6: SLA[5], s7: SLA[6],
+      issued: !!s.issued, issue: () => this.setState({ issued: true }) };
+  }
+}
+</script>
+</body>
+</html>

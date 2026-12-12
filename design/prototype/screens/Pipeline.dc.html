@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TEMA: pipeline and money</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5FD9;text-decoration:none}a:hover{color:#084AA8}
+button{font:inherit;cursor:pointer;border:0}
+button:focus-visible,a:focus-visible{outline:3px solid #F2B233;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 390px; height: 1860px; box-sizing: border-box; display: flex; flex-direction: column; background: #EEF2F4; color: #10222C; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 14px; line-height: 20px">
+
+<header style="background: #0C2C3A; color: #FFFFFF; padding: 12px 20px 20px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<div style="font-family: Geologica, sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 0.14em">TEMA</div>
+<div role="group" aria-label="Language" style="display: flex; gap: 2px; background: rgba(255,255,255,0.1); border-radius: 12px; padding: 2px">
+<sc-for list="{{langs}}" as="l" hint-placeholder-count="3">
+<button type="button" onClick="{{l.pick}}" aria-pressed="{{l.on}}" style="min-width: 44px; height: 44px; border-radius: 10px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 500; background: {{l.bg}}; color: {{l.fg}}">{{l.code}}</button>
+</sc-for>
+</div>
+</div>
+<h1 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 26px; line-height: 32px">{{t.h1}}</h1>
+<div style="font-size: 13px; line-height: 18px; color: #B4C8D1">{{t.period}}</div>
+</header>
+
+<sc-if value="{{isKk}}" hint-placeholder-val="{{false}}">
+<div style="background: #FFE7C2; color: #6E3D00; font-size: 12px; line-height: 16px; padding: 8px 20px">{{t.draft}}</div>
+</sc-if>
+
+<main style="padding: 16px; display: flex; flex-direction: column; gap: 16px">
+
+<section style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 16px; line-height: 22px">{{t.funnelH}}</h2>
+<div role="img" aria-label="{{funnelAria}}" style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{stages}}" as="g" hint-placeholder-count="7">
+<div style="display: flex; flex-direction: column; gap: 3px">
+<div style="display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; line-height: 18px"><span style="font-weight: 600">{{g.name}}</span><span style="font-family: Geologica, sans-serif; font-weight: 600">{{g.n}}</span></div>
+<div style="height: 12px; background: #E6EBEE; border-radius: 3px"><div style="height: 12px; width: {{g.w}}%; background: #0C2C3A; border-radius: 3px"></div></div>
+<div style="font-size: 12px; line-height: 16px; color: #4F616B">{{g.sub}}</div>
+</div>
+</sc-for>
+</div>
+<div style="font-size: 13px; line-height: 18px; background: #EEF2F4; border-radius: 10px; padding: 10px 12px">{{t.closed}}</div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 16px; line-height: 22px">{{t.moneyH}}, {{t.unit}}</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; line-height: 16px; color: #26353D">
+<span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 22px; height: 10px; border: 1.5px solid #0C2C3A; box-sizing: border-box; border-radius: 2px; background: repeating-linear-gradient(135deg, #FFFFFF 0 4px, #9DB3BD 4px 6px)"></span>{{t.legExp}}</span>
+<span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 22px; height: 10px; background: #0C2C3A; border-radius: 2px"></span>{{t.legConf}}</span>
+</div>
+<sc-for list="{{money}}" as="m" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="font-size: 13.5px; line-height: 18px; font-weight: 600">{{m.name}}</div>
+<div style="display: flex; align-items: center; gap: 8px">
+<div style="flex: 1; min-width: 0"><div style="height: 12px; width: {{m.we}}%; border: 1.5px solid #0C2C3A; box-sizing: border-box; border-radius: 3px; background: repeating-linear-gradient(135deg, #FFFFFF 0 4px, #9DB3BD 4px 6px)"></div></div>
+<span style="width: 34px; text-align: end; font-family: Geologica, sans-serif; font-weight: 600; font-size: 13px">{{m.e}}</span>
+</div>
+<div style="display: flex; align-items: center; gap: 8px">
+<div style="flex: 1; min-width: 0"><div style="height: 12px; width: {{m.wc}}%; background: #0C2C3A; border-radius: 3px"></div></div>
+<span style="width: 34px; text-align: end; font-family: Geologica, sans-serif; font-weight: 600; font-size: 13px">{{m.c}}</span>
+</div>
+</div>
+</sc-for>
+<div style="display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid #E6EBEE; padding-top: 10px; font-size: 13px; line-height: 18px"><span>{{t.sum}}</span><span style="font-family: Geologica, sans-serif; font-weight: 600; white-space: nowrap">{{t.sumV}}</span></div>
+</section>
+
+<section style="background: #FFFFFF; border: 1px solid #D5DDE1; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-family: Geologica, sans-serif; font-weight: 600; font-size: 16px; line-height: 22px">{{t.whyH}}</h2>
+<sc-for list="{{why}}" as="w" hint-placeholder-count="4">
+<div style="display: flex; flex-direction: column; gap: 3px">
+<div style="display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; line-height: 18px"><span>{{w.name}}</span><span style="font-family: Geologica, sans-serif; font-weight: 600">{{w.n}}</span></div>
+<div style="height: 8px; background: #E6EBEE; border-radius: 3px"><div style="height: 8px; width: {{w.w}}%; background: #8A2A08; border-radius: 3px"></div></div>
+</div>
+</sc-for>
+</section>
+
+<section style="background: #0C2C3A; color: #FFFFFF; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: #B4C8D1">{{t.timeH}}</h2>
+<div style="font-family: Geologica, sans-serif; font-weight: 600; font-size: 30px; line-height: 36px; color: #F2B233">{{t.timeBig}}</div>
+<div style="font-size: 14px; line-height: 20px">{{t.timeSub}}</div>
+<div style="font-size: 12px; line-height: 17px; color: #B4C8D1; border-top: 1px solid rgba(255,255,255,0.18); padding-top: 8px; margin-top: 4px">{{t.timeNote}}</div>
+</section>
+
+<div style="font-size: 12px; line-height: 16px; color: #4F616B; text-align: center">{{t.demo}}</div>
+</main>
+
+<nav aria-label="Sections" style="margin-top: auto; background: #FFFFFF; border-top: 1px solid #D5DDE1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 8px 10px">
+<a href="Main.dc.html" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 500; color: #4F616B">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h14M4 11h14M4 16h9"/></svg>
+{{t.tab1}}</a>
+<a href="Pipeline.dc.html" aria-current="page" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 600; color: #0C2C3A">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h16l-6 7v5l-4 1v-6z"/></svg>
+{{t.tab2}}</a>
+<a href="Topics.dc.html" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 500; color: #4F616B">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h14v4H4zM4 13h14v4H4z"/></svg>
+{{t.tab3}}</a>
+<a href="Log.dc.html" style="min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 500; color: #4F616B">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V6zM8 11l2.2 2.2L14 9.5"/></svg>
+{{t.tab4}}</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lang":{"editor":"enum","options":["ru","en","kk"],"default":"ru"},"$preview":{"width":390,"height":1860}}'>
+class Component extends DCLogic {
+  componentDidMount() { try { const l = window.localStorage.getItem('tema.lang'); if (l) this.setState({ lang: l }); } catch (e) {} }
+  pick(l) { try { window.localStorage.setItem('tema.lang', l); } catch (e) {} this.setState({ lang: l }); }
+  renderVals() {
+    const s = this.state || {};
+    const lang = s.lang || this.props.lang || 'ru';
+    const i = { en: 0, ru: 1, kk: 2 }[lang] ?? 1;
+    const L = (a) => a[i];
+    const num = (x) => (lang === 'en' ? x.toFixed(1) : x.toFixed(1).replace('.', ','));
+    const D = {
+      draft: ['', '', 'Қазақша аударма — жоба нұсқа, адам тексеруі қажет.'],
+      h1: ['Pipeline and money', 'Воронка и деньги', 'Воронка және ақша'],
+      period: ['Q4 2026 · all companies', 'IV квартал 2026 · все компании', '2026 ж. IV тоқсан · барлық компаниялар'],
+      funnelH: ['Where the topics are now', 'Где сейчас темы', 'Тақырыптар қазір қайда'],
+      closed: ['Closed with a stated reason: 27. Every author saw the reason.', 'Закрыто с указанной причиной: 27. Каждый автор её увидел.', 'Себебі көрсетіліп жабылғаны: 27. Әр автор себебін көрді.'],
+      moneyH: ['Money by company', 'Деньги по компаниям', 'Компаниялар бойынша ақша'],
+      unit: ['₸ bn', 'млрд ₸', 'млрд ₸'],
+      legExp: ['Expected, weighted by probability', 'Ожидаемые, взвешены по вероятности', 'Күтілетін, ықтималдықпен салмақталған'],
+      legConf: ['Confirmed by finance', 'Подтверждены финансами', 'Қаржы қызметі растаған'],
+      sum: ['Total: expected / confirmed', 'Итого: ожидаемые / подтверждённые', 'Барлығы: күтілетін / расталған'],
+      sumV: ['18.6 / 3.4', '18,6 / 3,4', '18,6 / 3,4'],
+      whyH: ['Why topics were rejected', 'Почему темы отклоняли', 'Тақырыптар неге қабылданбады'],
+      timeH: ['Leadership time', 'Время руководства', 'Басшылық уақыты'],
+      timeBig: ['≈ 47 h a month', '≈ 47 ч в месяц', 'айына ≈ 47 сағ'],
+      timeSub: ['back to the top executive; 138 h across all leaders', 'возвращается первому руководителю; 138 ч у всех руководителей', 'бірінші басшыға қайтады; барлық басшыларда 138 сағ'],
+      timeNote: ['A model, not a measurement: 30 topics a month, 60% closed without a meeting. The first month of the pilot gives real numbers.', 'Это модель, а не замер: 30 тем в месяц, 60% закрываются без совещания. Реальные цифры даст первый месяц пилота.', 'Бұл өлшем емес, модель: айына 30 тақырып, 60%-ы жиналыссыз жабылады. Нақты сандарды пилоттың алғашқы айы береді.'],
+      demo: ['Demo data. All names and numbers are fictional.', 'Демо-данные. Все названия и цифры вымышлены.', 'Демо деректер. Барлық атаулар мен сандар ойдан алынған.'],
+      tab1: ['Today', 'Сегодня', 'Бүгін'],
+      tab2: ['Pipeline', 'Воронка', 'Воронка'],
+      tab3: ['Topics', 'Темы', 'Тақырыптар'], tab4: ['Log', 'Журнал', 'Журнал'],
+    };
+    const t = {}; for (const k in D) t[k] = D[k][i];
+    const S = [
+      [['Submitted', 'Подано', 'Берілді'], 64, 1],
+      [['With the curator', 'У куратора', 'Кураторда'], 58, 3],
+      [['Department review', 'Экспертиза департамента', 'Департамент сараптамасы'], 31, 8],
+      [['Decision', 'Решение', 'Шешім'], 22, 4],
+      [['In progress', 'В работе', 'Жұмыста'], 14, 21],
+      [['Deal signed', 'Сделка подписана', 'Мәміле жасалды'], 9, 30],
+      [['Money received', 'Деньги получены', 'Ақша түсті'], 5, 0],
+    ];
+    const stages = S.map((g, n) => {
+      const next = S[n + 1];
+      const p = next ? Math.round((next[1] / g[1]) * 100) : 0;
+      const sub = next
+        ? L([p + '% move on · median ' + g[2] + ' days here', 'дальше идут ' + p + '% · медиана ' + g[2] + ' дн. на этапе', p + '% әрі өтеді · кезеңде медиана ' + g[2] + ' күн'])
+        : L(['confirmed by finance, not by the author', 'подтверждают финансы, а не автор', 'автор емес, қаржы қызметі растайды']);
+      return { name: L(g[0]), n: g[1], w: Math.round((g[1] / 64) * 100), sub };
+    });
+    const funnelAria = stages.map((g) => g.name + ' ' + g.n).join(', ');
+    const money = [
+      [['Mining and metals group', 'Горно-металлургическая группа', 'Тау-кен металлургия тобы'], 7.9, 0.9],
+      [['Construction group', 'Строительная группа', 'Құрылыс тобы'], 5.2, 1.6],
+      [['Gold mining company', 'Золотодобывающая компания', 'Алтын өндіруші компания'], 4.4, 0.7],
+      [['Holding, not assigned', 'Холдинг, без компании', 'Холдинг, компаниясыз'], 1.1, 0.2],
+    ].map((m) => ({ name: L(m[0]), e: num(m[1]), c: num(m[2]), we: Math.round((m[1] / 7.9) * 100), wc: Math.round((m[2] / 7.9) * 100) }));
+    const why = [
+      [['Economics not proven', 'Экономика не подтверждена', 'Экономикасы расталмаған'], 11],
+      [['Not enough documents', 'Не хватает документов', 'Құжаттар жеткіліксіз'], 8],
+      [['Outside the holding\'s strategy', 'Вне стратегии холдинга', 'Холдинг стратегиясынан тыс'], 5],
+      [['Other reasons', 'Другие причины', 'Басқа себептер'], 3],
+    ].map((w) => ({ name: L(w[0]), n: w[1], w: Math.round((w[1] / 11) * 100) }));
+    const langs = ['ru', 'en', 'kk'].map((c) => ({ code: c.toUpperCase(), on: c === lang, bg: c === lang ? '#FFFFFF' : 'transparent', fg: c === lang ? '#0C2C3A' : '#D3E0E6', pick: () => this.pick(c) }));
+    return { t, langs, stages, funnelAria, money, why, isKk: lang === 'kk' };
+  }
+}
+</script>
+</body>
+</html>

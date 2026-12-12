@@ -50,6 +50,7 @@ until the owner approves the plan.**
 | Pilot design | `docs/PILOT.md` |
 | Time-savings model | `docs/TIME_SAVINGS.md` |
 | UX/UI concept and link to the clickable canvas | `docs/UX.md` |
+| Clickable prototype site (design tooling, not application code) | `design/prototype/` |
 | Russian overview for the owner | `docs/ru/OBZOR.md` |
 
 ## Skills
