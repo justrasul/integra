@@ -290,3 +290,34 @@ Must fix:
 - Map onto the existing tokens: navy to ink-900 #0C2C3A, lime to amber #F2B233, Inter to Geologica (display) plus IBM Plex Sans, Roboto Mono to IBM Plex Mono. Collapse the 16 greys, hairlines and surfaces into the existing text, text-2, muted, line, line-soft, canvas and surface tokens, and add warn and neutral states.
 - Replace both 'неизменяемый' phrases with tamper-evident wording.
 
+
+## Co-brand round, 2026-12-12
+
+The owner asked for a "Powered by" lockup with the parent brand of the holding, using its logo and
+colour "a little". The owner supplied the logo. Per rule 6 the parent brand is not named here; the
+logo files live in `docs/private/brand/` (git-ignored) and reach the app only through deployment
+configuration.
+
+Facts measured from the supplied logo: a single colour, navy #0A214F, on 100% of opaque pixels, plus
+a white version. Contrast of the navy on white is 15.63:1; on the existing amber #F2B233 it is
+8.33:1; against the existing ink #0C2C3A it is 1.07:1, so the navy can stand in for ink without a
+second dark colour.
+
+Juice generated three variants built on direction D (`reference_ids: gen_xg8bv_BIYRgTGw6bsv3TF2kf`),
+with the logo as an image input. Measured with Playwright and Chromium on 2026-12-12:
+
+| Shown to owner as | Generation | Text below WCAG AA | Text under 12 px | Page width at 390 px viewport | Page errors |
+|---|---|---|---|---|---|
+| A | `gen_-K2-3N2L731AU3c1e6MIJK0n` | 0 of 264 | 0 | 390 (no horizontal scroll) | 0 |
+| B | `gen_y-5UT5als1W3xJY8Oh0PKowh` | 0 of 246 | 0 | 788 (scrolls) | 0 |
+| C | `gen_qHmdlToN_tdKcG6Q5YyByCYx` | 0 of 204 | 0 | 485 (scrolls) | 0 |
+
+None uses «неизменяемый»; all describe the log as protected from unnoticed changes. All keep
+expected money hatched and labelled weighted, and confirmed money solid, in separate columns.
+
+Recommended: A. Still to fix when it is built into the app, from the earlier judging of D:
+
+- the four-colour Tema-meter bar and the verdict-like chip («Высокий потенциал») give way to the
+  band track with text labels from versioned configuration;
+- Google Fonts links in the mock-ups give way to the self-hosted fonts already in the app;
+- the signal colour stays an owner decision: lime #F4FF3D from D, or the existing amber #F2B233.
