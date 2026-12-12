@@ -1,6 +1,6 @@
 # ADR 0005 — Media storage and document parsing
 
-- **Status:** Proposed — pending owner approval
+- **Status:** Accepted — owner approved the plan on 2026-12-12
 - **Date:** 2026-12-12
 - **Evidence:** [`research/05-document-parsing-ocr.md`](../research/05-document-parsing-ocr.md), [`research/03-kazakhstan-law-and-hosting.md`](../research/03-kazakhstan-law-and-hosting.md) §5
 

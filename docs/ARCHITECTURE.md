@@ -1,6 +1,6 @@
 # TEMA — Architecture
 
-Status: **draft for owner approval** (Stage −1). Decisions are recorded in [`adr/`](adr/); this
+Status: **approved 2026-12-12**; implemented from Stage 0. Decisions are recorded in [`adr/`](adr/); this
 document shows how they fit together. Evidence is in [`RESEARCH.md`](RESEARCH.md).
 
 ## 1. Shape in one paragraph

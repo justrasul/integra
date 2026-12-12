@@ -5,6 +5,14 @@ People are referred to by role. Real company names are kept out of the repositor
 git-ignored `docs/private/` folder and, at runtime, in the deployment's dictionaries.
 "Delegated" means the owner asked the team to propose a default that can be changed quickly.
 
+## 2026-12-12 — plan approved, Stage 0 started
+
+The owner replied «Короче, полный газ!» ("In short, full throttle!") to the question whether the
+Stage −1 plan is approved. Recorded as **approval of the plan as proposed**: the roadmap, the eleven
+ADRs and the draft configuration in `PRODUCT.md` §9 (values stay "draft — to be approved" until the
+owner or the named role approves each one). Stage 0 starts. If the owner meant something narrower,
+this entry is the point to correct.
+
 ## 2026-12-12 — first answers (voice note, Russian)
 
 | # | Question | Answer | Consequence for the design |

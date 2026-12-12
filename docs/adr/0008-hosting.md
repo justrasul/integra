@@ -1,6 +1,6 @@
 # ADR 0008 — Hosting: portable containers in Kazakhstan, cloud now, own servers later
 
-- **Status:** Proposed — pending owner approval
+- **Status:** Accepted — owner approved the plan on 2026-12-12
 - **Date:** 2026-12-12
 - **Evidence:** [`research/03-kazakhstan-law-and-hosting.md`](../research/03-kazakhstan-law-and-hosting.md) §1, §6, §9
 

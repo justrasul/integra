@@ -1,6 +1,6 @@
 # ADR 0002 — Intake channels: web form first, WhatsApp as a prepared second channel
 
-- **Status:** Proposed — pending owner approval
+- **Status:** Accepted — owner approved the plan on 2026-12-12
 - **Date:** 2026-12-12
 - **Evidence:** [`research/01-whatsapp-cloud-api.md`](../research/01-whatsapp-cloud-api.md), [`research/03-kazakhstan-law-and-hosting.md`](../research/03-kazakhstan-law-and-hosting.md) §6
 

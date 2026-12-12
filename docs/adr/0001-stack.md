@@ -1,6 +1,6 @@
 # ADR 0001 — Technology stack
 
-- **Status:** Proposed — pending owner approval
+- **Status:** Accepted — owner approved the plan on 2026-12-12
 - **Date:** 2026-12-12
 - **Evidence:** [`DEPENDENCIES.md`](../DEPENDENCIES.md) (versions, licences, maintenance and advisories checked 2026-12-12)
 

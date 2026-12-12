@@ -1,6 +1,6 @@
 # TEMA — Roadmap
 
-Status: **draft for owner approval**. No calendar dates until the owner answers question 12
+Status: **approved 2026-12-12**. No calendar dates until the owner answers question 12
 (pilot deadline, budget, sign-off). Stages are vertical slices: each ends with a working
 end-to-end scenario, tests, seed data with fictional topics, and a Russian demo walkthrough.
 
@@ -13,7 +13,7 @@ end-to-end scenario, tests, seed data with fictional topics, and a Russian demo 
 5. `docs/ru/OBZOR.md` updated; `docs/ARCHITECTURE.md` and `docs/DATA_MODEL.md` match the code.
 6. A Russian demo script in `docs/ru/demo/` that the owner can follow by clicking.
 
-## Stage −1 — Research and plan (current)
+## Stage −1 — Research and plan (done; approved 2026-12-12)
 
 | Deliverable | State |
 |---|---|
@@ -22,6 +22,7 @@ end-to-end scenario, tests, seed data with fictional topics, and a Russian demo 
 | Nine project skills in `.claude/skills/` | Done |
 | Product, architecture, data model, eleven ADRs, pilot design, roadmap, time-savings model | Done — proposed |
 | Owner answers to the 12 questions | Received 2026-12-12; open items listed in `OWNER_DECISIONS.md` |
+| Plan approval | Approved 2026-12-12 |
 | UX/UI concept: thirteen clickable screens, phone and desktop (`docs/UX.md`), published as a prototype site (`design/prototype/`) | Done — awaiting owner feedback |
 | Speech-to-text bake-off on 20–30 real anonymised voice notes | **Blocked: needs audio from the owner** |
 | OCR bake-off on typical documents | **Blocked: needs sample documents** |
@@ -29,7 +30,7 @@ end-to-end scenario, tests, seed data with fictional topics, and a Russian demo 
 
 Exit: the owner approves the plan and the proposed ADRs (or changes them).
 
-## Stage 0 — Skeleton
+## Stage 0 — Skeleton (current)
 
 Goal: an empty but real system — sign in, roles, dictionaries, audit log, three languages.
 

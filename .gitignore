@@ -3,3 +3,16 @@ docs/private/
 
 # Build output of the clickable prototype site
 design/prototype/dist/
+
+# Application
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+.data/
+test-results/
+playwright-report/
+coverage/

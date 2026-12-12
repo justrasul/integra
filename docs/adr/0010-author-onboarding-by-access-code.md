@@ -1,6 +1,6 @@
 # ADR 0010 — Author onboarding by issued access code
 
-- **Status:** Proposed — pending owner approval
+- **Status:** Accepted — owner approved the plan on 2026-12-12
 - **Date:** 2026-12-12
 - **Evidence:** owner decision 3 in [`OWNER_DECISIONS.md`](../OWNER_DECISIONS.md)
 

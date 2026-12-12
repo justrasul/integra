@@ -1,6 +1,6 @@
 # TEMA — Data Model
 
-Status: **draft for owner approval** (Stage −1). Logical model; physical schema and migrations are
+Status: **approved 2026-12-12**; implemented from Stage 0. Logical model; physical schema and migrations are
 written in Stage 0 after the stack ADR is approved.
 
 ## 1. Conventions

@@ -1,6 +1,6 @@
 # ADR 0006 — Permissions: one typed policy module, database row-level security as the backstop
 
-- **Status:** Proposed — pending owner approval
+- **Status:** Accepted — owner approved the plan on 2026-12-12
 - **Date:** 2026-12-12
 - **Evidence:** [`research/07-audit-log-authz-auth.md`](../research/07-audit-log-authz-auth.md) §5–7
 

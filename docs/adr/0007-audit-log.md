@@ -1,6 +1,6 @@
 # ADR 0007 — Audit log: tamper-evident, externally witnessed, honest about its limits
 
-- **Status:** Proposed — pending owner approval
+- **Status:** Accepted — owner approved the plan on 2026-12-12
 - **Date:** 2026-12-12
 - **Evidence:** [`research/07-audit-log-authz-auth.md`](../research/07-audit-log-authz-auth.md) §1–4, §7
 

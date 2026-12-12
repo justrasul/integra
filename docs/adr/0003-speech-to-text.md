@@ -1,6 +1,6 @@
 # ADR 0003 — Speech-to-text: an interface now, an engine only after the bake-off
 
-- **Status:** Proposed — pending owner approval. **The engine choice is deliberately open.**
+- **Status:** Accepted — owner approved the plan on 2026-12-12. **The engine choice is deliberately open.**
 - **Date:** 2026-12-12
 - **Evidence:** [`research/02-speech-to-text.md`](../research/02-speech-to-text.md), [`research/03-kazakhstan-law-and-hosting.md`](../research/03-kazakhstan-law-and-hosting.md) §5–6
 

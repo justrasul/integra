@@ -1,6 +1,6 @@
 # ADR 0011 — Tema-meter: criteria from the model, totals from code, people never scored by AI
 
-- **Status:** Proposed — pending owner approval
+- **Status:** Accepted — owner approved the plan on 2026-12-12
 - **Date:** 2026-12-12
 - **Evidence:** [`research/04-llm-scoring-evals-security.md`](../research/04-llm-scoring-evals-security.md), [`research/03-kazakhstan-law-and-hosting.md`](../research/03-kazakhstan-law-and-hosting.md) §4
 

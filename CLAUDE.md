@@ -4,8 +4,8 @@ TEMA is the single protocol through which business proposals enter a Kazakhstan 
 voice and files, structured card, advisory AI score (Tema-meter), routing, transparent pipeline,
 immutable-by-evidence log, money and ratings.
 
-**Current stage: −1 (research and plan) — awaiting owner approval. Do not write application code
-until the owner approves the plan.**
+**Current stage: 0 (skeleton).** The owner approved the plan on 2026-12-12 (`docs/OWNER_DECISIONS.md`).
+Work in vertical slices; each stage ends with the acceptance criteria in `docs/ROADMAP.md` met.
 
 ## Language protocol (strict)
 

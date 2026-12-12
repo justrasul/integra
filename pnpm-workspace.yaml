@@ -1,0 +1,19 @@
+# Supply-chain settings (docs/DEPENDENCIES.md, "Supply-chain policy"). Applies locally and in CI.
+packages:
+  - .
+# Versions younger than 7 days are not installed (minutes).
+minimumReleaseAge: 10080
+# Dependency build scripts are denied unless listed in allowBuilds with a reason.
+strictDepBuilds: true
+allowBuilds:
+  # Native image library pulled in optionally by Next.js; image optimisation is disabled, no build needed.
+  sharp: false
+  # Prebuilt platform binaries arrive as optional packages; their install scripts are not needed.
+  esbuild: false
+  "@swc/core": false
+  "@parcel/watcher": false
+# An update that loses provenance compared with the previous version is blocked.
+trustPolicy: no-downgrade
+# No git or tarball URLs anywhere in the dependency tree.
+blockExoticSubdeps: true
+saveExact: true

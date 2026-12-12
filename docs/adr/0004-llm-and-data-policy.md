@@ -1,6 +1,6 @@
 # ADR 0004 — Language models and the AI data policy
 
-- **Status:** Proposed — pending owner approval
+- **Status:** Accepted — owner approved the plan on 2026-12-12
 - **Date:** 2026-12-12
 - **Evidence:** [`research/04-llm-scoring-evals-security.md`](../research/04-llm-scoring-evals-security.md), [`research/03-kazakhstan-law-and-hosting.md`](../research/03-kazakhstan-law-and-hosting.md) §4 and §6, [`research/10-llm-cost-routing.md`](../research/10-llm-cost-routing.md)
 

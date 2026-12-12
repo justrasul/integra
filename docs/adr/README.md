@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-All records are **proposed — pending owner approval**. A record is changed by adding a new one that
+All records are **accepted** (owner approved the plan on 2026-12-12). A record is changed by adding a new one that
 supersedes it, never by rewriting history.
 
 | # | Decision | One line |
