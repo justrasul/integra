@@ -17,12 +17,14 @@ end-to-end scenario, tests, seed data with fictional topics, and a Russian demo 
 
 | Deliverable | State |
 |---|---|
-| `docs/RESEARCH.md` and `docs/research/*` with sources and dates | In this change |
-| `docs/DEPENDENCIES.md` with licence, release and advisory checks | In this change |
-| Project skills in `.claude/skills/` | In this change |
-| Product, architecture, data model, ADRs, roadmap, time-savings model | In this change |
+| `docs/RESEARCH.md` and ten topic files with sources and dates | Done |
+| `docs/DEPENDENCIES.md` with licence, release and advisory checks | Done |
+| Nine project skills in `.claude/skills/` | Done |
+| Product, architecture, data model, eleven ADRs, pilot design, roadmap, time-savings model | Done — proposed |
+| Owner answers to the 12 questions | Received 2026-12-12; open items listed in `OWNER_DECISIONS.md` |
 | Speech-to-text bake-off on 20–30 real anonymised voice notes | **Blocked: needs audio from the owner** |
-| Owner answers to the 12 questions | **Waiting** |
+| OCR bake-off on typical documents | **Blocked: needs sample documents** |
+| Lawyers' answers to the compliance questions | **Not started: needs the holding's counsel** |
 
 Exit: the owner approves the plan and the proposed ADRs (or changes them).
 

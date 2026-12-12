@@ -1,0 +1,62 @@
+# ADR 0006 — Permissions: one typed policy module, database row-level security as the backstop
+
+- **Status:** Proposed — pending owner approval
+- **Date:** 2026-12-12
+- **Evidence:** [`research/07-audit-log-authz-auth.md`](../research/07-audit-log-authz-auth.md) §5–7
+
+## Context
+
+Access depends on four things at once: role, holding company, confidentiality level, and the
+person's relation to the topic (author, curator of the line, assignee, declared conflict). Two rules
+are relational and safety-critical: a person with a conflict cannot decide, and two keys must come
+from two different people.
+
+Research compared policy engines (Cerbos, OpenFGA, Casbin, Cedar, CASL and others). Cerbos fits
+best among external engines because it can turn a policy into a database filter for list screens.
+Several alternatives fell away: one open-source engine was archived in October 2026, others cannot
+filter lists efficiently. For authentication, Auth.js has been folded into Better Auth; Better Auth
+is active but has a long advisory history and its two-factor step does not cover sign-ins that come
+through single sign-on; Keycloak is the mature self-hosted identity provider but has no built-in
+phone or magic-link sign-in.
+
+## Decision
+
+1. **Authorisation starts as one in-process, typed policy module** with two functions used
+   everywhere: `can(actor, action, resource)` for a single decision and `scope(actor, action)` that
+   returns a database filter for lists. Policies are plain code with a table-driven test for every
+   role × action × scope combination, reviewed like any other change. At pilot size (a handful of
+   roles, tens of users) this is easier to reason about and audit than a separate policy service.
+2. **The module's interface is engine-neutral.** If policy changes must be made without a release, or
+   the number of rules outgrows code, the same two functions can be backed by a Cerbos sidecar. This
+   is a planned upgrade path, not a rewrite.
+3. **PostgreSQL row-level security is the backstop** for the two rules that must never fail: company
+   isolation and the confidentiality ceiling. Every request sets the actor's companies and maximum
+   level on the transaction; even a bug in application code cannot read across companies.
+4. **Relational rules are enforced in the database as well as in code:** no decision without a
+   conflict declaration; no decision by a person with an open conflict; second key from a different person.
+5. **Authentication.** Staff sign in through the holding's identity provider (OpenID Connect) once it
+   is connected in Stage 5; until then with local accounts and mandatory two-factor. Authors are
+   onboarded by access code (ADR 0010) and sign in with a passkey, or a password plus a one-time code.
+   Sessions are stored in the database and revocable.
+6. **Library choice:** Better Auth, pinned to an exact version, with the minimum set of plugins and a
+   dependency-update review on every advisory; the second factor for staff is enforced by the
+   identity provider's own policy, because the library's step does not cover single sign-on.
+   **Fallback:** Keycloak as a dedicated identity provider if the security service requires one.
+7. **Administrative separation of duties:** the protocol office edits dictionaries and configuration
+   but not decisions or the log; the auditor reads everything and changes nothing; database
+   administrator access is itself logged off-host.
+
+## Consequences
+
+- Permission logic is in one place and fully covered by tests that read like the access matrix.
+- Row-level security requires discipline with connection pooling (the scope is set per transaction);
+  this is covered by an integration test that tries to cross companies and must fail.
+- Choosing an in-process module over the research's first recommendation (Cerbos) trades run-time
+  policy editing for simplicity. The owner said to start small and change fast; this is the small start.
+
+## Alternatives considered
+
+- **Cerbos from day one:** stronger for large rule sets; adds a service to deploy, and its adapter
+  for our query builder is young and needs a spike first.
+- **Role checks scattered in handlers:** the usual source of access bugs; rejected.
+- **Row-level security alone:** cannot express relational rules such as conflicts and two keys readably.
