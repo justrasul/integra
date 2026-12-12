@@ -21,6 +21,7 @@
     "test:watch": "vitest",
     "test:access": "vitest run tests/access-",
     "e2e": "playwright test --trace off",
+    "e2e:prepare": "tsx e2e/support/prepare.ts",
     "db:bootstrap": "tsx src/cli/db-bootstrap.ts",
     "db:migrate": "tsx src/cli/db-migrate.ts",
     "db:seed": "tsx src/cli/seed.ts",

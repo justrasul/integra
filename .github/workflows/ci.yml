@@ -117,3 +117,87 @@ jobs:
 
       - name: Production build
         run: pnpm build
+
+  e2e:
+    name: end-to-end (Playwright, Chromium)
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 30
+    # The run creates, uses and drops only the database tema_e2e (e2e/support/env.ts points every role
+    # URL below at it); the servers it starts get their own APP_BASE_URL, demo mode and witness directory.
+    env:
+      DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5433/postgres?sslmode=disable
+      DATABASE_OWNER_URL: postgres://tema_owner:owner-ci@localhost:5433/tema?sslmode=disable
+      DATABASE_APP_URL: postgres://tema_app:app-ci@localhost:5433/tema?sslmode=disable
+      DATABASE_AUTH_URL: postgres://tema_auth:auth-ci@localhost:5433/tema?sslmode=disable
+      DATABASE_AUDITOR_URL: postgres://tema_auditor:auditor-ci@localhost:5433/tema?sslmode=disable
+      APP_BASE_URL: http://localhost:3100
+      TEMA_DEPLOYMENT: test
+      TEMA_DEMO: "1"
+      AUDIT_WITNESS_DIR: .data/witness
+    steps:
+      - name: Check out the commit (plain git, read-only token)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Install Node.js (checksum-pinned)
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/node.tar.xz" "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"
+          echo "${NODE_SHA256}  $RUNNER_TEMP/node.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/node"
+          tar -xJf "$RUNNER_TEMP/node.tar.xz" -C "$RUNNER_TEMP/node" --strip-components=1
+          echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
+
+      - name: Install pnpm
+        run: |
+          npm install -g --ignore-scripts "pnpm@${PNPM_VERSION}"
+          node --version
+          pnpm --version
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate a throwaway auth secret
+        run: |
+          secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$secret"
+          echo "AUTH_SECRET=$secret" >> "$GITHUB_ENV"
+
+      # The browser build Playwright pins for the locked @playwright/test version, and its system
+      # libraries (apt). Downloaded by Playwright itself; no third-party action.
+      - name: Install Playwright's Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Production build
+        run: pnpm build
+
+      # Two servers, started by Playwright: the production build (next start, port 3100) after the
+      # tema_e2e database is prepared, and a development server (port 3101) for the pseudo-locale
+      # smoke test (pseudo-locales do not exist in production builds).
+      - name: End-to-end tests
+        env:
+          E2E_SKIP_BUILD: "1"
+        run: pnpm e2e
+
+      - name: Failure context (accessibility snapshot and error of each failed test)
+        if: failure()
+        run: |
+          find test-results/e2e -name 'error-context.md' -print -exec cat {} \; 2>/dev/null || true
