@@ -5,8 +5,9 @@ Created 2026-12-12. All data on the screens is fictional; no real people or comp
 
 Clickable canvas (private to the owner): https://claude.ai/artifact/7YxKr9u4VLB3AQKcjYc9Fq
 
-The canvas is a design artefact, not application code. Its nine screens are phone-first (390 px wide),
-interactive in Play mode, and switch between Russian, English and Kazakh. The preview opens in Russian
+The canvas is a design artefact, not application code. It holds thirteen screens: eleven phone-first
+(390 px wide) and two desktop workspaces. All are interactive in Play mode and switch between Russian,
+English and Kazakh. The preview opens in Russian
 for the owner's review; the product default locale stays English (see `OWNER_DECISIONS.md`). The
 Kazakh copy is a draft and is labelled as such on every screen.
 
@@ -23,6 +24,10 @@ Kazakh copy is a draft and is labelled as such on every screen.
 | 7 | Here is how we understood you | Author | Card built by AI with a source for every field; uncertain number is asked back; nothing is submitted before confirmation | IN-9, TM-4, TM-5 |
 | 8 | My topics | Author | Stage, owner and deadline; what is needed from the author; a rejection with reason, comment, who and when | DB-3, SEC-2 |
 | 9 | Messenger bot | Author (Stage 2) | Closed workflow: the bot refuses general questions and offers its three actions | ADR 0002 |
+| 10 | All topics | Executive, curator | One registry with search by title or number and filters: needs my decision, stuck, closed | PL-1, DB-1 |
+| 11 | Log | Executive, auditor | Chain status, checkpoint copies, "check now"; decisions, views and changes with previous values; honest wording: tamper-evident, not immutable | SEC-1, ADR 0007 |
+| 12 | Curator workspace (desktop) | Curator | Queue as a table sorted by deadline, never by score; side panel with the ask, flags, Tema-meter summary and the four actions: take, rework, reject, escalate | DB-2, PL-5 |
+| 13 | Protocol office (desktop) | Chief of staff | AI suggests a route with its reason and a person confirms it; access codes are issued and tracked; SLAs, bands, weights and the two-key threshold shown as a versioned draft | RT, SEC-5, PRODUCT §9 |
 
 ## Design decisions
 
@@ -38,10 +43,14 @@ Kazakh copy is a draft and is labelled as such on every screen.
    differ in lightness.
 7. **Layout survives translation.** Buttons wrap, nothing is truncated, logical CSS properties are used
    so right-to-left locales can be added.
+8. **The score never sorts the queue.** Curator queues are ordered by deadline; the Tema-meter band is a
+   column, not a ranking.
+9. **AI never routes.** A route suggestion shows its rule and waits for a person to confirm it.
 
 ## Open points for the owner
 
-- Tab bar has two sections (Today, Pipeline). A registry of all topics and a global log view are not drawn yet.
-- Desktop layouts for the curator, the chief of staff (routing, dictionaries) and the auditor are not drawn yet.
+- Not drawn yet: department expert view, finance confirmer (money received), author ratings and rewards,
+  dictionary editing, and desktop versions of the executive screens.
+- Routing rule numbers on screen 13 are illustrative; the real rules are the routing table in `PILOT.md`.
 - Criterion names follow `BRIEF.md`; band names and all numbers are the draft configuration from `PRODUCT.md` §9.
 - The reward line on screen 8 is a placeholder until the reward model is decided.
