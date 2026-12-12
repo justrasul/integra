@@ -1,9 +1,13 @@
 import { randomBytes } from 'node:crypto';
+import { inject } from 'vitest';
 import { createDb, type Db } from '../../src/platform/db';
 import { createDatabase, dropDatabase, type RoleUrls, withDatabase } from '../../src/platform/dbadmin';
 import { loadDotEnv } from '../../src/platform/env';
 
-export const TEMPLATE_DB = 'tema_test_template';
+/** The migrated template database of the current test run (see tests/global-setup.ts). */
+export function templateDb(): string {
+  return inject('templateDb');
+}
 
 export function testUrls(): { admin: string; roles: RoleUrls } {
   loadDotEnv();
@@ -41,7 +45,7 @@ export interface TestDatabase {
 export async function createTestDatabase(): Promise<TestDatabase> {
   const { admin, roles } = testUrls();
   const name = `tema_test_${randomBytes(6).toString('hex')}`;
-  await createDatabase(admin, name, { template: TEMPLATE_DB });
+  await createDatabase(admin, name, { template: templateDb() });
   const urls: RoleUrls = {
     owner: withDatabase(roles.owner, name),
     app: withDatabase(roles.app, name),
