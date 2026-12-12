@@ -1,0 +1,91 @@
+import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
+import Link from 'next/link';
+import { getTranslations } from 'next-intl/server';
+import { JOIN_CHOICE_COOKIE, parseJoinChoice } from '@/app/_lib/join-choice';
+import { type NavItem, type NavKey, navItems } from '@/app/_lib/nav';
+import { requirePageActor } from '@/app/_lib/session';
+import { PageHeader } from '@/components/PageHeader';
+import { type Actor, can, isStaff } from '@/modules/access';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('nav');
+  return { title: t('home') };
+}
+
+async function StaffHome({ actor }: { actor: Actor }) {
+  const t = await getTranslations('common.home');
+  const tn = await getTranslations('nav');
+  const cards = navItems((action) => can(actor, action)).filter(
+    (item): item is NavItem & { key: Exclude<NavKey, 'home'> } => item.key !== 'home',
+  );
+  return (
+    <>
+      <PageHeader title={t('staffTitle')} subtitle={t('staffIntro')} />
+      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="home-cards">
+        {cards.map((card) => (
+          <li key={card.key}>
+            <Link
+              href={card.href}
+              className="card flex h-full min-h-32 flex-col gap-2 text-text no-underline hover:border-ink-900 hover:text-text"
+              data-testid={`home-card-${card.key}`}
+            >
+              <span className="font-display text-lg font-bold">{tn(card.key)}</span>
+              <span className="text-muted">{t(`cards.${card.key}`)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {cards.length === 0 ? <p className="notice notice-info mt-4">{t('noTools')}</p> : null}
+      <p className="notice notice-info mt-6">{t('intakeNext')}</p>
+    </>
+  );
+}
+
+async function AuthorHome() {
+  const t = await getTranslations('common.home');
+  const ta = await getTranslations('auth.consent');
+  const choice = parseJoinChoice((await cookies()).get(JOIN_CHOICE_COOKIE)?.value);
+  return (
+    <>
+      <PageHeader title={t('authorTitle')} subtitle={t('authorIntro')} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="card" aria-labelledby="next-title">
+          <h2 id="next-title" className="text-lg font-bold">
+            {t('nextTitle')}
+          </h2>
+          <ol className="mt-3 flex list-decimal flex-col gap-2 ps-5 text-text-2">
+            <li>{t('nextStep1')}</li>
+            <li>{t('nextStep2')}</li>
+            <li>{t('nextStep3')}</li>
+          </ol>
+          <p className="notice notice-info mt-4">{t('intakeNextAuthor')}</p>
+        </section>
+        <section className="card" aria-labelledby="consent-title" data-testid="author-consent">
+          <h2 id="consent-title" className="text-lg font-bold">
+            {t('consentTitle')}
+          </h2>
+          <p className="mt-3 text-text-2">{t('consentPersonalData')}</p>
+          <h3 className="mt-4 font-display font-bold">{ta('aiTitle')}</h3>
+          {choice === 'no-ai' ? (
+            <p className="mt-1 text-text-2" data-testid="author-ai-choice" data-choice="no-ai">
+              {t('choiceNoAi')}
+            </p>
+          ) : choice === 'ai' ? (
+            <p className="mt-1 text-text-2" data-testid="author-ai-choice" data-choice="ai">
+              {t('choiceAi')}
+            </p>
+          ) : (
+            <p className="mt-1 text-text-2">{ta('aiNotice')}</p>
+          )}
+          <p className="hint mt-3">{t('changeChoice')}</p>
+        </section>
+      </div>
+    </>
+  );
+}
+
+export default async function HomePage() {
+  const actor = await requirePageActor('/home');
+  return isStaff(actor) ? <StaffHome actor={actor} /> : <AuthorHome />;
+}

@@ -1,0 +1,197 @@
+'use client';
+
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { useActionState, useEffect, useRef, useState } from 'react';
+import type { ActionState } from '@/app/_lib/action-state';
+import { FieldError, FormMessage } from '@/components/FormMessage';
+import { SubmitButton } from '@/components/SubmitButton';
+import { checkCodeAction, joinAction } from './actions';
+
+const IDLE_CODE: ActionState<{ code: string }> = { status: 'idle' };
+const IDLE: ActionState = { status: 'idle' };
+
+export function JoinForm({ minPassword, maxPassword }: { minPassword: number; maxPassword: number }) {
+  const t = useTranslations('auth');
+  const tc = useTranslations('common');
+  const [checked, checkAction] = useActionState(checkCodeAction, IDLE_CODE);
+  const [joined, join] = useActionState(joinAction, IDLE);
+  const [code, setCode] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (checked.status === 'ok' && checked.data) setCode(checked.data.code);
+  }, [checked]);
+
+  useEffect(() => {
+    if (code) nameRef.current?.focus();
+  }, [code]);
+
+  const fields = joined.fields ?? {};
+
+  return (
+    <section className="card mx-auto max-w-xl p-5 sm:p-6" aria-labelledby="join-title">
+      <h1 id="join-title" className="text-2xl font-bold">
+        {code ? t('join.accountTitle') : t('join.title')}
+      </h1>
+      <p className="mt-1 text-muted">{code ? t('join.accountIntro') : t('join.intro')}</p>
+
+      {code === null ? (
+        <form action={checkAction} className="mt-5 flex flex-col gap-4" noValidate data-testid="join-code-form">
+          <FormMessage state={checked} testId="join-code-error" />
+          <div className="field">
+            <label htmlFor="join-code" className="label">
+              {t('join.codeLabel')}
+            </label>
+            <input
+              id="join-code"
+              name="code"
+              type="text"
+              required
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              maxLength={64}
+              aria-describedby="join-code-hint join-code-msg"
+              aria-invalid={checked.fields?.code ? true : undefined}
+              className="input input-mono text-lg"
+              dir="ltr"
+              data-testid="join-code"
+            />
+            <p id="join-code-hint" className="hint">
+              {t('join.codeHint')}
+            </p>
+            <FieldError id="join-code-msg" message={checked.fields?.code} />
+          </div>
+          <SubmitButton pendingText={tc('state.loading')} testId="join-code-submit">
+            {t('join.submit')}
+          </SubmitButton>
+          <p className="text-[0.9375rem]">
+            <Link href="/sign-in">{t('join.haveAccount')}</Link>
+          </p>
+        </form>
+      ) : (
+        <form action={join} className="mt-5 flex flex-col gap-5" noValidate data-testid="join-account-form">
+          <p role="status" className="notice notice-ok flex flex-wrap items-center justify-between gap-2">
+            <span>{t('join.codeAccepted')}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCode(null)}>
+              {t('join.changeCode')}
+            </button>
+          </p>
+          <FormMessage state={joined} testId="join-error" />
+          <input type="hidden" name="code" value={code} />
+
+          <div className="field">
+            <label htmlFor="join-name" className="label">
+              {t('join.nameLabel')}
+            </label>
+            <input
+              ref={nameRef}
+              id="join-name"
+              name="displayName"
+              type="text"
+              required
+              autoComplete="name"
+              maxLength={200}
+              aria-describedby="join-name-hint join-name-msg"
+              aria-invalid={fields.displayName ? true : undefined}
+              className="input"
+              data-testid="join-name"
+            />
+            <p id="join-name-hint" className="hint">
+              {t('join.nameHint')}
+            </p>
+            <FieldError id="join-name-msg" message={fields.displayName} />
+          </div>
+
+          <div className="field">
+            <label htmlFor="join-email" className="label">
+              {t('join.emailLabel')}
+            </label>
+            <input
+              id="join-email"
+              name="email"
+              type="email"
+              required
+              autoComplete="email"
+              inputMode="email"
+              maxLength={320}
+              aria-describedby="join-email-hint join-email-msg"
+              aria-invalid={fields.email ? true : undefined}
+              className="input"
+              dir="ltr"
+              data-testid="join-email"
+            />
+            <p id="join-email-hint" className="hint">
+              {t('join.emailHint')}
+            </p>
+            <FieldError id="join-email-msg" message={fields.email} />
+          </div>
+
+          <div className="field">
+            <label htmlFor="join-password" className="label">
+              {t('join.passwordLabel')}
+            </label>
+            <input
+              id="join-password"
+              name="password"
+              type="password"
+              required
+              autoComplete="new-password"
+              minLength={minPassword}
+              maxLength={maxPassword}
+              aria-describedby="join-password-hint join-password-msg"
+              aria-invalid={fields.password ? true : undefined}
+              className="input"
+              data-testid="join-password"
+            />
+            <p id="join-password-hint" className="hint">
+              {t('join.passwordHint', { min: minPassword })}
+            </p>
+            <FieldError id="join-password-msg" message={fields.password} />
+          </div>
+
+          <fieldset className="flex flex-col gap-3 rounded-[12px] border border-line p-4">
+            <legend className="px-1 font-display text-base font-bold">{t('join.consentTitle')}</legend>
+            <p className="badge badge-warn self-start whitespace-normal">{t('consent.legalDraft')}</p>
+            <label className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                name="consentPersonalData"
+                required
+                aria-describedby="join-consent-msg"
+                aria-invalid={fields.consents ? true : undefined}
+                className="mt-0.5"
+                data-testid="join-consent-personal"
+              />
+              <span>{t('consent.personalData')}</span>
+            </label>
+            <FieldError id="join-consent-msg" message={fields.consents} />
+
+            <div className="mt-2 rounded-[12px] bg-canvas p-3">
+              <h2 className="font-display text-[0.9375rem] font-bold">{t('consent.aiTitle')}</h2>
+              <p className="mt-1 text-text-2">{t('consent.aiNotice')}</p>
+              <label className="mt-3 flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  name="noAi"
+                  aria-describedby="join-no-ai-note"
+                  className="mt-0.5"
+                  data-testid="join-no-ai"
+                />
+                <span>{t('consent.noAi')}</span>
+              </label>
+              <p id="join-no-ai-note" className="hint mt-1 ps-[34px]">
+                {t('consent.noAiNote')}
+              </p>
+            </div>
+          </fieldset>
+
+          <SubmitButton pendingText={t('join.creating')} testId="join-submit">
+            {t('join.create')}
+          </SubmitButton>
+        </form>
+      )}
+    </section>
+  );
+}
