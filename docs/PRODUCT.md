@@ -86,6 +86,7 @@ IDs are stable; the roadmap and tests reference them.
 
 ### Intake (IN)
 - **IN-1** Entry by personal or shared link / QR; the link carries a source code used for attribution only, never for authentication.
+- **IN-0** Access by issued code: the holding gives a person a single-use access code; entering it creates the account automatically. No open self-registration.
 - **IN-2** Two channels on one backend: WhatsApp bot and web form (PWA) with identical steps and wording.
 - **IN-3** Accept a voice note (target ≤ 3 min), text, and attachments (PDF, DOCX, XLSX, PPTX, images).
 - **IN-4** First submission requires explicit consent to personal-data processing, stored with wording version, time and channel.
@@ -152,7 +153,7 @@ IDs are stable; the roadmap and tests reference them.
 - **SEC-2** Mandatory rejection reason from a dictionary plus comment, visible to the author.
 - **SEC-3** Affiliation register and automatic author ↔ decider cross-check.
 - **SEC-4** Encryption in transit and at rest; company-level isolation; confidentiality levels.
-- **SEC-5** Staff SSO and 2FA; authors authenticate by verified phone number or one-time link.
+- **SEC-5** Staff SSO and 2FA; authors are onboarded by an issued access code and then sign in with their own credentials (passkey or password plus a one-time code).
 - **SEC-6** Retention periods for audio, files and personal data in configuration.
 - **SEC-7** AI data policy per confidentiality level, including a self-hosted path.
 
@@ -179,18 +180,38 @@ These are recommendations for the owner to accept or overrule.
 
 ## 9. Draft configuration (all values are placeholders to be approved)
 
+The owner delegated SLA durations and the two-key threshold to the team on 2026-12-12
+(see [`OWNER_DECISIONS.md`](OWNER_DECISIONS.md)). The values below are our proposal:
+**draft — to be approved**, stored in versioned configuration, changeable without a release.
+
+### Stage SLAs (working days, Asia/Almaty calendar)
+
+| Stage | Owner of the clock | Draft SLA | On breach |
+|---|---|---|---|
+| New → Scored | System | 15 minutes | Alert to protocol office |
+| Scored → With curator (routing confirmed) | Protocol office | 1 day | Reminder, then escalate to top executive's queue |
+| With curator — first decision | Curator | 3 days | Reminder at day 2, escalation at day 4 |
+| Returned to author — rework | Author | 10 days | Reminders at days 5 and 9; frozen at day 15 with notice, author can resume |
+| Department review | Department head | 10 days | Reminder at day 8, escalation to curator at day 11 |
+| Decision | Curator (plus second key if required) | 5 days | Escalation to top executive |
+| Escalated — top executive response | Top executive | 2 days | Appears first in the morning digest until answered |
+| In progress | Executor | Next-step deadline set per topic; no update for 30 calendar days = stuck | Listed under "stuck topics" |
+| Deal / contract | Executor | Deadline set per topic | Listed under "stuck topics" |
+| Money received → Closed | Finance confirmer | 5 days | Reminder to finance, visible to curator |
+
+### Other settings
+
 | Setting | Draft default | Owner |
 |---|---|---|
+| Two-key threshold | Expected amount at or above the equivalent of USD 1 million, **or** any exploration budget request | Top executive |
 | Tema-meter criterion weights | Equal weights across the 7 criteria | Protocol office |
 | Bands | flying ≥ 75, workable 50–74, raw 25–49, not ours < 25 | Protocol office |
 | Low-confidence threshold | Below 0.6 → "needs manual review" | Protocol office |
 | Clarifying questions | Max 3 | Fixed by brief |
-| Curator first decision SLA | 3 working days | Question 11 |
-| Department review SLA | 10 working days | Question 11 |
-| Two-key threshold | Not set — requires question 11 | Top executive |
 | Quiet hours | 21:00–08:00 Asia/Almaty, no weekend digests | Per role |
+| Default locale | English (owner decision); Russian and Kazakh switchable; other locales on demand, labelled unreviewed | Owner |
+| Access codes | Single-use, expire after 14 days, issued by curators and protocol office | Protocol office |
 | Audio retention | Not set — requires legal input | Compliance |
-| Default locale | Not set — question 10 | Owner |
 
 ## 10. Success metrics
 
@@ -204,20 +225,20 @@ Each metric gets a precise event-based definition in Stage 1 so the system measu
 Native mobile apps, automatic AI decisions, reward payouts, deep ERP integration, public ratings
 outside the holding.
 
-## 12. Open decisions (the `[CONFIRM]` register)
+## 12. Decisions and what is still open
 
-| # | Decision | Blocks |
-|---|---|---|
-| 1 | Exact company perimeter of the first wave | Dictionaries, tenant model seed |
-| 2 | Pilot users: deputies and departments | Routing rules, seed data |
-| 3 | Who may submit (external, employees, both) | Auth for authors, consent text |
-| 4 | Topics per month and leadership time per topic | Time-savings baseline |
-| 5 | Hosting: local cloud or own servers; security requirements | Hosting ADR, Stage 0 deployment |
-| 6 | May content go to external AI models | LLM and data-policy ADR, STT choice |
-| 7 | WhatsApp Business number and legal entity for Meta verification | Stage 2 start date |
-| 8 | Monetary rewards for authors | Legal model, attribution design |
-| 9 | Systems to integrate (1C, SAP, mail, calendar, AD) | Stage 5 scope, SSO choice |
-| 10 | Default interface language; extra launch locales | i18n defaults |
-| 11 | SLA durations and two-key threshold | Pipeline configuration |
-| 12 | Pilot deadline, budget, sign-off person | Roadmap dates |
-| 13 | Exact title of the top executive and who else is "top level" | Role seed, escalation chain |
+Answered on 2026-12-12 — see [`OWNER_DECISIONS.md`](OWNER_DECISIONS.md): perimeter (1), pilot
+design delegated (2), access by issued code (3), baseline to be modelled (4), cloud now and own
+servers later (5), Claude as primary model plus cheaper models (6), WhatsApp in beta later (7),
+authors are rewarded (8), integrations later (9), English default with all languages available (10),
+SLAs and two-key threshold delegated (11), top executive signs off (12).
+
+| Still open | Blocks |
+|---|---|
+| Pilot deadline and budget | Roadmap dates |
+| Cloud provider and region in use today | Hosting ADR, data-localisation check |
+| Topics per month (a range) | Time-savings baseline, capacity sizing |
+| May vendor-hosted Chinese model APIs be used, or only models hosted outside China / self-hosted | LLM routing policy |
+| 20–30 anonymised voice notes | Speech-to-text choice |
+| Reward model and its legal form | What authors are told at submission |
+| Exact titles of top-level roles | Role seed, escalation chain |

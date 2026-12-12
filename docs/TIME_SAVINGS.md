@@ -38,6 +38,60 @@ About **38 leadership hours per month** — *if* the assumptions hold.
 The result is linear in every variable, so the baseline `T_before` matters as much as adoption.
 An honest baseline is worth one short measurement exercise before the pilot.
 
+## 2a. Modelled baseline: one standard topic ("supply of diesel fuel")
+
+The owner asked for a worked example instead of an estimate (answer to question 4, 2026-12-12).
+This is a **model built on stated assumptions**, not an observation. Every duration below is an
+assumption to be corrected by anyone who lives the process; the arithmetic is exact.
+
+**Today — a topic that goes all the way to a decision** (minutes of leadership time)
+
+| Step | Top executive | Deputy | Department heads |
+|---|---|---|---|
+| First contact through an acquaintance: call and messages | 15 | – | – |
+| Intro meeting with the author, incl. 10 min preparation | 55 | – | – |
+| Executive briefs the deputy and forwards materials | 10 | 10 | – |
+| Deputy and procurement head meet the author | – | 60 | 60 |
+| Author's status calls (4 × 10 min, split between executive and deputy) | 20 | 20 | – |
+| Internal alignment: deputy + procurement, finance, legal heads, 45 min | – | 45 | 135 |
+| Decision report to the executive | 20 | 20 | – |
+| **Total** | **120 (2.0 h)** | **155 (2.6 h)** | **195 (3.3 h)** |
+
+That is **4 meetings, 1 briefing and 5 calls; 470 minutes (7.8 person-hours) of leadership time**,
+of which 2.0 hours belong to the top executive.
+
+**Today — a dead topic** (stops after the deputy's meeting, e.g. the price is not competitive):
+first four rows only → executive 80 min, deputy 70 min, one department head 60 min = **210 minutes (3.5 h)**.
+
+**With TEMA — same topic, assumed**
+
+| Step | Top executive | Deputy | Department heads |
+|---|---|---|---|
+| Curator reads the card and Tema-meter | – | 10 | – |
+| Department expertise recorded in the system (2 heads × 20 min) | – | – | 40 |
+| One 30-minute meeting in 30 % of cases (deputy + one head) | – | 9 | 9 |
+| Curator records the decision | – | 5 | – |
+| Executive confirms in the decision queue | 5 | – | – |
+| **Total** | **5** | **24** | **49** |
+
+Live topic: **78 minutes** instead of 470. Dead topic: curator reads (10 min) and rejects with a
+dictionary reason (3 min) = **13 minutes** instead of 210; the top executive spends nothing.
+
+**Saved per month under this model** (hours; "exec" = top executive only, "all" = all leadership)
+
+| Share of dead topics | Saved per topic (exec / all) | 15 topics/month | 30 topics/month | 60 topics/month |
+|---|---|---|---|---|
+| 40 % | 101 min / 314 min | 25 h / 79 h | 51 h / 157 h | 101 h / 314 h |
+| 60 % | 94 min / 275 min | 24 h / 69 h | 47 h / 138 h | 94 h / 275 h |
+| 80 % | 87 min / 236 min | 22 h / 59 h | 44 h / 118 h | 87 h / 236 h |
+
+How to read it: the top executive's saving barely depends on how many topics are dead, because
+today the executive pays the entry cost (first contact and intro meeting) on *every* topic. That
+entry cost is exactly what the single front door removes.
+
+What this model does not claim: the number of topics per month (still unknown — three scenarios
+are shown), and that departments do less analysis (they do the same analysis, without the meetings).
+
 ## 3. What the formula leaves out (tracked separately, not added to the headline)
 
 - **Author time**: repeat calls and messages asking for status. Measured after launch by "where is my topic?" requests answered by the bot.
