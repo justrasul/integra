@@ -36,5 +36,56 @@
   "timeZone": {
     "label": "Time zone",
     "hint": "Dates and deadlines are shown in this time zone."
+  },
+  "document": {
+    "title": "Current settings",
+    "timeZone": "Time zone of the working calendar",
+    "defaultLocale": "Default language",
+    "twoKeyRule": {
+      "title": "Two-key rule",
+      "threshold": "Expected amount from which a second approver is needed",
+      "explorationBudget": "Every exploration budget request needs a second approver"
+    },
+    "temaMeter": {
+      "title": "Tema-meter",
+      "weights": "Criterion weights",
+      "weightsHint": "Relative weights: the total is the weighted average of the criterion scores.",
+      "bands": "Lowest total of each band",
+      "lowConfidenceThreshold": "Confidence below which a topic needs manual review"
+    },
+    "criteria": {
+      "strategic_fit": "Strategic fit",
+      "economics": "Size and realism of the economics",
+      "resources_required": "Resources required from the holding",
+      "preparation_maturity": "Maturity of preparation",
+      "risk": "Legal, sanctions, reputational and execution risk",
+      "speed_to_money": "Speed to first money",
+      "track_record": "Track record of the author and counterparty in the system"
+    },
+    "bands": {
+      "flying": "Flying",
+      "workable": "Workable",
+      "raw": "Raw",
+      "notOurs": "Not ours"
+    },
+    "maxClarifyingQuestions": "Clarifying questions per submission, at most",
+    "quietHours": {
+      "title": "Quiet hours",
+      "range": "From {from} to {to}",
+      "weekendDigests": "Send digests at weekends"
+    },
+    "accessCodes": {
+      "singleUse": "New access codes are single-use",
+      "validFor": "A new access code is valid for {days, plural, one {# day} other {# days}}"
+    },
+    "deadlines": {
+      "authorRework": "Rework by the author",
+      "escalationResponse": "Top executive’s response to an escalation",
+      "stuckWithoutUpdate": "A topic in progress counts as stuck after no update for"
+    },
+    "audioRetention": "Keep raw audio for",
+    "notSet": "Not set yet",
+    "yes": "Yes",
+    "no": "No"
   }
 }

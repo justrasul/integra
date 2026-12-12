@@ -13,6 +13,39 @@
     "required": "‏‮Fill‬‏ ‏‮in‬‏ ‏‮this‬‏ ‏‮field.‬‏",
     "too_long": "‏‮Too‬‏ ‏‮long:‬‏ ‏‮at‬‏ ‏‮most‬‏ {max,plural,zero{# ‏‮characters‬‏} one{# ‏‮character‬‏} two{# ‏‮characters‬‏} few{# ‏‮characters‬‏} many{# ‏‮characters‬‏} other{# ‏‮characters‬‏}}‏‮.‬‏",
     "invalid_format": "‏‮The‬‏ ‏‮format‬‏ ‏‮is‬‏ ‏‮not‬‏ ‏‮right.‬‏",
-    "invalid_email": "‏‮Enter‬‏ ‏‮an‬‏ ‏‮e-mail‬‏ ‏‮address‬‏ ‏‮such‬‏ ‏‮as‬‏ ‏‮name@example.com.‬‏"
+    "invalid_email": "‏‮Enter‬‏ ‏‮an‬‏ ‏‮e-mail‬‏ ‏‮address‬‏ ‏‮such‬‏ ‏‮as‬‏ ‏‮name@example.com.‬‏",
+    "out_of_range": "‏‮The‬‏ ‏‮value‬‏ ‏‮is‬‏ ‏‮outside‬‏ ‏‮the‬‏ ‏‮allowed‬‏ ‏‮range.‬‏"
+  },
+  "dictionary": {
+    "code_taken": "‏‮This‬‏ ‏‮code‬‏ ‏‮is‬‏ ‏‮already‬‏ ‏‮in‬‏ ‏‮use.‬‏ ‏‮Choose‬‏ ‏‮another‬‏ ‏‮one.‬‏",
+    "sla_exists": "‏‮This‬‏ ‏‮stage‬‏ ‏‮already‬‏ ‏‮has‬‏ ‏‮a‬‏ ‏‮deadline‬‏ ‏‮for‬‏ ‏‮this‬‏ ‏‮company.‬‏ ‏‮Edit‬‏ ‏‮that‬‏ ‏‮deadline‬‏ ‏‮instead.‬‏",
+    "reference_not_found": "‏‮The‬‏ ‏‮linked‬‏ ‏‮record‬‏ ‏‮was‬‏ ‏‮not‬‏ ‏‮found,‬‏ ‏‮or‬‏ ‏‮you‬‏ ‏‮do‬‏ ‏‮not‬‏ ‏‮have‬‏ ‏‮access‬‏ ‏‮to‬‏ ‏‮it.‬‏",
+    "reference_inactive": "‏‮The‬‏ ‏‮linked‬‏ ‏‮record‬‏ ‏‮is‬‏ ‏‮inactive.‬‏ ‏‮Reactivate‬‏ ‏‮it‬‏ ‏‮first‬‏ ‏‮or‬‏ ‏‮choose‬‏ ‏‮another‬‏ ‏‮one.‬‏",
+    "holding_required": "‏‮The‬‏ ‏‮holding‬‏ ‏‮itself‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮deactivated.‬‏",
+    "has_active_children": "‏‮This‬‏ ‏‮company‬‏ ‏‮has‬‏ ‏‮active‬‏ ‏‮subsidiaries.‬‏ ‏‮Deactivate‬‏ ‏‮them‬‏ ‏‮first.‬‏"
+  },
+  "config": {
+    "self_approval": "‏‮The‬‏ ‏‮person‬‏ ‏‮who‬‏ ‏‮approves‬‏ ‏‮must‬‏ ‏‮be‬‏ ‏‮someone‬‏ ‏‮other‬‏ ‏‮than‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮who‬‏ ‏‮proposed‬‏ ‏‮the‬‏ ‏‮change.‬‏",
+    "already_approved": "‏‮This‬‏ ‏‮version‬‏ ‏‮has‬‏ ‏‮already‬‏ ‏‮been‬‏ ‏‮approved.‬‏",
+    "superseded": "‏‮A‬‏ ‏‮newer‬‏ ‏‮version‬‏ ‏‮is‬‏ ‏‮already‬‏ ‏‮approved,‬‏ ‏‮so‬‏ ‏‮this‬‏ ‏‮one‬‏ ‏‮can‬‏ ‏‮no‬‏ ‏‮longer‬‏ ‏‮take‬‏ ‏‮effect.‬‏",
+    "invalid": "‏‮This‬‏ ‏‮version‬‏ ‏‮does‬‏ ‏‮not‬‏ ‏‮match‬‏ ‏‮the‬‏ ‏‮current‬‏ ‏‮settings‬‏ ‏‮format‬‏ ‏‮and‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮approved.‬‏ ‏‮Propose‬‏ ‏‮a‬‏ ‏‮new‬‏ ‏‮version.‬‏"
+  },
+  "auth": {
+    "sign_in_required": "‏‮Sign‬‏ ‏‮in‬‏ ‏‮to‬‏ ‏‮continue.‬‏",
+    "two_factor_required": "‏‮Staff‬‏ ‏‮accounts‬‏ ‏‮must‬‏ ‏‮turn‬‏ ‏‮on‬‏ ‏‮two-step‬‏ ‏‮verification‬‏ ‏‮before‬‏ ‏‮continuing.‬‏"
+  },
+  "access": {
+    "code_invalid": "‏‮This‬‏ ‏‮code‬‏ ‏‮does‬‏ ‏‮not‬‏ ‏‮work.‬‏ ‏‮Check‬‏ ‏‮it,‬‏ ‏‮or‬‏ ‏‮ask‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮who‬‏ ‏‮gave‬‏ ‏‮it‬‏ ‏‮to‬‏ ‏‮you‬‏ ‏‮for‬‏ ‏‮a‬‏ ‏‮new‬‏ ‏‮one.‬‏",
+    "code_expired": "‏‮This‬‏ ‏‮code‬‏ ‏‮has‬‏ ‏‮expired.‬‏ ‏‮Ask‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮who‬‏ ‏‮gave‬‏ ‏‮it‬‏ ‏‮to‬‏ ‏‮you‬‏ ‏‮for‬‏ ‏‮a‬‏ ‏‮new‬‏ ‏‮one.‬‏",
+    "code_revoked": "‏‮This‬‏ ‏‮code‬‏ ‏‮has‬‏ ‏‮been‬‏ ‏‮withdrawn.‬‏ ‏‮Ask‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮who‬‏ ‏‮gave‬‏ ‏‮it‬‏ ‏‮to‬‏ ‏‮you‬‏ ‏‮for‬‏ ‏‮a‬‏ ‏‮new‬‏ ‏‮one.‬‏",
+    "code_used": "‏‮This‬‏ ‏‮code‬‏ ‏‮has‬‏ ‏‮already‬‏ ‏‮been‬‏ ‏‮used.‬‏ ‏‮Ask‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮who‬‏ ‏‮gave‬‏ ‏‮it‬‏ ‏‮to‬‏ ‏‮you‬‏ ‏‮for‬‏ ‏‮a‬‏ ‏‮new‬‏ ‏‮one.‬‏",
+    "code_locked": "‏‮This‬‏ ‏‮code‬‏ ‏‮is‬‏ ‏‮locked‬‏ ‏‮for‬‏ ‏‮a‬‏ ‏‮while‬‏ ‏‮after‬‏ ‏‮several‬‏ ‏‮wrong‬‏ ‏‮attempts.‬‏ ‏‮Try‬‏ ‏‮again‬‏ ‏‮later.‬‏",
+    "code_already_revoked": "‏‮This‬‏ ‏‮code‬‏ ‏‮has‬‏ ‏‮already‬‏ ‏‮been‬‏ ‏‮revoked.‬‏",
+    "consent_required": "‏‮To‬‏ ‏‮continue,‬‏ ‏‮give‬‏ ‏‮your‬‏ ‏‮consent‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮processing‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮personal‬‏ ‏‮data.‬‏",
+    "email_unavailable": "‏‮This‬‏ ‏‮e-mail‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮used‬‏ ‏‮for‬‏ ‏‮a‬‏ ‏‮new‬‏ ‏‮account.‬‏ ‏‮Sign‬‏ ‏‮in‬‏ ‏‮instead,‬‏ ‏‮or‬‏ ‏‮use‬‏ ‏‮another‬‏ ‏‮e-mail.‬‏",
+    "password_too_short": "‏‮The‬‏ ‏‮password‬‏ ‏‮must‬‏ ‏‮have‬‏ ‏‮at‬‏ ‏‮least‬‏ {min,plural,zero{# ‏‮characters‬‏} one{# ‏‮character‬‏} two{# ‏‮characters‬‏} few{# ‏‮characters‬‏} many{# ‏‮characters‬‏} other{# ‏‮characters‬‏}}‏‮.‬‏",
+    "level_too_high": "‏‮You‬‏ ‏‮cannot‬‏ ‏‮give‬‏ ‏‮a‬‏ ‏‮confidentiality‬‏ ‏‮level‬‏ ‏‮higher‬‏ ‏‮than‬‏ ‏‮your‬‏ ‏‮own.‬‏",
+    "own_membership": "‏‮You‬‏ ‏‮cannot‬‏ ‏‮grant‬‏ ‏‮or‬‏ ‏‮end‬‏ ‏‮your‬‏ ‏‮own‬‏ ‏‮roles.‬‏ ‏‮Ask‬‏ ‏‮another‬‏ ‏‮member‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office.‬‏",
+    "membership_already_ended": "‏‮This‬‏ ‏‮role‬‏ ‏‮has‬‏ ‏‮already‬‏ ‏‮ended.‬‏"
   }
 }

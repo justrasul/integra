@@ -13,5 +13,8 @@
   "demo.accounts.oneTimeCode": "Demo mode only. {code} is a six-digit one-time code for a fictional account.",
   "settings.draftLabel": "Badge on every setting that the owner has not approved yet.",
   "errors.requestReference": "{requestId} is a technical identifier the user can quote to support.",
-  "nav.signedInAs": "{name} is the signed-in person's display name."
+  "nav.signedInAs": "{name} is the signed-in person's display name.",
+  "errors.access.password_too_short": "{min} is the shortest allowed password length, a number.",
+  "errors.access.code_locked": "A code is locked automatically after repeated wrong codes; the lock ends by itself.",
+  "errors.access.level_too_high": "Confidentiality level: how secret the proposals are that a person may see (levels 1 to 3)."
 }

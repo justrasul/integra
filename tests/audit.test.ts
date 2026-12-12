@@ -49,6 +49,8 @@ async function member(label: string, role: RoleCode, companyId: string): Promise
       display_name: label,
       email: `${label}@example.test`,
       image: null,
+      // Staff count for row-level security only with a second factor (20261212130000_config.sql).
+      two_factor_enabled: role !== 'author',
       sso_subject: null,
       sponsor_id: null,
     })
