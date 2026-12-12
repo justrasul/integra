@@ -1,0 +1,778 @@
+import { createHash } from 'node:crypto';
+import { readdir } from 'node:fs/promises';
+import pg from 'pg';
+import { verifyAll } from '@/cli/audit-verifier';
+import {
+  type Actor,
+  type AuthRuntime,
+  createAuthPool,
+  createAuthRuntime,
+  createAuthService,
+  grantMembership,
+  issueAccessCode,
+  loadActor,
+} from '@/modules/access';
+import { appendAudit, canonicalize, type JsonValue } from '@/modules/audit';
+import { DRAFT_SETTINGS_V1, dictionaries } from '@/modules/config';
+import { createDb, type Db, sql, type Tx } from '@/platform/db';
+import type { RoleCode } from '@/platform/schema';
+import {
+  DEMO_ACCESS_CODES,
+  DEMO_ACCOUNTS,
+  type DemoAccountKey,
+  type DemoAccountSpec,
+  demoAccount,
+  resolveDemoPassword,
+} from './accounts';
+import {
+  DEMO_COMPANIES,
+  DEMO_DRAFT_LABEL,
+  DEMO_HOLDING_CODE,
+  DEMO_REJECTION_REASONS,
+  DEMO_SLAS,
+  DEMO_STAGES,
+} from './holding';
+import { hotp, storedTotp, totpFromStored, totpParams } from './totp';
+
+// The demo seed (`pnpm db:seed`, ROADMAP Stage 0): a fictional holding with companies, business
+// lines, departments, pipeline stages, draft deadlines and rejection reasons, draft settings v1, demo
+// staff with a second factor, one author who joined by access code and one open access code.
+//
+// How it writes. Only the first steps run as the system, because nobody exists yet who could act:
+//   1. as the owner role, one transaction: the root company and settings version 1 (system.seeded);
+//   2. the protocol-office account (authentication library), made an employee (user.created) and
+//      given its protocol-office membership as the system (system.seeded), then its second factor.
+// Everything after that goes through the module services as a person: the protocol office creates
+// the dictionaries and grants every membership; curator A issues the access codes; the author joins
+// through the access module's redemption. Each of those writes its own audit entries.
+//
+// Refused in production and outside demo mode (seedRefusal). Idempotent: a database that already
+// carries the seed's completion marker is left alone. Finishes by verifying every audit chain with the
+// independent verifier; a chain that does not verify fails the seed.
+
+/** Seed format version, recorded in the completion marker. */
+export const SEED_VERSION = 1;
+
+export interface SeedDatabaseUrls {
+  owner: string;
+  app: string;
+  auth: string;
+  auditor: string;
+}
+
+export interface SeedOptions {
+  urls: SeedDatabaseUrls;
+  /** AUTH_SECRET of the application: second factors are encrypted with it. */
+  secret: string;
+  /** APP_BASE_URL of the application. */
+  baseURL: string;
+  /** Checked by seedRefusal and read for TEMA_DEMO_PASSWORD. Default: process.env. */
+  environment?: Record<string, string | undefined>;
+  /** AUDIT_WITNESS_DIR: only read, to warn about witness files left from an earlier database. */
+  witnessDir?: string | null;
+  /** Progress lines (English, for the console). */
+  log?: (line: string) => void;
+}
+
+export interface SeedCounts {
+  companies: number;
+  businessLines: number;
+  departments: number;
+  stages: number;
+  slas: number;
+  rejectionReasons: number;
+  settingsVersions: number;
+  users: number;
+  staff: number;
+  authors: number;
+  memberships: number;
+  accessCodes: number;
+  openAccessCodes: number;
+}
+
+export interface SeedVerification {
+  ok: boolean;
+  chains: number;
+  entries: number;
+  anchors: number;
+  problemCount: number;
+  /** First problems, as "code: message". */
+  problems: string[];
+}
+
+export interface SeedSummary {
+  outcome: 'seeded' | 'already_seeded';
+  counts: SeedCounts;
+  accounts: { email: string; role: RoleCode; companyCode: string; staff: boolean }[];
+  /** The plain open access code: only on the run that issued it (only its hash is stored). */
+  openAccessCode: string | null;
+  openAccessCodeHint: string | null;
+  openAccessCodeExpiresAt: Date | null;
+  passwordSource: 'default' | 'TEMA_DEMO_PASSWORD';
+  verification: SeedVerification;
+  warnings: string[];
+}
+
+/** The seed must not run here (production, or demo mode off). */
+export class SeedRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SeedRefusedError';
+  }
+}
+
+/** The database is in a state the seed cannot continue from (partly seeded, or another seed running). */
+export class SeedStateError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SeedStateError';
+  }
+}
+
+/** Why the seed must not run in this environment, or null if it may. */
+export function seedRefusal(source: Record<string, string | undefined> = process.env): string | null {
+  if (source.NODE_ENV === 'production') {
+    return 'NODE_ENV is production: the demo seed never runs in production';
+  }
+  if (source.TEMA_DEPLOYMENT === 'production') {
+    return 'TEMA_DEPLOYMENT is production: the demo seed never runs in a production deployment';
+  }
+  if (source.TEMA_DEMO !== '1') {
+    return 'TEMA_DEMO is not 1: the seed creates demo accounts with a published password, so it runs in demo mode only';
+  }
+  return null;
+}
+
+// --------------------------------------------------------------------------------------------------
+// Entry point
+// --------------------------------------------------------------------------------------------------
+
+interface SeedContext {
+  owner: Db;
+  app: Db;
+  runtime: AuthRuntime;
+  password: string;
+  log: (line: string) => void;
+}
+
+const SEED_LOCK = 'tema.demo_seed';
+
+export async function seedDemo(opts: SeedOptions): Promise<SeedSummary> {
+  const environment = opts.environment ?? process.env;
+  const refusal = seedRefusal(environment);
+  if (refusal) throw new SeedRefusedError(refusal);
+  let password: string;
+  try {
+    password = resolveDemoPassword(environment);
+  } catch (error) {
+    throw new SeedRefusedError((error as Error).message);
+  }
+  const passwordSource = environment.TEMA_DEMO_PASSWORD ? 'TEMA_DEMO_PASSWORD' : 'default';
+  const log = opts.log ?? (() => undefined);
+
+  const lock = new pg.Client({ connectionString: opts.urls.owner });
+  const owner = createDb(opts.urls.owner, { max: 2 });
+  const app = createDb(opts.urls.app, { max: 4 });
+  const runtime = createAuthRuntime({
+    pool: createAuthPool(opts.urls.auth),
+    secret: opts.secret,
+    baseURL: opts.baseURL,
+    // The seed signs each account in a few times in a row; the library's limiter would refuse that.
+    rateLimit: false,
+  });
+  const ctx: SeedContext = { owner, app, runtime, password, log };
+  try {
+    await lock.connect();
+    const locked = await lock.query<{ ok: boolean }>('select pg_try_advisory_lock(hashtext($1)) as ok', [
+      SEED_LOCK,
+    ]);
+    if (locked.rows[0]?.ok !== true)
+      throw new SeedStateError('another seed is running against this database');
+
+    const state = await seedState(owner);
+    let open: { code: string; hint: string; expiresAt: Date } | null = null;
+    if (state === 'partial') {
+      throw new SeedStateError(
+        'the database holds data but no completed demo seed (an earlier seed failed, or this is not a demo database); run `pnpm db:reset` for a fresh demo database',
+      );
+    }
+    if (state === 'fresh') {
+      open = await seedFresh(ctx);
+    } else {
+      log('already seeded: the demo holding and its completion marker exist; nothing written');
+    }
+
+    const verification = await verifyChains(opts.urls.auditor);
+    const counts = await countRows(owner);
+    const hint = open ? { hint: open.hint, expiresAt: open.expiresAt } : await openCodeHint(owner);
+    const warnings = await witnessWarnings(opts.witnessDir ?? null, verification.anchors);
+    return {
+      outcome: state === 'fresh' ? 'seeded' : 'already_seeded',
+      counts,
+      accounts: DEMO_ACCOUNTS.map((a) => ({
+        email: a.email,
+        role: a.role,
+        companyCode: a.companyCode,
+        staff: a.staff,
+      })),
+      openAccessCode: open?.code ?? null,
+      openAccessCodeHint: hint?.hint ?? null,
+      openAccessCodeExpiresAt: hint?.expiresAt ?? null,
+      passwordSource,
+      verification,
+      warnings,
+    };
+  } finally {
+    await lock.end().catch(() => undefined);
+    await Promise.allSettled([owner.destroy(), app.destroy(), runtime.authDb.destroy()]);
+  }
+}
+
+/** fresh: nothing there; seeded: the completion marker exists; partial: anything else. */
+async function seedState(owner: Db): Promise<'fresh' | 'seeded' | 'partial'> {
+  const r = await sql<{
+    companies: number;
+    users: number;
+    stages: number;
+    settings: number;
+    marker: boolean;
+  }>`
+    select (select count(*) from tema.companies)::int as companies,
+           (select count(*) from tema.users)::int as users,
+           (select count(*) from tema.stages)::int as stages,
+           (select count(*) from tema.config_versions)::int as settings,
+           exists (select 1 from audit.entries e
+                    where e.company_id = tema.holding_id() and e.action = 'system.seeded'
+                      and e.subject_type = 'seed' and e.subject_id = ${DEMO_HOLDING_CODE}) as marker`.execute(
+    owner,
+  );
+  const row = r.rows[0];
+  if (!row) throw new Error('seed state query returned no row');
+  if (row.marker) return 'seeded';
+  if (row.companies === 0 && row.users === 0 && row.stages === 0 && row.settings === 0) return 'fresh';
+  return 'partial';
+}
+
+async function seedFresh(ctx: SeedContext): Promise<{ code: string; hint: string; expiresAt: Date }> {
+  const holdingId = await bootstrapHolding(ctx);
+  ctx.log('holding and settings version 1 (draft) created');
+
+  const po = demoAccount('protocol_office');
+  const poId = await createEmployeeAccount(ctx, po, holdingId);
+  await bootstrapProtocolOffice(ctx, poId, holdingId);
+  await enableSecondFactor(ctx, po.email, poId);
+  let poActor = await actorFor(ctx, poId, 'protocol_office');
+  ctx.log(`protocol office ${po.email} bootstrapped with a second factor`);
+
+  // Dictionaries, as the protocol office through the configuration module.
+  const companies = new Map<string, string>([[DEMO_HOLDING_CODE, holdingId]]);
+  for (const company of DEMO_COMPANIES) {
+    if (company.parentCode === null) continue;
+    const parentId = companies.get(company.parentCode);
+    if (!parentId) throw new Error(`parent ${company.parentCode} of ${company.code} is not seeded yet`);
+    const entry = await dictionaries.create(ctx.app, poActor, 'company', {
+      parentId,
+      code: company.code,
+      name: company.name,
+    });
+    companies.set(company.code, entry.id);
+    // A new company joins the protocol office's scope; the actor is a snapshot, so load it again.
+    poActor = await actorFor(ctx, poId, 'protocol_office');
+  }
+  const units = new Map<string, { id: string; revision: number }>();
+  for (const company of DEMO_COMPANIES) {
+    const companyId = need(companies, company.code);
+    for (const line of company.businessLines) {
+      const entry = await dictionaries.create(ctx.app, poActor, 'business_line', {
+        companyId,
+        code: line.code,
+        name: line.name,
+      });
+      units.set(`${company.code}/line/${line.code}`, { id: entry.id, revision: entry.revision });
+    }
+    for (const department of company.departments) {
+      const entry = await dictionaries.create(ctx.app, poActor, 'department', {
+        companyId,
+        code: department.code,
+        name: department.name,
+      });
+      units.set(`${company.code}/department/${department.code}`, { id: entry.id, revision: entry.revision });
+    }
+  }
+  const stages = new Map<string, string>();
+  for (const stage of DEMO_STAGES) {
+    const entry = await dictionaries.create(ctx.app, poActor, 'stage', {
+      code: stage.code,
+      name: stage.name,
+      sortOrder: stage.sortOrder,
+      isTerminal: stage.isTerminal,
+    });
+    stages.set(stage.code, entry.id);
+  }
+  for (const sla of DEMO_SLAS) {
+    await dictionaries.create(ctx.app, poActor, 'sla', {
+      stageId: need(stages, sla.stageCode),
+      companyId: null,
+      durationValue: sla.durationValue,
+      durationUnit: sla.durationUnit,
+      escalateToRole: sla.escalateToRole,
+    });
+  }
+  for (const reason of DEMO_REJECTION_REASONS) {
+    await dictionaries.create(ctx.app, poActor, 'rejection_reason', {
+      companyId: null,
+      code: reason.code,
+      name: reason.name,
+      visibleToAuthor: true,
+      sortOrder: reason.sortOrder,
+    });
+  }
+  ctx.log(
+    `dictionaries created by the protocol office: ${companies.size - 1} companies under the holding, ${units.size} business lines and departments, ` +
+      `${stages.size} stages, ${DEMO_SLAS.length} stage deadlines and ${DEMO_REJECTION_REASONS.length} rejection reasons (${DEMO_DRAFT_LABEL})`,
+  );
+
+  // Staff, each made an employee by the system and given its role by the protocol office.
+  const people = new Map<DemoAccountKey, string>([['protocol_office', poId]]);
+  for (const spec of DEMO_ACCOUNTS) {
+    if (!spec.staff || spec.key === 'protocol_office') continue;
+    const userId = await createEmployeeAccount(ctx, spec, holdingId);
+    await grantMembership(ctx.app, poActor, {
+      userId,
+      role: spec.role,
+      companyId: need(companies, spec.companyCode),
+      businessLineId: spec.businessLineCode
+        ? need(units, `${spec.companyCode}/line/${spec.businessLineCode}`).id
+        : null,
+      departmentId: spec.departmentCode
+        ? need(units, `${spec.companyCode}/department/${spec.departmentCode}`).id
+        : null,
+      maxConfidentiality: spec.level,
+    });
+    await enableSecondFactor(ctx, spec.email, userId);
+    people.set(spec.key, userId);
+    ctx.log(`staff ${spec.email} (${spec.role}) created with a second factor`);
+  }
+
+  // Default curators and a department head: a change of revision 1 to 2, logged by the module.
+  for (const [key, unitKey, field] of [
+    ['curator_a', 'demo-construction/line/residential', 'defaultCuratorId'],
+    ['curator_b', 'demo-mining-metals/line/copper', 'defaultCuratorId'],
+    ['department_member', 'demo-construction/department/investment', 'headUserId'],
+  ] as const) {
+    const unit = need(units, unitKey);
+    const userId = need(people, key);
+    if (field === 'headUserId') {
+      await dictionaries.update(
+        ctx.app,
+        poActor,
+        'department',
+        unit.id,
+        { headUserId: userId },
+        unit.revision,
+      );
+    } else {
+      await dictionaries.update(
+        ctx.app,
+        poActor,
+        'business_line',
+        unit.id,
+        { defaultCuratorId: userId },
+        unit.revision,
+      );
+    }
+  }
+
+  // Access codes, issued by curator A; the author joins with the first one.
+  const curatorA = await actorFor(ctx, need(people, 'curator_a'), 'curator');
+  const forAuthor = await issueAccessCode(ctx.app, curatorA, {
+    companyId: need(companies, DEMO_ACCESS_CODES.redeemed.companyCode),
+    label: DEMO_ACCESS_CODES.redeemed.label,
+    locale: DEMO_ACCESS_CODES.redeemed.locale,
+  });
+  const open = await issueAccessCode(ctx.app, curatorA, {
+    companyId: need(companies, DEMO_ACCESS_CODES.open.companyCode),
+    label: DEMO_ACCESS_CODES.open.label,
+    locale: DEMO_ACCESS_CODES.open.locale,
+  });
+  const author = demoAccount('author');
+  const joined = await createAuthService(ctx.runtime, ctx.app).redeemAccessCode({
+    code: forAuthor.code,
+    displayName: author.displayName,
+    email: author.email,
+    password: ctx.password,
+    consents: { personalData: true, aiProcessing: true },
+    locale: DEMO_ACCESS_CODES.redeemed.locale,
+    clientAddress: null,
+  });
+  await ctx.runtime.auth.api.signOut({ headers: cookieHeaders(joined.headers) });
+  people.set('author', joined.userId);
+  ctx.log(`author ${author.email} joined with an access code from curator A`);
+
+  // Completion marker: a later run finds it and leaves the database alone.
+  await ctx.owner.transaction().execute(async (tx) => {
+    await appendAudit(tx, {
+      companyId: holdingId,
+      action: 'system.seeded',
+      actor: { id: null, role: 'system' },
+      subject: { type: 'seed', id: DEMO_HOLDING_CODE },
+      after: {
+        step: 'completed',
+        seed_version: SEED_VERSION,
+        company_count: companies.size,
+        user_count: people.size,
+      },
+    });
+  });
+  return { code: open.code, hint: open.hint, expiresAt: open.expiresAt };
+}
+
+// --------------------------------------------------------------------------------------------------
+// Bootstrap (as the system): nobody exists yet who could act through a service
+// --------------------------------------------------------------------------------------------------
+
+/** Root company (revision 1 with its dictionary revision) and settings version 1, one transaction. */
+async function bootstrapHolding(ctx: SeedContext): Promise<string> {
+  const holding = DEMO_COMPANIES.find((c) => c.parentCode === null);
+  if (!holding) throw new Error('DEMO_COMPANIES has no root');
+  return ctx.owner.transaction().execute(async (tx) => {
+    const root = await tx
+      .insertInto('tema.companies')
+      .values({ code: holding.code, name_i18n: JSON.stringify(holding.name), parent_id: null })
+      .returning(['id', 'revision', 'active'])
+      .executeTakeFirstOrThrow();
+    await sql`insert into tema.dictionary_revisions (kind, entity_id, company_id, revision, data, changed_by)
+              select 'company', t.id, t.id, t.revision, to_jsonb(t), null
+                from tema.companies t where t.id = ${root.id}`.execute(tx);
+    await seeded(
+      tx,
+      root.id,
+      { type: 'company', id: root.id },
+      {
+        step: 'holding',
+        key: holding.code,
+        parent_id: null,
+        active: root.active,
+        revision: root.revision,
+      },
+    );
+
+    const content = DRAFT_SETTINGS_V1 as unknown as JsonValue;
+    const version = await tx
+      .insertInto('tema.config_versions')
+      .values({
+        kind: 'settings',
+        company_id: null,
+        version: 1,
+        content: JSON.stringify(content),
+        note: `Built-in settings v1 from the demo seed (${DEMO_DRAFT_LABEL})`,
+        created_by: null,
+      })
+      .returning(['id', 'version'])
+      .executeTakeFirstOrThrow();
+    await seeded(
+      tx,
+      root.id,
+      { type: 'config_version', id: version.id },
+      {
+        step: 'settings',
+        kind: 'settings',
+        version: version.version,
+        company_id: null,
+        content_sha256: createHash('sha256').update(canonicalize(content), 'utf8').digest('hex'),
+        approved: false,
+      },
+    );
+    return root.id;
+  });
+}
+
+/** The first protocol-office membership, granted by the system (no protocol office exists yet). */
+async function bootstrapProtocolOffice(ctx: SeedContext, userId: string, holdingId: string): Promise<void> {
+  const spec = demoAccount('protocol_office');
+  await ctx.owner.transaction().execute(async (tx) => {
+    const row = await tx
+      .insertInto('tema.memberships')
+      .values({
+        user_id: userId,
+        role_code: 'protocol_office',
+        company_id: holdingId,
+        business_line_id: null,
+        department_id: null,
+        max_confidentiality: spec.level,
+        valid_to: null,
+        granted_by: null,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await seeded(
+      tx,
+      holdingId,
+      { type: 'membership', id: row.id },
+      {
+        step: 'protocol_office',
+        user_id: userId,
+        role: 'protocol_office',
+        company_id: holdingId,
+        business_line_id: null,
+        department_id: null,
+        max_confidentiality: spec.level,
+        granted_by: null,
+      },
+    );
+  });
+}
+
+function seeded(tx: Tx, companyId: string, subject: { type: string; id: string }, after: JsonValue) {
+  return appendAudit(tx, {
+    companyId,
+    action: 'system.seeded',
+    actor: { id: null, role: 'system' },
+    subject,
+    after,
+  });
+}
+
+// --------------------------------------------------------------------------------------------------
+// Accounts
+// --------------------------------------------------------------------------------------------------
+
+/**
+ * A staff account: created by the authentication library (as on any sign-up), then made an employee
+ * by the system with `user.created` in the same transaction. The library creates the row as its own
+ * role in a transaction of its own, so the two steps cannot share one (as in redemption).
+ */
+async function createEmployeeAccount(
+  ctx: SeedContext,
+  spec: DemoAccountSpec,
+  holdingId: string,
+): Promise<string> {
+  const created = await ctx.runtime.auth.api.signUpEmail({
+    body: { name: spec.displayName, email: spec.email, password: ctx.password },
+  });
+  const userId = created.user.id;
+  // With autoSignIn off the library answers a taken e-mail with a made-up user (anti-enumeration).
+  const own = await sql<{ id: string }>`
+    select id from tema.users where id = ${userId}::uuid and email = ${spec.email}`.execute(
+    ctx.runtime.authDb,
+  );
+  if (own.rows.length !== 1) throw new SeedStateError(`demo account ${spec.email} already exists`);
+
+  await ctx.owner.transaction().execute(async (tx) => {
+    await tx.updateTable('tema.users').set({ kind: 'employee' }).where('id', '=', userId).execute();
+    await appendAudit(tx, {
+      companyId: holdingId,
+      action: 'user.created',
+      actor: { id: null, role: 'system' },
+      subject: { type: 'user', id: userId },
+      after: { kind: 'employee', sponsor_id: null, locale: 'en' },
+    });
+  });
+  return userId;
+}
+
+/**
+ * Turns on TOTP the way a person does on the second-factor screen: sign in, enable (password), confirm
+ * with a code from the authenticator, sign out. The code is computed from the stored secret, as
+ * currentTotp does, and cross-checked with the otpauth URI the library returned, so a seed whose demo
+ * codes would be wrong fails here.
+ */
+async function enableSecondFactor(ctx: SeedContext, email: string, userId: string): Promise<void> {
+  const { auth } = ctx.runtime;
+  const signedIn = await auth.api.signInEmail({
+    body: { email, password: ctx.password },
+    returnHeaders: true,
+  });
+  let headers = cookieHeaders(signedIn.headers);
+  const enabled = await auth.api.enableTwoFactor({ body: { password: ctx.password }, headers });
+  if (!('totpURI' in enabled)) throw new Error('the authentication library did not offer TOTP');
+
+  const stored = await storedTotp(ctx.runtime.authDb, userId);
+  if (!stored) throw new Error(`no TOTP secret stored for ${email}`);
+  const now = Date.now();
+  const fromStore = await totpFromStored(ctx.runtime, stored.encryptedSecret, now);
+  const { digits, period } = totpParams(auth);
+  const uriSecret = new URL(enabled.totpURI).searchParams.get('secret') ?? '';
+  const fromUri = hotp(base32Bytes(uriSecret), Math.floor(now / (period * 1000)), digits);
+  if (fromStore.code !== fromUri)
+    throw new Error('the stored TOTP secret does not decrypt to the enrolled one');
+
+  const verified = await auth.api.verifyTOTP({
+    body: { code: fromStore.code },
+    headers,
+    returnHeaders: true,
+  });
+  headers = cookieHeaders(verified.headers, headers);
+  await auth.api.signOut({ headers });
+}
+
+async function actorFor(ctx: SeedContext, userId: string, role: RoleCode): Promise<Actor> {
+  const actor = await loadActor(ctx.app, userId);
+  if (!actor?.twoFactorEnabled || !actor.roles.some((r) => r.role === role)) {
+    throw new Error(`demo ${role} account cannot act (no active ${role} role with a second factor)`);
+  }
+  return actor;
+}
+
+// --------------------------------------------------------------------------------------------------
+// Helpers
+// --------------------------------------------------------------------------------------------------
+
+function need<K, V>(map: Map<K, V>, key: K): V {
+  const value = map.get(key);
+  if (value === undefined) throw new Error(`demo seed: ${String(key)} is not seeded`);
+  return value;
+}
+
+/** The Cookie request header for the Set-Cookie headers of a response (cleared cookies dropped). */
+export function cookieHeaders(setCookie: Headers, previous?: Headers): Headers {
+  const jar = new Map<string, string>();
+  for (const part of (previous?.get('cookie') ?? '').split('; ')) {
+    const i = part.indexOf('=');
+    if (i > 0) jar.set(part.slice(0, i), part.slice(i + 1));
+  }
+  for (const line of setCookie.getSetCookie()) {
+    const [pair = ''] = line.split(';');
+    const i = pair.indexOf('=');
+    if (i <= 0) continue;
+    const name = pair.slice(0, i);
+    const value = pair.slice(i + 1);
+    if (value === '' || /max-age=0/i.test(line)) jar.delete(name);
+    else jar.set(name, value);
+  }
+  return new Headers({ cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') });
+}
+
+function base32Bytes(text: string): Uint8Array {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (const ch of text.replace(/=+$/, '').toUpperCase()) {
+    const index = alphabet.indexOf(ch);
+    if (index < 0) throw new Error('otpauth secret is not Base32');
+    value = ((value << 5) | index) & 0xffff;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Uint8Array.from(out);
+}
+
+async function verifyChains(auditorUrl: string): Promise<SeedVerification> {
+  const client = new pg.Client({ connectionString: auditorUrl });
+  await client.connect();
+  try {
+    const report = await verifyAll(client);
+    return {
+      ok: report.ok,
+      chains: report.chains.chains,
+      entries: report.chains.entries,
+      anchors: report.anchors.anchors,
+      problemCount: report.problemCount,
+      problems: report.problems.slice(0, 10).map((p) => `${p.code}: ${p.message}`),
+    };
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+async function countRows(owner: Db): Promise<SeedCounts> {
+  const r = await sql<SeedCounts>`
+    select (select count(*) from tema.companies)::int as "companies",
+           (select count(*) from tema.business_lines)::int as "businessLines",
+           (select count(*) from tema.departments)::int as "departments",
+           (select count(*) from tema.stages)::int as "stages",
+           (select count(*) from tema.slas)::int as "slas",
+           (select count(*) from tema.rejection_reasons)::int as "rejectionReasons",
+           (select count(*) from tema.config_versions)::int as "settingsVersions",
+           (select count(*) from tema.users)::int as "users",
+           (select count(distinct user_id) from tema.memberships where role_code <> 'author')::int as "staff",
+           (select count(distinct user_id) from tema.memberships where role_code = 'author')::int as "authors",
+           (select count(*) from tema.memberships)::int as "memberships",
+           (select count(*) from tema.access_codes)::int as "accessCodes",
+           (select count(*) from tema.access_codes
+             where use_count < max_uses and revoked_at is null and expires_at > now())::int as "openAccessCodes"`.execute(
+    owner,
+  );
+  const row = r.rows[0];
+  if (!row) throw new Error('count query returned no row');
+  return row;
+}
+
+/** The seed's own open code, if it is still open (another run cannot show the code itself). */
+async function openCodeHint(owner: Db): Promise<{ hint: string; expiresAt: Date } | null> {
+  const row = await owner
+    .selectFrom('tema.access_codes')
+    .select(['code_hint', 'expires_at'])
+    .where('label', '=', DEMO_ACCESS_CODES.open.label)
+    .where('revoked_at', 'is', null)
+    .where('expires_at', '>', new Date())
+    .whereRef('use_count', '<', 'max_uses')
+    .orderBy('created_at', 'desc')
+    .executeTakeFirst();
+  return row ? { hint: row.code_hint, expiresAt: row.expires_at } : null;
+}
+
+/** Witness files with no anchor in this database come from an earlier one (OPERATIONS.md). */
+async function witnessWarnings(dir: string | null, anchors: number): Promise<string[]> {
+  if (!dir || anchors > 0) return [];
+  let files: string[];
+  try {
+    files = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const count = files.filter((f) => !f.startsWith('.')).length;
+  if (count === 0) return [];
+  return [
+    `the witness directory ${dir} holds ${count} file(s) but this database has no checkpoint yet: they belong to an earlier database. Empty the directory, or \`pnpm audit:verify --witness-dir\` will report witness.anchor_missing.`,
+  ];
+}
+
+// --------------------------------------------------------------------------------------------------
+// Console summary (developer output, English)
+// --------------------------------------------------------------------------------------------------
+
+export function formatSeedSummary(s: SeedSummary): string {
+  const c = s.counts;
+  const lines = [
+    `TEMA demo seed: ${s.outcome === 'seeded' ? 'seeded' : 'already seeded, nothing written'} (fictional data only)`,
+    `  companies ${c.companies}, business lines ${c.businessLines}, departments ${c.departments}`,
+    `  pipeline stages ${c.stages}, stage deadlines ${c.slas}, rejection reasons ${c.rejectionReasons}, settings versions ${c.settingsVersions} (${DEMO_DRAFT_LABEL})`,
+    `  users ${c.users}: staff ${c.staff} with a second factor, authors ${c.authors}; memberships ${c.memberships}`,
+    `  access codes ${c.accessCodes}, open ${c.openAccessCodes}`,
+  ];
+  if (s.openAccessCode) {
+    const until = s.openAccessCodeExpiresAt ? `, valid until ${s.openAccessCodeExpiresAt.toISOString()}` : '';
+    lines.push(`  open access code (shown once): ${s.openAccessCode}${until}`);
+  } else if (s.openAccessCodeHint) {
+    lines.push(
+      `  open access code: shown only by the run that issued it (hint ${s.openAccessCodeHint}); run \`pnpm db:reset\` for a new one`,
+    );
+  }
+  const source =
+    s.passwordSource === 'default'
+      ? 'the development default from docs/ru/demo/accounts.md'
+      : 'the value of TEMA_DEMO_PASSWORD';
+  // A later run cannot tell which password the first run used; it only knows today's setting.
+  const password = s.outcome === 'seeded' ? source : `as set when the database was seeded (now: ${source})`;
+  lines.push(
+    `  demo accounts (password: ${password}; staff one-time codes are shown on the sign-in page in demo mode):`,
+  );
+  const width = Math.max(...s.accounts.map((a) => a.email.length));
+  for (const a of s.accounts) {
+    lines.push(`    ${a.email.padEnd(width)}  ${a.role.padEnd(17)}  ${a.companyCode}`);
+  }
+  const v = s.verification;
+  lines.push(
+    v.ok
+      ? `  audit chains: verified (${v.chains} chains, ${v.entries} entries)`
+      : `  audit chains: NOT VERIFIED (${v.problemCount} problem(s))`,
+  );
+  for (const p of v.problems) lines.push(`    ${p}`);
+  for (const w of s.warnings) lines.push(`  warning: ${w}`);
+  return lines.join('\n');
+}
