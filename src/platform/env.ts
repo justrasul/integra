@@ -5,6 +5,10 @@ const pgUrl = z.string().regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // What this installation is, independent of how it was built. `production` holds real data and
+  // refuses demo mode; `demo` is a showcase with fictional data only. Defaults to `production` when
+  // NODE_ENV is production, so a forgotten variable fails safe.
+  TEMA_DEPLOYMENT: z.enum(['development', 'test', 'demo', 'staging', 'production']).optional(),
   DATABASE_APP_URL: pgUrl,
   DATABASE_AUTH_URL: pgUrl,
   DATABASE_OWNER_URL: pgUrl.optional(),
@@ -20,7 +24,9 @@ const schema = z.object({
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
 });
 
-export type Env = z.infer<typeof schema>;
+export type Env = z.infer<typeof schema> & {
+  TEMA_DEPLOYMENT: NonNullable<z.infer<typeof schema>['TEMA_DEPLOYMENT']>;
+};
 
 let cached: Env | undefined;
 
@@ -31,10 +37,13 @@ export function env(): Env {
       const fields = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
       throw new Error(`Invalid environment: ${fields}`);
     }
-    if (parsed.data.NODE_ENV === 'production' && parsed.data.TEMA_DEMO) {
-      throw new Error('TEMA_DEMO must not be enabled in production');
+    const deployment =
+      parsed.data.TEMA_DEPLOYMENT ??
+      (parsed.data.NODE_ENV === 'production' ? 'production' : parsed.data.NODE_ENV);
+    if (deployment === 'production' && parsed.data.TEMA_DEMO) {
+      throw new Error('TEMA_DEMO must not be enabled in a production deployment');
     }
-    cached = parsed.data;
+    cached = { ...parsed.data, TEMA_DEPLOYMENT: deployment };
   }
   return cached;
 }

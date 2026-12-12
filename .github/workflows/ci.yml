@@ -1,0 +1,119 @@
+# Continuous integration for TEMA.
+#
+# Supply-chain stance: no third-party actions at all. Every step is plain shell; Node.js is downloaded
+# from nodejs.org and checked against a pinned SHA-256; the PostgreSQL service image is pinned by
+# digest; pnpm installs from the lockfile with the policies in pnpm-workspace.yaml (release-age
+# delay, blocked install scripts, no exotic sources).
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 26.15.0
+  # From https://nodejs.org/dist/v26.15.0/SHASUMS256.txt, read 2026-12-12.
+  NODE_SHA256: 8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6
+  PNPM_VERSION: 12.29.0
+  CI: "true"
+  NEXT_TELEMETRY_DISABLED: "1"
+  TZ: UTC
+
+jobs:
+  check:
+    name: lint, types, i18n, tests, dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5433/postgres?sslmode=disable
+      DATABASE_OWNER_URL: postgres://tema_owner:owner-ci@localhost:5433/tema?sslmode=disable
+      DATABASE_APP_URL: postgres://tema_app:app-ci@localhost:5433/tema?sslmode=disable
+      DATABASE_AUTH_URL: postgres://tema_auth:auth-ci@localhost:5433/tema?sslmode=disable
+      DATABASE_AUDITOR_URL: postgres://tema_auditor:auditor-ci@localhost:5433/tema?sslmode=disable
+      APP_BASE_URL: http://localhost:3000
+      TEMA_DEPLOYMENT: test
+      TEMA_DEMO: "1"
+      AUDIT_WITNESS_DIR: .data/witness
+    steps:
+      - name: Check out the commit (plain git, read-only token)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Install Node.js (checksum-pinned)
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/node.tar.xz" "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"
+          echo "${NODE_SHA256}  $RUNNER_TEMP/node.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/node"
+          tar -xJf "$RUNNER_TEMP/node.tar.xz" -C "$RUNNER_TEMP/node" --strip-components=1
+          echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
+
+      - name: Install pnpm
+        run: |
+          npm install -g --ignore-scripts "pnpm@${PNPM_VERSION}"
+          node --version
+          pnpm --version
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate a throwaway auth secret
+        run: |
+          secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$secret"
+          echo "AUTH_SECRET=$secret" >> "$GITHUB_ENV"
+
+      - name: Lint
+        run: pnpm exec biome ci .
+
+      - name: Type-check
+        run: pnpm typecheck
+
+      - name: i18n lint
+        run: pnpm i18n:lint
+
+      - name: Database bootstrap and migrations
+        run: |
+          pnpm db:bootstrap
+          pnpm db:migrate
+
+      - name: Tests (real PostgreSQL 18)
+        run: pnpm test
+
+      - name: Seed fictional data and verify the audit chain
+        run: |
+          pnpm db:seed
+          pnpm audit:verify
+
+      - name: Dependency audit
+        run: pnpm deps:audit
+
+      - name: Licence check
+        run: pnpm licences:check
+
+      - name: Production build
+        run: pnpm build

@@ -1,0 +1,48 @@
+{
+  "$comment": "Licence policy (docs/DEPENDENCIES.md): MIT, Apache-2.0, BSD, ISC, 0BSD and PostgreSQL are accepted without comment. Anything else must be listed here per package with a reason, and is reviewed when the package changes. Checked by pnpm licences:check.",
+  "accepted": [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "PostgreSQL",
+    "CC0-1.0",
+    "Unlicense"
+  ],
+  "exceptions": {
+    "@fontsource/geologica": {
+      "licence": "OFL-1.1",
+      "reason": "Font files self-hosted and served unmodified; OFL permits bundling with software."
+    },
+    "@fontsource/ibm-plex-sans": {
+      "licence": "OFL-1.1",
+      "reason": "Font files self-hosted and served unmodified; OFL permits bundling with software."
+    },
+    "@fontsource/ibm-plex-mono": {
+      "licence": "OFL-1.1",
+      "reason": "Font files self-hosted and served unmodified; OFL permits bundling with software."
+    },
+    "caniuse-lite": {
+      "licence": "CC-BY-4.0",
+      "reason": "Browser-support data used at build time only; attribution kept in the package."
+    },
+    "graceful-fs": {
+      "licence": "BlueOak-1.0.0",
+      "reason": "Permissive licence; development tooling dependency."
+    },
+    "lightningcss": {
+      "licence": "MPL-2.0",
+      "reason": "Build-time CSS tool used unmodified; MPL is file-level copyleft and imposes nothing on our code."
+    },
+    "lightningcss-linux-x64-gnu": {
+      "licence": "MPL-2.0",
+      "reason": "Platform binary of lightningcss; same reasoning."
+    },
+    "@img/sharp-libvips-linux-x64": {
+      "licence": "LGPL-3.0-or-later",
+      "reason": "Optional dependency of next (image optimisation), dynamically linked, not used: images.unoptimized is set and builds are blocked. Candidate for removal."
+    }
+  }
+}

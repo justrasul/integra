@@ -1,0 +1,71 @@
+# Local run with one command: ./scripts/dev-up.sh  (creates .env.compose.local on first run, then
+# `docker compose --env-file .env.compose.local up --build`). Fictional demo data only.
+name: tema
+
+x-db-urls: &db-urls
+  DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres?sslmode=disable
+  DATABASE_OWNER_URL: postgres://tema_owner:${TEMA_OWNER_PASSWORD}@db:5432/tema?sslmode=disable
+  DATABASE_APP_URL: postgres://tema_app:${TEMA_APP_PASSWORD}@db:5432/tema?sslmode=disable
+  DATABASE_AUTH_URL: postgres://tema_auth:${TEMA_AUTH_PASSWORD}@db:5432/tema?sslmode=disable
+  DATABASE_AUDITOR_URL: postgres://tema_auditor:${TEMA_AUDITOR_PASSWORD}@db:5432/tema?sslmode=disable
+
+x-app-env: &app-env
+  <<: *db-urls
+  AUTH_SECRET: ${AUTH_SECRET}
+  APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+  TEMA_DEMO: ${TEMA_DEMO:-1}
+  TEMA_DEPLOYMENT: ${TEMA_DEPLOYMENT:-demo}
+  TEMA_DEMO_PASSWORD: ${TEMA_DEMO_PASSWORD:-}
+  AUDIT_WITNESS_DIR: /witness
+  NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY}
+
+services:
+  db:
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  setup:
+    build: { context: ., target: tools }
+    environment:
+      <<: *app-env
+      NODE_ENV: development
+    command: ["sh", "-c", "pnpm db:bootstrap && pnpm db:migrate && pnpm db:seed"]
+    volumes:
+      - witness:/witness
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  app:
+    build: { context: ., target: app }
+    environment:
+      <<: *app-env
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  worker:
+    build: { context: ., target: tools }
+    environment:
+      <<: *app-env
+      NODE_ENV: development
+    volumes:
+      - witness:/witness
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  witness:
