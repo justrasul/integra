@@ -1,14 +1,12 @@
 // Defaults of the access module. Values marked as business choices are drafts — to be approved by
-// the owner; keep the label until they are. Where the configuration module holds the same setting
-// (settings.accessCodes.validForDays), the caller passes the effective value and this default is
-// only the fallback.
+// the owner; keep the label until they are. Code validity is not here: it is the configuration
+// setting accessCodes.validForDays (src/modules/config, draft 14 days), read when a code is issued.
+// The values below have no setting yet; move them to the settings schema when the owner approves.
 
 export const ACCESS_DEFAULTS = {
   approval: 'draft — to be approved',
 
-  // Access codes (ADR 0010, PRODUCT §9: "single-use, expire after 14 days").
-  /** Days a newly issued code stays valid when the caller gives no expiry. */
-  codeValidForDays: 14,
+  // Access codes (ADR 0010 §5: lock-out after failed attempts, rate limit per IP).
   /** Failed attempts (unknown codes with the same last characters) before a code is locked. */
   codeMaxFailedAttempts: 5,
   /** How long a locked code stays locked, in seconds. */
@@ -39,6 +37,8 @@ export const ACCESS_LIMITS = {
   codeLabelMaxLength: 200,
   /** Most accounts one multi-use code may create (the database allows 10 000). */
   codeMaxUses: 10_000,
+  /** Longest validity an issuer may ask for, in days (bounds typing mistakes). */
+  codeMaxValidForDays: 366,
   /**
    * Longest time between creating an account and redeeming the code for it. Redemption creates the
    * account and redeems in one request; this only bounds how stale a half-finished account may be.

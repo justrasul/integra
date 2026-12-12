@@ -8,7 +8,7 @@ import {
   requireStaffWith2FA,
   type SessionDeps,
 } from './actor';
-import { type AuthRuntime, getAuthRuntime } from './auth';
+import { type AuthRuntime, clientAddressFrom, getAuthRuntime } from './auth';
 import {
   checkAccessCode,
   type RedeemAccessCodeInput,
@@ -35,6 +35,8 @@ export interface AuthService {
   loadActor(userId: string, requestId?: string): Promise<Actor | null>;
   /** The signed-in person's language and time zone, for i18n. */
   getPreferences(headers: Headers): Promise<UserPreferences | null>;
+  /** The client address for redemption's rate limit, resolved as the library's own limiter does. */
+  clientAddress(headers: Headers): string | null;
   /** First step of the join form: is the code usable? Throws DomainError if not. */
   checkAccessCode(input: { code: string; clientAddress: string | null; requestId?: string | null }): Promise<'valid'>;
   /** Join with an access code: creates the account, makes it an author, signs it in. */
@@ -53,7 +55,8 @@ export function createAuthService(runtime: AuthRuntime, appDb: Db): AuthService 
     requireStaffWith2FA: (headers) => requireStaffWith2FA(headers, deps),
     loadActor: (userId, requestId) => loadActor(appDb, userId, requestId),
     async getPreferences(headers) {
-      const session = await runtime.auth.api.getSession({ headers });
+      // Read-only: no session refresh (Server Components cannot set cookies).
+      const session = await runtime.auth.api.getSession({ headers, query: { disableRefresh: true } });
       if (!session) return null;
       const userId = session.user.id;
       const row = await withActor(appDb, { userId }, (tx) =>
@@ -61,6 +64,7 @@ export function createAuthService(runtime: AuthRuntime, appDb: Db): AuthService 
       );
       return row ? { locale: row.locale, timeZone: row.time_zone } : null;
     },
+    clientAddress: (headers) => clientAddressFrom(runtime.auth, headers),
     checkAccessCode: (input) => checkAccessCode({ appDb, rateLimit: runtime.rateLimit }, input),
     redeemAccessCode: (input) =>
       redeemAccessCode(
@@ -84,11 +88,12 @@ export function getAuthService(): AuthService {
 
 /**
  * Tells the i18n module how to find the signed-in person's language and time zone. Call once at
- * start-up of the web server (Next.js instrumentation `register`).
+ * start-up of the web server (Next.js instrumentation `register`). The service is resolved on first
+ * use, so registering does not touch the environment or the database.
  */
-export function registerSessionPreferences(): void {
+export function registerSessionPreferences(service: () => AuthService = getAuthService): void {
   registerUserPreferencesSource(async () => {
     const { headers } = await import('next/headers');
-    return getAuthService().getPreferences(new Headers(await headers()));
+    return service().getPreferences(new Headers(await headers()));
   });
 }

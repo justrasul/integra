@@ -1,3 +1,4 @@
+import { DomainError } from '@/platform/errors';
 import type { RoleCode } from '@/platform/schema';
 import type { Actor, ActorRole } from './types';
 
@@ -66,7 +67,11 @@ const OWNER_ONLY_FOR: Partial<Record<Action, readonly RoleCode[]>> = {
 };
 
 export interface Resource {
-  /** Company the record belongs to; null for holding-wide records; undefined when not company-bound. */
+  /**
+   * Company the record belongs to; for holding-wide records, the holding's id. Undefined when the
+   * action is not bound to a company. Null fails closed (nobody's scope contains it), so a record
+   * whose company was not looked up is never allowed by accident.
+   */
   companyId?: string | null;
   /** Creator or owner of the record, for owner-only rules. */
   ownerId?: string | null;
@@ -87,7 +92,8 @@ function isOwnerOnly(action: Action, role: RoleCode): boolean {
 
 function grants(actor: Actor, r: ActorRole, action: Action, resource: Resource): boolean {
   if (!MATRIX[action].includes(r.role)) return false;
-  if (resource.companyId && !r.scopeCompanyIds.includes(resource.companyId)) return false;
+  if (resource.companyId === null) return false;
+  if (resource.companyId !== undefined && !r.scopeCompanyIds.includes(resource.companyId)) return false;
   if (isOwnerOnly(action, r.role) && resource.ownerId !== undefined && resource.ownerId !== actor.userId) {
     return false;
   }
@@ -157,14 +163,27 @@ export function companyScope(actor: Actor, action: Action): { all: string[]; own
   return { all: [...all], ownOnly: [...own].filter((id) => !all.has(id)) };
 }
 
-export class ForbiddenError extends Error {
-  constructor(public readonly action: Action) {
-    super(`forbidden: ${action}`);
+export type ForbiddenReason = 'not_permitted' | 'two_factor_required';
+
+/**
+ * The actor may not perform the action. A DomainError, so the caller can show a translated message:
+ * `errors.auth.two_factor_required` when a staff role would allow it once the person has a second
+ * factor, `errors.forbidden` otherwise. The message names only the action, never the resource.
+ */
+export class ForbiddenError extends DomainError {
+  constructor(
+    public readonly action: Action,
+    public readonly reason: ForbiddenReason = 'not_permitted',
+  ) {
+    super(reason === 'two_factor_required' ? 'errors.auth.two_factor_required' : 'errors.forbidden');
     this.name = 'ForbiddenError';
+    this.message = `forbidden: ${action}`;
   }
 }
 
 /** Throws ForbiddenError unless `can` allows the action. */
 export function authorize(actor: Actor, action: Action, resource?: Resource): void {
-  if (!can(actor, action, resource)) throw new ForbiddenError(action);
+  if (can(actor, action, resource)) return;
+  const withSecondFactor = !actor.twoFactorEnabled && can({ ...actor, twoFactorEnabled: true }, action, resource);
+  throw new ForbiddenError(action, withSecondFactor ? 'two_factor_required' : 'not_permitted');
 }

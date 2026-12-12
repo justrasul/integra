@@ -1,10 +1,11 @@
 import { passkey } from '@better-auth/passkey';
 import { type BetterAuthPlugin, betterAuth } from 'better-auth';
+import { APIError, createAuthMiddleware, getIP, getSessionFromCtx } from 'better-auth/api';
 import { nextCookies } from 'better-auth/next-js';
 import { twoFactor } from 'better-auth/plugins/two-factor';
 import { Kysely, PostgresDialect } from 'kysely';
 import type pg from 'pg';
-import { createPool, type Db } from '@/platform/db';
+import { createPool, type Db, sql } from '@/platform/db';
 import { env } from '@/platform/env';
 import { uuidv7 } from '@/platform/ids';
 import { logger } from '@/platform/logger';
@@ -67,6 +68,14 @@ export interface CreateAuthOptions {
   production?: boolean;
   /** Rate limiting of HTTP requests (default on). */
   rateLimit?: boolean;
+  /**
+   * Reverse proxies in front of the application (IP addresses or CIDR ranges). With them the client
+   * address is the right-most untrusted hop of X-Forwarded-For; without them only a single-value
+   * header is trusted and anything else shares one rate-limit bucket (the library's rule).
+   */
+  trustedProxies?: string[];
+  /** Headers carrying the client address, in order (default: x-forwarded-for). */
+  ipAddressHeaders?: string[];
 }
 
 /** A pg pool for the authentication role, with the search path the library's queries need. */
@@ -91,6 +100,36 @@ function httpAllowlist(basePath: string): BetterAuthPlugin {
       path = path.replace(/\/+$/, '') || '/';
       if (!HTTP_ENDPOINTS.has(path)) return { response: new Response('Not Found', { status: 404 }) };
       return undefined;
+    },
+  };
+}
+
+/**
+ * Refuses to switch off the second factor of anyone who holds a staff role (ADR 0006: staff must
+ * use one). The database refuses it too (tema.users_guard); this answers with a clean 403 first.
+ */
+function staffKeepSecondFactor(authDb: Db): BetterAuthPlugin {
+  return {
+    id: 'tema-staff-second-factor',
+    hooks: {
+      before: [
+        {
+          matcher: (ctx) => ctx.path === '/two-factor/disable',
+          handler: createAuthMiddleware(async (ctx) => {
+            const session = await getSessionFromCtx(ctx, { disableRefresh: true, disableCookieCache: true });
+            if (!session) return; // the endpoint answers 401 itself
+            const r = await sql<{ staff: boolean }>`select tema.user_holds_staff_role(${session.user.id}::uuid) as staff`.execute(
+              authDb,
+            );
+            if (r.rows[0]?.staff !== false) {
+              throw new APIError('FORBIDDEN', {
+                message: 'Staff keep their second factor.',
+                code: 'SECOND_FACTOR_REQUIRED',
+              });
+            }
+          }),
+        },
+      ],
     },
   };
 }
@@ -184,6 +223,10 @@ function buildAuth(opts: CreateAuthOptions, authDb: Db, rateLimit: RateLimitStor
       cookiePrefix: 'tema',
       useSecureCookies: secure,
       database: { generateId: () => uuidv7() },
+      ipAddress: {
+        ...(opts.trustedProxies ? { trustedProxies: opts.trustedProxies } : {}),
+        ...(opts.ipAddressHeaders ? { ipAddressHeaders: opts.ipAddressHeaders } : {}),
+      },
     },
     databaseHooks: {
       session: {
@@ -246,6 +289,7 @@ function buildAuth(opts: CreateAuthOptions, authDb: Db, rateLimit: RateLimitStor
         },
       }),
       httpAllowlist(AUTH_BASE_PATH),
+      staffKeepSecondFactor(authDb),
       authAuditPlugin({ authDb }),
       // Must stay last: copies Set-Cookie into Next.js server actions (no-op elsewhere).
       nextCookies(),
@@ -293,4 +337,12 @@ export function getAuthRuntime(): AuthRuntime {
 
 export function getAuth(): Auth {
   return getAuthRuntime().auth;
+}
+
+/**
+ * The client address of a request as the library's own rate limiter resolves it (same headers and
+ * trusted proxies), or null when no trustworthy address is known. For redemption's rate limit.
+ */
+export function clientAddressFrom(auth: Auth, headers: Headers): string | null {
+  return getIP(headers, auth.options);
 }

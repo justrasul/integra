@@ -33,6 +33,18 @@ function fieldError(field: string, code: string): DomainError {
   return new DomainError(code, { field });
 }
 
+/** A reference that does not exist (PostgreSQL foreign_key_violation) as a field error. */
+function missingReference(error: unknown): DomainError | null {
+  const e = error as { code?: unknown; constraint?: unknown };
+  if (e.code !== '23503') return null;
+  const constraint = typeof e.constraint === 'string' ? e.constraint : '';
+  if (constraint.includes('business_line')) return fieldError('businessLineId', 'errors.not_found');
+  if (constraint.includes('department')) return fieldError('departmentId', 'errors.not_found');
+  if (constraint.includes('user_id')) return fieldError('userId', 'errors.not_found');
+  if (constraint.includes('role_code')) return fieldError('role', 'errors.not_found');
+  return fieldError('companyId', 'errors.not_found');
+}
+
 export async function grantMembership(db: Db, actor: Actor, input: GrantMembershipInput): Promise<{ id: string }> {
   if (!isUuid(input.userId)) throw fieldError('userId', 'errors.field.invalid_format');
   if (!isUuid(input.companyId)) throw fieldError('companyId', 'errors.field.invalid_format');
@@ -65,7 +77,10 @@ export async function grantMembership(db: Db, actor: Actor, input: GrantMembersh
         granted_by: actor.userId,
       })
       .returning(['id'])
-      .executeTakeFirstOrThrow();
+      .executeTakeFirstOrThrow()
+      .catch((error: unknown) => {
+        throw missingReference(error) ?? error;
+      });
     await appendAudit(tx, {
       companyId: input.companyId,
       action: 'membership.granted',
@@ -89,11 +104,12 @@ export async function grantMembership(db: Db, actor: Actor, input: GrantMembersh
 export async function endMembership(db: Db, actor: Actor, membershipId: string): Promise<void> {
   if (!isUuid(membershipId)) throw new DomainError('errors.not_found');
   await withActor(db, { userId: actor.userId }, async (tx) => {
+    // No row lock here: staff who may read but not end a membership get a clean ForbiddenError (a
+    // locking read would hide the row from them). The update below only ends an open membership.
     const m = await tx
       .selectFrom('tema.memberships')
       .select(['id', 'user_id', 'company_id', 'valid_to'])
       .where('id', '=', membershipId)
-      .forUpdate()
       .executeTakeFirst();
     if (!m) throw new DomainError('errors.not_found');
     authorize(actor, 'membership.end', { companyId: m.company_id });

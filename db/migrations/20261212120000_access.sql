@@ -9,8 +9,9 @@
 --    membership covers, and count a staff role only while the person has a second factor (staff
 --    must use one, ADR 0006). tema.user_visible is narrowed so that authors see only themselves.
 -- 3. Guards on users: the authentication role creates powerless accounts and may change only
---    sign-in fields; nobody raises their own kind, status or level; a sponsor is set only by the
---    redemption of an access code.
+--    sign-in fields, and may not switch off the second factor of a person who holds a staff role;
+--    nobody raises their own kind, status or level; a sponsor is set only by the redemption of an
+--    access code.
 -- 4. Account-security events (second factor on and off, passkeys, password changes) are logged by
 --    triggers, so the entry commits or rolls back with the change itself.
 -- 5. tema.auth_rate_limits: a fixed-window counter shared by all processes (authentication
@@ -32,7 +33,11 @@
 
 -- RFC 8785 for the narrow domain the database writes: objects with snake_case keys, arrays,
 -- printable ASCII strings, safe integers, booleans and null. Anything else is refused rather than
--- serialised differently from src/modules/audit/canonical.ts (a parity test keeps the two in step).
+-- serialised differently from src/modules/audit/canonical.ts (tests/access-canonical.test.ts runs
+-- both over the same values, and the independent verifier re-checks every stored body).
+--   - Keys: snake_case ASCII, so byte order (COLLATE "C") equals RFC 8785's UTF-16 code-unit order.
+--   - Strings: printable ASCII (U+0020..U+007E); to_json escapes only " and \ there, as JSON.stringify does.
+--   - Numbers: integers within ±(2^53 - 1) in plain decimal form, which is what ECMAScript prints.
 CREATE FUNCTION tema.canonical_json(p_value jsonb) RETURNS text
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog AS $$
 DECLARE
@@ -45,7 +50,7 @@ BEGIN
     RETURN p_value #>> '{}';
   ELSIF v_type = 'number' THEN
     v_text := p_value #>> '{}';
-    IF v_text !~ '^-?(0|[1-9][0-9]{0,15})$' OR abs(v_text::numeric) > 9007199254740991 THEN
+    IF v_text !~ '^(0|-?[1-9][0-9]{0,15})$' OR abs(v_text::numeric) > 9007199254740991 THEN
       RAISE EXCEPTION 'canonical_json supports safe integers only' USING ERRCODE = 'invalid_parameter_value';
     END IF;
     RETURN v_text;
@@ -161,6 +166,20 @@ $$;
 REVOKE ALL ON FUNCTION tema.user_in_actor_role_scope(uuid, text[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION tema.user_in_actor_role_scope(uuid, text[]) TO tema_app;
 
+-- True while the user holds an active staff role (any role but author) anywhere. Staff must keep a
+-- second factor (ADR 0006): the authentication role may not switch it off for them (users_guard),
+-- and the authentication plugin asks first so that the person gets a clean refusal.
+CREATE FUNCTION tema.user_holds_staff_role(p_user_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, tema AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM tema.memberships m
+     WHERE m.user_id = p_user_id AND m.role_code <> 'author'
+       AND m.valid_from <= now() AND (m.valid_to IS NULL OR m.valid_to > now())
+  )
+$$;
+REVOKE ALL ON FUNCTION tema.user_holds_staff_role(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION tema.user_holds_staff_role(uuid) TO tema_auth;
+
 -- Narrowed: the actor, or a person with a membership in a company where the actor holds a staff
 -- role. Authors no longer see the other people of their company. (Grants are kept by REPLACE.)
 CREATE OR REPLACE FUNCTION tema.user_visible(p_user_id uuid) RETURNS boolean
@@ -195,6 +214,9 @@ BEGIN
        OR NEW.sso_subject IS DISTINCT FROM OLD.sso_subject OR NEW.locale IS DISTINCT FROM OLD.locale
        OR NEW.time_zone IS DISTINCT FROM OLD.time_zone THEN
       RAISE EXCEPTION 'the authentication role changes sign-in fields only' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF OLD.two_factor_enabled AND NOT NEW.two_factor_enabled AND tema.user_holds_staff_role(NEW.id) THEN
+      RAISE EXCEPTION 'staff keep their second factor' USING ERRCODE = 'insufficient_privilege';
     END IF;
   ELSIF current_user = 'tema_app' THEN
     IF NEW.sponsor_id IS DISTINCT FROM OLD.sponsor_id THEN
@@ -423,6 +445,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, tema AS $$
 $$;
 REVOKE ALL ON FUNCTION tema.access_code_status(tema.access_codes) FROM PUBLIC;
 
+-- True while a live code with this hint is locked. Every guess that ends in the hint is then
+-- answered 'locked', the right code included: otherwise a correct guess during the lock-out would
+-- still be told apart from a wrong one, and the lock-out would only delay redemption, not stop the
+-- guessing. (A different live code that happens to share the hint waits out the lock as well.)
+CREATE FUNCTION tema.access_code_hint_locked(p_hint text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, tema AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM tema.access_codes a
+     WHERE a.code_hint = p_hint AND a.locked_until > now()
+       AND a.revoked_at IS NULL AND a.expires_at > now() AND a.use_count < a.max_uses
+  )
+$$;
+REVOKE ALL ON FUNCTION tema.access_code_hint_locked(text) FROM PUBLIC;
+CREATE INDEX access_codes_hint_idx ON tema.access_codes (code_hint);
+
 -- Shared argument checks of the redemption functions.
 CREATE FUNCTION tema.assert_redemption_args(p_code_hash text, p_request_id text) RETURNS void
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, tema AS $$
@@ -446,8 +483,10 @@ REVOKE ALL ON FUNCTION tema.assert_redemption_args(text, text) FROM PUBLIC;
 -- Returns the status of a code: valid, invalid, expired, revoked, exhausted or locked. An unknown
 -- code counts one failed attempt against each live code with the same hint (the last characters,
 -- the part a person might see on a list); a code reaching p_max_failed_attempts is locked for
--- p_lock_seconds and the lock is logged. Thresholds come from configuration (draft values).
--- Commit the call even when the status is not valid, so that the counters persist.
+-- p_lock_seconds and the lock is logged. While a code is locked, every guess with its hint is
+-- answered 'locked' and counts nothing. Thresholds are passed by the application (draft values,
+-- src/modules/access/settings.ts). Commit the call even when the status is not valid, so that the
+-- counters persist.
 CREATE FUNCTION tema.check_access_code(p_code_hash text, p_code_hint text, p_max_failed_attempts integer,
                                        p_lock_seconds integer, p_request_id text DEFAULT NULL)
 RETURNS text
@@ -462,6 +501,10 @@ BEGIN
   IF p_max_failed_attempts IS NULL OR p_max_failed_attempts NOT BETWEEN 1 AND 1000
      OR p_lock_seconds IS NULL OR p_lock_seconds NOT BETWEEN 1 AND 2592000 THEN
     RAISE EXCEPTION 'lock-out threshold or duration out of range' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+
+  IF tema.access_code_hint_locked(p_code_hint) THEN
+    RETURN 'locked';
   END IF;
 
   SELECT * INTO c FROM tema.access_codes a WHERE a.code_hash = p_code_hash;
@@ -547,6 +590,9 @@ BEGIN
     RAISE EXCEPTION 'access code is not valid' USING ERRCODE = 'TA001';
   END IF;
   v_status := tema.access_code_status(c);
+  IF v_status = 'valid' AND tema.access_code_hint_locked(c.code_hint) THEN
+    v_status := 'locked';
+  END IF;
   IF v_status <> 'valid' THEN
     RAISE EXCEPTION 'access code is %', v_status
       USING ERRCODE = CASE v_status WHEN 'expired' THEN 'TA002' WHEN 'revoked' THEN 'TA003'

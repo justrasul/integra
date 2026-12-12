@@ -5,6 +5,9 @@
 //   - Route /api/auth/[...all]: getAuthService().handle(request).
 //   - Pages and actions: `const actor = await getAuthService().requireActor(await headers())`;
 //     AccessDeniedError.reason says where to send the person (sign-in, second-factor setup).
+//   - Join form: getAuthService().checkAccessCode / redeemAccessCode with
+//     `clientAddress: service.clientAddress(headers)`; put the returned Set-Cookie headers on the
+//     response.
 //   - Start-up: registerSessionPreferences() once (Next.js instrumentation) for i18n.
 // Services
 //   - authorize(actor, action, resource) first; row-level security is the backstop.
@@ -29,6 +32,7 @@ export {
   type Auth,
   type AuthRuntime,
   type CreateAuthOptions,
+  clientAddressFrom,
   createAuth,
   createAuthPool,
   createAuthRuntime,
@@ -64,6 +68,7 @@ export {
   companyScope,
   effectiveRoles,
   ForbiddenError,
+  type ForbiddenReason,
   maxLevelFor,
   type Resource,
   rolesFor,

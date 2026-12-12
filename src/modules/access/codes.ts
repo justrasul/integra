@@ -1,16 +1,21 @@
 import { appendAudit } from '@/modules/audit';
+import { getEffectiveSettings } from '@/modules/config';
+import { isSupportedLocale } from '@/modules/i18n';
 import { type Db, sql, withActor } from '@/platform/db';
 import { ConflictError, DomainError } from '@/platform/errors';
 import { isUuid } from '@/platform/ids';
 import { accessCodeHint, generateAccessCode, hashAccessCode, normalizeAccessCode } from './code-format';
 import { actingRole, authorize, companyScope, maxLevelFor } from './policy';
-import { ACCESS_DEFAULTS, ACCESS_LIMITS } from './settings';
+import { ACCESS_LIMITS } from './settings';
 import type { Actor } from './types';
 
 // Issue, list and revoke access codes (ADR 0010). Every change is authorised by the policy module,
 // checked again by row-level security, and logged in the same transaction.
+//
+// Validity comes from the effective settings of the code's company (settings.accessCodes.validForDays,
+// draft until approved). settings.accessCodes.singleUse is read as "single-use by default" (ADR 0010
+// §1); multi-use codes for events and partner organisations stay available on request (§4).
 
-const LOCALE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type AccessCodeKind = 'single' | 'multi';
@@ -24,8 +29,9 @@ export interface IssueAccessCodeInput {
   kind?: AccessCodeKind;
   /** Accounts the code may create: 1 for single-use; required for multi-use. */
   maxUses?: number;
-  /** Default: now + validForDays (the effective setting accessCodes.validForDays, else the draft). */
+  /** Default: now + validForDays. */
   expiresAt?: Date;
+  /** Default: the effective setting accessCodes.validForDays of the company. */
   validForDays?: number;
   userKind?: AccessCodeUserKind;
   /** Confidentiality ceiling of the author's membership, 1–3, at most the issuer's own level. */
@@ -91,16 +97,19 @@ function normaliseIssueInput(input: IssueAccessCodeInput, now: Date) {
   } else if (input.maxUses !== undefined && input.maxUses !== 1) {
     throw validationError('maxUses', 'errors.field.out_of_range');
   }
-  let expiresAt: Date;
+  // null: from the company's effective settings, read in the issuing transaction.
+  let expiresAt: Date | null = null;
   if (input.expiresAt !== undefined) {
     expiresAt = input.expiresAt;
-  } else {
-    const days = input.validForDays ?? ACCESS_DEFAULTS.codeValidForDays;
-    if (!Number.isInteger(days) || days < 1) throw validationError('validForDays', 'errors.field.out_of_range');
+    if (!(expiresAt instanceof Date) || Number.isNaN(expiresAt.getTime()) || expiresAt <= now) {
+      throw validationError('expiresAt', 'errors.field.out_of_range');
+    }
+  } else if (input.validForDays !== undefined) {
+    const days = input.validForDays;
+    if (!Number.isInteger(days) || days < 1 || days > ACCESS_LIMITS.codeMaxValidForDays) {
+      throw validationError('validForDays', 'errors.field.out_of_range');
+    }
     expiresAt = new Date(now.getTime() + days * DAY_MS);
-  }
-  if (!(expiresAt instanceof Date) || Number.isNaN(expiresAt.getTime()) || expiresAt <= now) {
-    throw validationError('expiresAt', 'errors.field.out_of_range');
   }
   const userKind: AccessCodeUserKind = input.userKind ?? 'external';
   if (userKind !== 'external' && userKind !== 'employee') {
@@ -111,9 +120,7 @@ function normaliseIssueInput(input: IssueAccessCodeInput, now: Date) {
     throw validationError('maxConfidentiality', 'errors.field.out_of_range');
   }
   const locale = input.locale ?? null;
-  if (locale !== null && (typeof locale !== 'string' || !LOCALE_TAG.test(locale))) {
-    throw validationError('locale', 'errors.field.invalid_format');
-  }
+  if (locale !== null && !isSupportedLocale(locale)) throw validationError('locale', 'errors.field.invalid_format');
   return { companyId: input.companyId, label, kind, maxUses, expiresAt, userKind, maxConfidentiality, locale };
 }
 
@@ -127,7 +134,8 @@ export async function issueAccessCode(
   input: IssueAccessCodeInput,
   opts: { now?: Date } = {},
 ): Promise<IssuedAccessCode> {
-  const v = normaliseIssueInput(input, opts.now ?? new Date());
+  const now = opts.now ?? new Date();
+  const v = normaliseIssueInput(input, now);
   authorize(actor, 'access_code.issue', { companyId: v.companyId });
   if (v.maxConfidentiality > maxLevelFor(actor, 'access_code.issue', v.companyId)) {
     throw validationError('maxConfidentiality', 'errors.access.level_too_high');
@@ -140,6 +148,11 @@ export async function issueAccessCode(
   const hint = accessCodeHint(symbols);
 
   return withActor(db, { userId: actor.userId, ...(actor.requestId ? { requestId: actor.requestId } : {}) }, async (tx) => {
+    let expiresAt = v.expiresAt;
+    if (expiresAt === null) {
+      const settings = await getEffectiveSettings(tx, { companyId: v.companyId });
+      expiresAt = new Date(now.getTime() + settings.content.accessCodes.validForDays * DAY_MS);
+    }
     const row = await tx
       .insertInto('tema.access_codes')
       .values({
@@ -153,7 +166,7 @@ export async function issueAccessCode(
         max_confidentiality: v.maxConfidentiality,
         locale: v.locale,
         issued_by: actor.userId,
-        expires_at: v.expiresAt,
+        expires_at: expiresAt,
         revoked_at: null,
         revoked_by: null,
         locked_until: null,
