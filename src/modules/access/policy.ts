@@ -1,10 +1,13 @@
 import type { RoleCode } from '@/platform/schema';
-import type { Actor } from './types';
+import type { Actor, ActorRole } from './types';
 
 // The one place where "who may do what" is decided (ADR 0006). Row-level security in the database
 // is the backstop for company isolation; this module is the primary check and must be called by
 // every server action and service before acting. Keep the matrix in step with the policies in
-// db/migrations and with the table-driven tests.
+// db/migrations and with the table-driven tests (tests/access-policy.test.ts).
+//
+// Staff roles count only while the person has a second factor (ADR 0006: staff must use one); the
+// database applies the same rule in tema.actor_role_company_ids. Authors need none.
 
 export const ACTIONS = [
   'dictionary.read',
@@ -73,28 +76,85 @@ export function rolesFor(action: Action): readonly RoleCode[] {
   return MATRIX[action];
 }
 
+/** Roles that count for decisions: every role with a second factor, otherwise the author role only. */
+export function effectiveRoles(actor: Pick<Actor, 'roles' | 'twoFactorEnabled'>): ActorRole[] {
+  return actor.twoFactorEnabled ? actor.roles : actor.roles.filter((r) => r.role === 'author');
+}
+
+function isOwnerOnly(action: Action, role: RoleCode): boolean {
+  return OWNER_ONLY_FOR[action]?.includes(role) ?? false;
+}
+
+function grants(actor: Actor, r: ActorRole, action: Action, resource: Resource): boolean {
+  if (!MATRIX[action].includes(r.role)) return false;
+  if (resource.companyId && !r.scopeCompanyIds.includes(resource.companyId)) return false;
+  if (isOwnerOnly(action, r.role) && resource.ownerId !== undefined && resource.ownerId !== actor.userId) {
+    return false;
+  }
+  return true;
+}
+
 /** Single decision: may the actor perform the action on this resource? */
 export function can(actor: Actor, action: Action, resource: Resource = {}): boolean {
-  const allowed = MATRIX[action];
-  return actor.roles.some((r) => {
-    if (!allowed.includes(r.role)) return false;
-    if (resource.companyId && !r.scopeCompanyIds.includes(resource.companyId)) return false;
-    const ownerOnly = OWNER_ONLY_FOR[action]?.includes(r.role) ?? false;
-    if (ownerOnly && resource.ownerId !== undefined && resource.ownerId !== actor.userId) return false;
-    return true;
-  });
+  return effectiveRoles(actor).some((r) => grants(actor, r, action, resource));
+}
+
+/**
+ * The role under which the actor performs the action (for the audit entry): a role without the
+ * owner-only restriction first, then the role with the highest confidentiality level. Null if none.
+ */
+export function actingRole(actor: Actor, action: Action, resource: Resource = {}): ActorRole | null {
+  const candidates = effectiveRoles(actor).filter((r) => grants(actor, r, action, resource));
+  candidates.sort(
+    (a, b) =>
+      Number(isOwnerOnly(action, a.role)) - Number(isOwnerOnly(action, b.role)) ||
+      b.maxConfidentiality - a.maxConfidentiality,
+  );
+  return candidates[0] ?? null;
+}
+
+/**
+ * Highest confidentiality level the actor holds for the action in a company, through roles that
+ * allow the action and cover the company; 0 if none. Nobody grants or issues above their own level.
+ */
+export function maxLevelFor(actor: Actor, action: Action, companyId: string): number {
+  let level = 0;
+  for (const r of effectiveRoles(actor)) {
+    if (MATRIX[action].includes(r.role) && r.scopeCompanyIds.includes(companyId)) {
+      level = Math.max(level, r.maxConfidentiality);
+    }
+  }
+  return level;
 }
 
 export type Scope = { kind: 'none' } | { kind: 'companies'; companyIds: string[]; ownerOnly: boolean };
 
-/** List filter: which companies' records the actor may see or act on for this action. */
+/**
+ * List filter: which companies' records the actor may see or act on for this action. `ownerOnly` is
+ * true only when every role that allows the action is owner-only; use companyScope for a per-company
+ * answer when roles are mixed.
+ */
 export function scope(actor: Actor, action: Action): Scope {
   const allowed = MATRIX[action];
-  const roles = actor.roles.filter((r) => allowed.includes(r.role));
+  const roles = effectiveRoles(actor).filter((r) => allowed.includes(r.role));
   if (roles.length === 0) return { kind: 'none' };
   const companyIds = [...new Set(roles.flatMap((r) => r.scopeCompanyIds))];
-  const ownerOnly = roles.every((r) => OWNER_ONLY_FOR[action]?.includes(r.role) ?? false);
+  const ownerOnly = roles.every((r) => isOwnerOnly(action, r.role));
   return { kind: 'companies', companyIds, ownerOnly };
+}
+
+/**
+ * Per-company list filter: companies where every record is in scope (`all`) and companies where only
+ * the actor's own records are (`ownOnly`, never also in `all`).
+ */
+export function companyScope(actor: Actor, action: Action): { all: string[]; ownOnly: string[] } {
+  const all = new Set<string>();
+  const own = new Set<string>();
+  for (const r of effectiveRoles(actor)) {
+    if (!MATRIX[action].includes(r.role)) continue;
+    for (const id of r.scopeCompanyIds) (isOwnerOnly(action, r.role) ? own : all).add(id);
+  }
+  return { all: [...all], ownOnly: [...own].filter((id) => !all.has(id)) };
 }
 
 export class ForbiddenError extends Error {

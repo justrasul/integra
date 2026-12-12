@@ -1,0 +1,296 @@
+import { passkey } from '@better-auth/passkey';
+import { type BetterAuthPlugin, betterAuth } from 'better-auth';
+import { nextCookies } from 'better-auth/next-js';
+import { twoFactor } from 'better-auth/plugins/two-factor';
+import { Kysely, PostgresDialect } from 'kysely';
+import type pg from 'pg';
+import { createPool, type Db } from '@/platform/db';
+import { env } from '@/platform/env';
+import { uuidv7 } from '@/platform/ids';
+import { logger } from '@/platform/logger';
+import type { Database } from '@/platform/schema';
+import { authAuditPlugin, errorSummary, sessionEndAuditor } from './auth-audit';
+import { createDbRateLimitStore, type RateLimitStore } from './rate-limit';
+import { ACCESS_DEFAULTS } from './settings';
+
+// Authentication (ADR 0006, DEPENDENCIES §7) with Better Auth 1.7.29. Options were checked against
+// the library's source in node_modules (types/init-options.d.mts and the plugin sources):
+//
+// - Database: a pg pool of the tema_auth role whose search_path is `tema`; models map to the
+//   snake_case foundation tables. Ids are UUIDv7 generated here. The schema check stays on.
+// - E-mail and password only for sign-in; nobody signs up over HTTP (accounts are created by
+//   redeeming an access code, see redeem.ts, which calls the library on the server).
+// - Plugins: two-factor (TOTP and backup codes; staff must use it) and passkey. Only the endpoints
+//   listed in HTTP_ENDPOINTS answer over HTTP; everything else is 404.
+// - Sessions live in the database; the cookie cache stays off so revocation takes effect at once.
+// - Rate limits on, in PostgreSQL (rate-limit.ts). Telemetry off, and refused if switched on by
+//   environment variable.
+// - Cookies: prefix `tema`, Secure in production or behind https.
+
+export const AUTH_BASE_PATH = '/api/auth';
+export const APP_NAME = 'TEMA';
+
+/** Endpoints reachable over HTTP. Server code calls the rest through `auth.api` only. */
+export const HTTP_ENDPOINTS: ReadonlySet<string> = new Set([
+  '/ok',
+  '/get-session',
+  '/sign-in/email',
+  '/sign-out',
+  '/list-sessions',
+  '/revoke-session',
+  '/revoke-sessions',
+  '/revoke-other-sessions',
+  '/change-password',
+  '/two-factor/enable',
+  '/two-factor/disable',
+  '/two-factor/get-totp-uri',
+  '/two-factor/verify-totp',
+  '/two-factor/verify-backup-code',
+  '/two-factor/generate-backup-codes',
+  '/passkey/generate-register-options',
+  '/passkey/verify-registration',
+  '/passkey/generate-authenticate-options',
+  '/passkey/verify-authentication',
+  '/passkey/list-user-passkeys',
+  '/passkey/delete-passkey',
+  '/passkey/update-passkey',
+]);
+
+export interface CreateAuthOptions {
+  /** Pool of the tema_auth role with search_path `tema` (see createAuthPool). */
+  pool: pg.Pool;
+  /** Signing and encryption secret, at least 32 characters. */
+  secret: string;
+  /** Public origin of the application, for example https://tema.example.kz. */
+  baseURL: string;
+  /** Production deployment: forces Secure cookies. */
+  production?: boolean;
+  /** Rate limiting of HTTP requests (default on). */
+  rateLimit?: boolean;
+}
+
+/** A pg pool for the authentication role, with the search path the library's queries need. */
+export function createAuthPool(url: string, max = 5): pg.Pool {
+  return createPool(url, { searchPath: 'tema', max });
+}
+
+function refuseTelemetryFromEnvironment(): void {
+  const v = process.env.BETTER_AUTH_TELEMETRY;
+  if (v !== undefined && v !== '' && v !== '0' && v.toLowerCase() !== 'false') {
+    throw new Error('BETTER_AUTH_TELEMETRY must not be enabled: authentication telemetry is off by policy');
+  }
+}
+
+/** Answers 404 for every library endpoint not in HTTP_ENDPOINTS (HTTP only; server calls skip it). */
+function httpAllowlist(basePath: string): BetterAuthPlugin {
+  return {
+    id: 'tema-http-allowlist',
+    async onRequest(request) {
+      let path = new URL(request.url).pathname;
+      if (path.startsWith(basePath)) path = path.slice(basePath.length);
+      path = path.replace(/\/+$/, '') || '/';
+      if (!HTTP_ENDPOINTS.has(path)) return { response: new Response('Not Found', { status: 404 }) };
+      return undefined;
+    },
+  };
+}
+
+function buildAuth(opts: CreateAuthOptions, authDb: Db, rateLimit: RateLimitStore) {
+  if (opts.secret.length < 32) throw new Error('AUTH_SECRET must be at least 32 characters');
+  refuseTelemetryFromEnvironment();
+  const base = new URL(opts.baseURL);
+  const secure = opts.production === true || base.protocol === 'https:';
+  const endSession = sessionEndAuditor({ authDb });
+
+  return betterAuth({
+    appName: APP_NAME,
+    baseURL: base.origin,
+    basePath: AUTH_BASE_PATH,
+    secret: opts.secret,
+    database: opts.pool,
+    telemetry: { enabled: false },
+    trustedOrigins: [base.origin],
+    logger: {
+      level: 'warn',
+      log(level, message) {
+        // Arguments are dropped: they may carry request data. The message is the library's own.
+        logger[level === 'debug' ? 'debug' : level]({ component: 'auth' }, message);
+      },
+    },
+    emailAndPassword: {
+      enabled: true,
+      // Sign-up stays possible for server calls (redeem.ts); HTTP sign-up is closed by the allowlist.
+      disableSignUp: false,
+      autoSignIn: false,
+      requireEmailVerification: false,
+      minPasswordLength: ACCESS_DEFAULTS.passwordMinLength,
+      maxPasswordLength: ACCESS_DEFAULTS.passwordMaxLength,
+    },
+    user: {
+      modelName: 'users',
+      fields: {
+        name: 'display_name',
+        emailVerified: 'email_verified',
+        createdAt: 'created_at',
+        updatedAt: 'updated_at',
+      },
+      changeEmail: { enabled: false },
+      deleteUser: { enabled: false },
+    },
+    session: {
+      modelName: 'auth_sessions',
+      fields: {
+        expiresAt: 'expires_at',
+        ipAddress: 'ip_address',
+        userAgent: 'user_agent',
+        userId: 'user_id',
+        createdAt: 'created_at',
+        updatedAt: 'updated_at',
+      },
+      expiresIn: ACCESS_DEFAULTS.sessionExpiresInSeconds,
+      updateAge: ACCESS_DEFAULTS.sessionUpdateAgeSeconds,
+      freshAge: ACCESS_DEFAULTS.sessionFreshAgeSeconds,
+      cookieCache: { enabled: false },
+    },
+    account: {
+      modelName: 'auth_accounts',
+      fields: {
+        accountId: 'account_id',
+        providerId: 'provider_id',
+        userId: 'user_id',
+        accessToken: 'access_token',
+        refreshToken: 'refresh_token',
+        idToken: 'id_token',
+        accessTokenExpiresAt: 'access_token_expires_at',
+        refreshTokenExpiresAt: 'refresh_token_expires_at',
+        createdAt: 'created_at',
+        updatedAt: 'updated_at',
+      },
+      accountLinking: { enabled: false },
+    },
+    verification: {
+      modelName: 'auth_verifications',
+      fields: {
+        expiresAt: 'expires_at',
+        createdAt: 'created_at',
+        updatedAt: 'updated_at',
+      },
+    },
+    rateLimit: {
+      enabled: opts.rateLimit ?? true,
+      customStorage: rateLimit,
+    },
+    advanced: {
+      cookiePrefix: 'tema',
+      useSecureCookies: secure,
+      database: { generateId: () => uuidv7() },
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          // Blocked and anonymised people get no session, whatever the method.
+          async before(session) {
+            const u = await authDb
+              .selectFrom('tema.users')
+              .select('status')
+              .where('id', '=', session.userId)
+              .executeTakeFirst();
+            if (!u || u.status !== 'active') return false;
+            return undefined;
+          },
+        },
+        delete: {
+          async after(session, context) {
+            await endSession(session, context ? { path: context.path, headers: context.headers } : null);
+          },
+        },
+      },
+    },
+    onAPIError: {
+      onError(error) {
+        logger.error({ err: errorSummary(error), component: 'auth' }, 'authentication error');
+      },
+    },
+    plugins: [
+      twoFactor({
+        issuer: APP_NAME,
+        schema: {
+          user: { fields: { twoFactorEnabled: 'two_factor_enabled' } },
+          twoFactor: {
+            modelName: 'auth_two_factors',
+            fields: {
+              backupCodes: 'backup_codes',
+              userId: 'user_id',
+              failedVerificationCount: 'failed_verification_count',
+              lockedUntil: 'locked_until',
+            },
+          },
+        },
+      }),
+      passkey({
+        rpID: base.hostname,
+        rpName: APP_NAME,
+        origin: base.origin,
+        schema: {
+          passkey: {
+            modelName: 'auth_passkeys',
+            fields: {
+              publicKey: 'public_key',
+              userId: 'user_id',
+              credentialID: 'credential_id',
+              deviceType: 'device_type',
+              backedUp: 'backed_up',
+              createdAt: 'created_at',
+            },
+          },
+        },
+      }),
+      httpAllowlist(AUTH_BASE_PATH),
+      authAuditPlugin({ authDb }),
+      // Must stay last: copies Set-Cookie into Next.js server actions (no-op elsewhere).
+      nextCookies(),
+    ],
+  });
+}
+
+export type Auth = ReturnType<typeof buildAuth>;
+
+/** Everything the access module needs from the authentication side. */
+export interface AuthRuntime {
+  auth: Auth;
+  /** Kysely on the same pool: the tema_auth role (users and auth_* tables, audit.append). */
+  authDb: Db;
+  /** The rate-limit store shared with redemption. */
+  rateLimit: RateLimitStore;
+}
+
+export function createAuthRuntime(opts: CreateAuthOptions): AuthRuntime {
+  const authDb: Db = new Kysely<Database>({ dialect: new PostgresDialect({ pool: opts.pool }) });
+  const rateLimit = createDbRateLimitStore(authDb, opts.secret);
+  return { auth: buildAuth(opts, authDb, rateLimit), authDb, rateLimit };
+}
+
+/** The authentication library instance for a pool, secret and base URL. */
+export function createAuth(opts: CreateAuthOptions): Auth {
+  return createAuthRuntime(opts).auth;
+}
+
+// One runtime per process, from the environment.
+let runtime: AuthRuntime | undefined;
+
+export function getAuthRuntime(): AuthRuntime {
+  if (!runtime) {
+    const e = env();
+    runtime = createAuthRuntime({
+      pool: createAuthPool(e.DATABASE_AUTH_URL),
+      secret: e.AUTH_SECRET,
+      baseURL: e.APP_BASE_URL,
+      production: e.TEMA_DEPLOYMENT === 'production',
+    });
+  }
+  return runtime;
+}
+
+export function getAuth(): Auth {
+  return getAuthRuntime().auth;
+}
