@@ -1,0 +1,126 @@
+// Background worker (ARCHITECTURE §3, docs/OPERATIONS.md): runs the scheduled jobs through pg-boss.
+//   pnpm worker              run until SIGTERM or SIGINT
+//   pnpm worker --run-now    also run every job once right after start (checkpoint, then verify)
+// Logs are JSON lines (pino). Exit code 0 after a clean stop, 1 when the worker cannot start or
+// crashes, 2 on bad arguments.
+
+import { parseArgs } from 'node:util';
+import { env, loadDotEnv } from '@/platform/env';
+import { logger } from '@/platform/logger';
+import { type RunningWorker, startWorker } from './worker';
+
+const USAGE = `usage: pnpm worker [--run-now]
+
+  --run-now   run audit.checkpoint and then audit.verify once, right after start
+`;
+
+/** After a clean stop, anything still holding the event loop open gets this long. */
+const EXIT_GRACE_MS = 5000;
+
+async function main(): Promise<number> {
+  let args: ReturnType<typeof parse>;
+  try {
+    args = parse();
+  } catch (error) {
+    process.stderr.write(`${(error as Error).message}\n${USAGE}`);
+    return 2;
+  }
+  if (args.values.help) {
+    process.stdout.write(USAGE);
+    return 0;
+  }
+
+  loadDotEnv();
+  let log = logger.child({ component: 'worker' });
+
+  // Signals are handled from the start: one that arrives while the worker is starting stops it as soon
+  // as it is up. A second signal exits at once.
+  const runNowAbort = new AbortController();
+  let worker: RunningWorker | null = null;
+  let signalled = false;
+  let resolveStopped: (code: number) => void = () => undefined;
+  const stopped = new Promise<number>((resolve) => {
+    resolveStopped = resolve;
+  });
+  const beginStop = (running: RunningWorker) => {
+    running.stop().then(
+      () => {
+        log.info('worker stopped');
+        resolveStopped(0);
+      },
+      (err: unknown) => {
+        log.error({ err }, 'worker did not stop cleanly');
+        resolveStopped(1);
+      },
+    );
+  };
+  const onSignal = (signal: NodeJS.Signals) => {
+    if (signalled) {
+      log.warn({ signal }, 'second signal: exiting without waiting for running jobs');
+      process.exit(1);
+    }
+    signalled = true;
+    log.info({ signal }, 'worker stopping: no new jobs, waiting for running ones');
+    runNowAbort.abort();
+    if (worker) beginStop(worker);
+  };
+  process.on('SIGTERM', onSignal);
+  process.on('SIGINT', onSignal);
+
+  try {
+    const config = env();
+    log = logger.child({ component: 'worker' }, { level: config.LOG_LEVEL });
+    if (!config.DATABASE_AUDITOR_URL) {
+      throw new Error('DATABASE_AUDITOR_URL is not set: the nightly verification needs the auditor role');
+    }
+    log.info({ deployment: config.TEMA_DEPLOYMENT, pid: process.pid }, 'worker starting');
+    worker = await startWorker({
+      appUrl: config.DATABASE_APP_URL,
+      auditorUrl: config.DATABASE_AUDITOR_URL,
+      witnessDir: config.AUDIT_WITNESS_DIR,
+      log,
+    });
+  } catch (err) {
+    log.fatal({ err }, 'worker could not start');
+    return 1;
+  }
+  if (signalled) {
+    beginStop(worker);
+    return stopped;
+  }
+
+  if (args.values['run-now']) {
+    worker
+      .runNow({ signal: runNowAbort.signal })
+      .then((results) => {
+        const ok = results.every((r) => r.state === 'completed');
+        const summary = results.map(({ name, jobId, state }) => ({ name, jobId, state }));
+        if (ok) log.info({ results: summary }, 'run-now finished');
+        else log.warn({ results: summary }, 'run-now finished, not every job completed');
+      })
+      .catch((err: unknown) => log.error({ err }, 'run-now failed'));
+  }
+
+  return stopped;
+}
+
+function parse() {
+  return parseArgs({
+    options: {
+      'run-now': { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+    strict: true,
+    allowPositionals: false,
+  });
+}
+
+process.on('unhandledRejection', (reason) => {
+  logger.fatal({ err: reason, component: 'worker' }, 'unhandled promise rejection');
+  process.exit(1);
+});
+
+const code = await main();
+process.exitCode = code;
+// Every pool is closed by now; this only guards against a handle that never closes.
+setTimeout(() => process.exit(code), EXIT_GRACE_MS).unref();
