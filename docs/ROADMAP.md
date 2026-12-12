@@ -22,6 +22,7 @@ end-to-end scenario, tests, seed data with fictional topics, and a Russian demo 
 | Nine project skills in `.claude/skills/` | Done |
 | Product, architecture, data model, eleven ADRs, pilot design, roadmap, time-savings model | Done — proposed |
 | Owner answers to the 12 questions | Received 2026-12-12; open items listed in `OWNER_DECISIONS.md` |
+| UX/UI concept: nine clickable phone screens (`docs/UX.md`) | Done — awaiting owner feedback |
 | Speech-to-text bake-off on 20–30 real anonymised voice notes | **Blocked: needs audio from the owner** |
 | OCR bake-off on typical documents | **Blocked: needs sample documents** |
 | Lawyers' answers to the compliance questions | **Not started: needs the holding's counsel** |

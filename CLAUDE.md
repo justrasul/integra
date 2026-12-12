@@ -49,6 +49,7 @@ until the owner approves the plan.**
 | Stages and acceptance criteria | `docs/ROADMAP.md` |
 | Pilot design | `docs/PILOT.md` |
 | Time-savings model | `docs/TIME_SAVINGS.md` |
+| UX/UI concept and link to the clickable canvas | `docs/UX.md` |
 | Russian overview for the owner | `docs/ru/OBZOR.md` |
 
 ## Skills
