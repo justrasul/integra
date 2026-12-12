@@ -1,6 +1,9 @@
 /*
- * TEMA design tokens and base styles (design/prototype: deep teal-black surfaces, amber accent,
- * Geologica headings, IBM Plex Sans body, IBM Plex Mono for codes and hashes, 44 px touch targets).
+ * TEMA design tokens and base styles: navy surfaces (the parent brand's navy #0A214F is the product
+ * ink, docs/OWNER_DECISIONS.md 2026-12-12), amber accent, Geologica headings, IBM Plex Sans body,
+ * IBM Plex Mono for codes and hashes, 44 px touch targets.
+ * Contrast of every foreground/background pair the interface uses is checked by
+ * tests/design-contrast.test.ts (report: `pnpm exec tsx tests/helpers/contrast.ts`).
  * Layout uses logical properties only (start/end, inline/block) so right-to-left locales work.
  * Fonts are self-hosted: src/modules/i18n/fonts.css (imported by the root layout) defines the
  * --tema-font-* variables used below.
@@ -12,21 +15,21 @@
   --font-sans: var(--tema-font-sans);
   --font-mono: var(--tema-font-mono);
 
-  /* Dark surfaces (header, office chrome). */
-  --color-ink-950: #06151c;
-  --color-ink-900: #0c2c3a;
-  --color-ink-800: #12333f;
-  --color-ink-700: #24424f;
-  --color-ink-600: #4f6b78;
+  /* Dark surfaces (header, office chrome): a navy family around ink-900, hue 220°. */
+  --color-ink-950: #051129;
+  --color-ink-900: #0a214f;
+  --color-ink-800: #122a59;
+  --color-ink-700: #2a416f;
+  --color-ink-600: #5d78ac;
   --color-on-ink: #ffffff;
-  --color-on-ink-soft: #d3e0e6;
-  --color-on-ink-muted: #b4c8d1;
+  --color-on-ink-soft: #d4def2;
+  --color-on-ink-muted: #b7c5e1;
 
   /* Light surfaces and text. */
   --color-canvas: #eef2f4;
   --color-surface: #ffffff;
-  --color-text: #10222c;
-  --color-text-2: #26353d;
+  --color-text: #111e36;
+  --color-text-2: #272f3f;
   --color-muted: #4f616b;
   --color-line: #d5dde1;
   --color-line-soft: #e6ebee;
@@ -35,7 +38,7 @@
   /* Accent and actions. */
   --color-amber: #f2b233;
   --color-amber-hi: #ffc552;
-  --color-on-amber: #10222c;
+  --color-on-amber: #0a214f;
   --color-action: #0b5fd9;
   --color-action-hi: #084aa8;
 
@@ -46,7 +49,7 @@
   --color-warn-bg: #ffe7c2;
   --color-bad: #8a2a08;
   --color-bad-bg: #fbe3da;
-  --color-neutral: #26353d;
+  --color-neutral: #272f3f;
   --color-neutral-bg: #e3e9ec;
 
   --radius-card: 16px;
@@ -85,9 +88,12 @@
     color: var(--color-action-hi);
   }
 
+  /* Two-tone focus ring: amber shows on navy, the inner navy ring shows on light surfaces, where
+     amber alone has less than the 3:1 that WCAG 1.4.11 asks of a focus indicator. */
   :focus-visible {
     outline: 3px solid var(--color-amber);
     outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--color-ink-900);
   }
 
   code,

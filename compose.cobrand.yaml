@@ -1,0 +1,15 @@
+# Optional overlay: mounts a co-brand pack read-only into the web app (docs/OPERATIONS.md,
+# "Co-brand pack"). The pack is deployment data and is never committed or baked into an image.
+#   COMPOSE_FILE=compose.yaml:compose.cobrand.yaml TEMA_COBRAND_HOST_DIR=/abs/path/to/pack ./scripts/dev-up.sh
+# Without this file compose.yaml starts with no co-brand.
+services:
+  app:
+    environment:
+      TEMA_COBRAND_DIR: /run/tema-brand
+    volumes:
+      - type: bind
+        source: ${TEMA_COBRAND_HOST_DIR:?set TEMA_COBRAND_HOST_DIR to the directory holding cobrand.json}
+        target: /run/tema-brand
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,6 +1,8 @@
 {
   "$comment": "Notes for translators, keyed by message key. LEGAL PLACEHOLDER marks wording that the holding's lawyers must approve before production; translate it, but do not treat it as final.",
   "common.appName": "Product name. Never translated or transliterated.",
+  "common.coBrand.poweredBy": "Shown before the parent brand's logo in the co-brand lockup. Keep it in English in every locale: the owner chose the phrase \"Powered by\" word for word as part of the lockup (docs/OWNER_DECISIONS.md, 2026-12-12), and it sits next to a Latin-script logo like a second logo. Allowlisted by key in locales/untranslated-allowlist.json.",
+  "common.coBrand.poweredByName": "Text form of the co-brand lockup when no logo file is configured for the surface. {name} is the parent brand's name from deployment data. Same rule as common.coBrand.poweredBy: kept in English in every locale.",
   "common.ai.advice": "Shown next to every AI output. Must say clearly that AI only advises and a person decides.",
   "common.confidentiality.c1": "Confidentiality level label; keep it short, it is shown in a badge.",
   "auth.signIn.emailPlaceholder": "Example address in an input field. Keep it as is.",

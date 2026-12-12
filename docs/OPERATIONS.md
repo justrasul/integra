@@ -97,3 +97,93 @@ pnpm audit:verify --witness-dir .data/witness # the same verification from the a
 The witness directory belongs to one database. After `pnpm db:reset` the old files no longer match
 any anchor, and verification reports `witness.anchor_missing`; empty the directory when you reset a
 development database.
+
+## Co-brand pack
+
+The interface can show the product as "TEMA · Powered by <parent brand>" (owner decision of
+2026-12-12): a quiet lockup with the parent brand's logo under the product mark on the sign-in and
+join pages, and beside it in the signed-in header from 1280 px wide (narrower screens have no room
+next to the language and account menus, so the lockup is hidden there). The parent brand's name and
+logo are **deployment data** (CLAUDE.md rule 6): they are never committed, never baked into an image
+(`.dockerignore` leaves out `docs/private/`), and reach the app only through a directory mounted at
+run time. Without that directory the app shows no co-brand and serves no logo.
+
+### Format
+
+```text
+<pack>/cobrand.json
+<pack>/<logo files>
+```
+
+```json
+{
+  "name": "<parent brand name>",
+  "logo": { "onLight": "<file for light surfaces>", "onDark": "<file for dark surfaces>" },
+  "prototype": { "…": "read by design/prototype, ignored by the app" }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `name` | 1–80 characters after trimming, no control characters. Alt text of the logo. |
+| `logo.onLight`, `logo.onDark` | Optional each. A plain file name in the pack directory (letters, digits, `.`, `_`, `-`; no path, no leading dot, no link leaving the directory), ending in `.png` or `.svg`, at most 512 KB. A surface without its logo shows the text "Powered by <name>". |
+| PNG | Checked by its signature and header, not only by the extension. |
+| SVG | UTF-8 text whose root element is `<svg>` with a `viewBox` (or `width` and `height` in pixels). Refused when it holds a DOCTYPE or entity, `<script>`, `<foreignObject>`, an `on…=` handler, a `javascript:` URL or a link to another file (only `#fragment` and `data:image/…` are allowed). |
+
+The header is dark, so the app uses `onDark` today; `onLight` is for light surfaces.
+
+### Configuration
+
+| Variable | Meaning |
+|---|---|
+| `TEMA_COBRAND_DIR` | Absolute path of the pack directory inside the container or on the host. Unset or empty: no co-brand. A relative path is resolved against the server's working directory, which for `node .next/standalone/server.js` is `.next/standalone`, so use an absolute path. |
+
+The pack is read and validated once, when the web process starts (`src/instrumentation.ts`,
+`src/platform/cobrand.ts`), and kept in memory. A broken pack stops the process with exit code 1 and
+one log line at level `fatal`, for example
+`Invalid co-brand pack in TEMA_COBRAND_DIR=/run/tema-brand: logo.onDark "logo.png" does not exist in the pack directory`.
+A changed pack takes effect after a restart.
+
+### Mounting it read-only
+
+Docker Compose: `compose.yaml` starts without a pack. The overlay `compose.cobrand.yaml` adds a
+read-only bind mount at `/run/tema-brand` and sets `TEMA_COBRAND_DIR`; it refuses to start without
+`TEMA_COBRAND_HOST_DIR` and does not create a missing host directory:
+
+```sh
+COMPOSE_FILE=compose.yaml:compose.cobrand.yaml TEMA_COBRAND_HOST_DIR=/srv/tema/brand ./scripts/dev-up.sh
+```
+
+Plain Docker:
+
+```sh
+docker run … -v /srv/tema/brand:/run/tema-brand:ro -e TEMA_COBRAND_DIR=/run/tema-brand <app image>
+```
+
+The app image runs as the distroless `nonroot` user (uid 65532): make the directory readable and
+listable (`chmod 0555`) and the files readable (`chmod 0444`) by everyone, owned by any user.
+
+### How the logo is served
+
+`GET /cobrand/logo/on-light` and `GET /cobrand/logo/on-dark` (`src/app/cobrand/logo/[variant]/route.ts`)
+are the only logo URLs; every other name is 404, and so are both when no pack is configured. The bytes
+come from memory, so nothing in a request reaches the file system. The route is public on purpose: the
+sign-in page shows the logo before anyone has a session, and there is no proxy in front of the routes.
+
+- `Content-Type` from the checked format, `X-Content-Type-Options: nosniff`,
+  `Cross-Origin-Resource-Policy: same-origin`.
+- Caching by content hash: the page links `/cobrand/logo/<variant>?v=<first 16 hex digits of SHA-256>`,
+  answered with `Cache-Control: public, max-age=31536000, immutable`; any other request gets
+  `public, no-cache` and the strong `ETag`, and a matching `If-None-Match` gets 304.
+- SVG is served, not refused, so that a vector logo stays sharp: the loader refuses active content,
+  the page shows the logo only through `<img>` (where SVG never runs scripts), and every logo response
+  carries `Content-Security-Policy: default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox`,
+  so opening the URL directly cannot run anything in the app's origin.
+
+### Language
+
+"Powered by" comes from the catalogs (`common.coBrand.poweredBy`, and `common.coBrand.poweredByName`
+with the name as an ICU argument for the text form). It stays in English in Russian and Kazakh too:
+the owner chose that exact phrase for the lockup, and it stands next to a Latin-script logo as part of
+one sign. Both keys are allowlisted in `locales/untranslated-allowlist.json`, with the reason in
+`locales/en/descriptions.json`; the pseudo-locales still transform them for layout tests.

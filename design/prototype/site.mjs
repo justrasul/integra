@@ -172,4 +172,15 @@ export const ui = {
   ],
   phone: ['phone', 'телефон', 'телефон'],
   desk: ['desktop', 'компьютер', 'компьютер'],
+  // Co-brand strings. build.mjs ships keys starting with "brand" only with a brand pack (README.md).
+  // "Powered by" is part of the approved co-brand lockup and stays in English in every locale.
+  brandPoweredBy: ['Powered by', 'Powered by', 'Powered by'],
+  brandGroup: ['Brand', 'Бренд', 'Бренд'],
+  brandCard: ['Brand and design system', 'Бренд и дизайн-система', 'Бренд және дизайн жүйесі'],
+  brandCardSub: [
+    'Co-brand lockups, palette, type, components, the curator queue and the topic card.',
+    'Совместные логотипы, палитра, шрифты, компоненты, очередь куратора и карточка темы.',
+    'Бірлескен логотиптер, палитра, қаріптер, компоненттер, куратор кезегі және тақырып карточкасы.',
+  ],
+  brandKind: ['page', 'страница', 'бет'],
 };

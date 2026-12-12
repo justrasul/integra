@@ -1,6 +1,10 @@
 {
   "appName": "TEMA",
   "appTagline": "One door for business proposals",
+  "coBrand": {
+    "poweredBy": "Powered by",
+    "poweredByName": "Powered by {name}"
+  },
   "skipToContent": "Skip to content",
   "actions": {
     "save": "Save",

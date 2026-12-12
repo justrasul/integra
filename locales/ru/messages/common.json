@@ -1,6 +1,10 @@
 {
   "appName": "TEMA",
   "appTagline": "Одна дверь для деловых предложений",
+  "coBrand": {
+    "poweredBy": "Powered by",
+    "poweredByName": "Powered by {name}"
+  },
   "skipToContent": "Перейти к содержанию",
   "actions": {
     "save": "Сохранить",

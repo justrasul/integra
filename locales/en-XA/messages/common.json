@@ -1,6 +1,10 @@
 {
   "appName": "[ŢÉÉMÅÅ]",
   "appTagline": "[ÖÖñéé ďööööŕ fööŕ bûûšîîñééšš pŕööpööšååļš]",
+  "coBrand": {
+    "poweredBy": "[Pööŵééŕééď bý]",
+    "poweredByName": "[Pööŵééŕééď bý {name}]"
+  },
   "skipToContent": "[Šķîîp ţöö çööñţééñţ]",
   "actions": {
     "save": "[Šååvéé]",

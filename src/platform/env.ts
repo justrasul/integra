@@ -22,6 +22,13 @@ const schema = z.object({
     .transform((v) => v === '1'),
   AUDIT_WITNESS_DIR: z.string().default('.data/witness'),
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+  // Optional co-brand pack: a directory holding cobrand.json and the parent brand's logo files
+  // (src/platform/cobrand.ts, docs/OPERATIONS.md). Deployment data, never committed. Unset or empty:
+  // no co-brand is shown and no logo is served.
+  TEMA_COBRAND_DIR: z
+    .string()
+    .optional()
+    .transform((v) => (v?.trim() ? v.trim() : undefined)),
 });
 
 export type Env = z.infer<typeof schema> & {

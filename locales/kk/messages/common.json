@@ -1,6 +1,10 @@
 {
   "appName": "TEMA",
   "appTagline": "Іскерлік ұсыныстарға арналған бір есік",
+  "coBrand": {
+    "poweredBy": "Powered by",
+    "poweredByName": "Powered by {name}"
+  },
   "skipToContent": "Мазмұнға өту",
   "actions": {
     "save": "Сақтау",

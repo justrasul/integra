@@ -1,5 +1,5 @@
 {
   "$comment": "Messages that may stay identical to English in other locales without an 'untranslated' warning. values: exact texts; keys: dotted message keys. Add an entry only for text that is genuinely the same in every language.",
   "values": ["TEMA", "name@example.com"],
-  "keys": []
+  "keys": ["common.coBrand.poweredBy", "common.coBrand.poweredByName"]
 }
