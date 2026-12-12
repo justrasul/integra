@@ -5,6 +5,22 @@ People are referred to by role. Real company names are kept out of the repositor
 git-ignored `docs/private/` folder and, at runtime, in the deployment's dictionaries.
 "Delegated" means the owner asked the team to propose a default that can be changed quickly.
 
+## 2026-12-12 — co-brand with the parent brand
+
+The owner asked for the parent brand of the holding to appear as "Powered by <parent brand>", using
+its logo and colours "a little", and supplied the logo (`docs/private/brand/`, git-ignored). Three
+Juice variants were measured (`docs/research/brand-directions.md`, "Co-brand round"). The owner
+**delegated** the choice («Какой сам лучше считаешь, давай газ!») and needs the demo for the
+holding's chief executive today.
+
+Decision taken on the owner's behalf:
+
+- Variant A. TEMA stays the product brand; the parent brand is a quiet "Powered by" lockup.
+- The parent navy #0A214F becomes the product ink (it differs from the old ink #0C2C3A by 1.07:1).
+- The accent stays amber #F2B233, not lime: navy with amber reads as institutional and construction,
+  it is the token the app already uses, and it measures 8.33:1 against the navy.
+- The parent brand's name and logo are deployment data (a git-ignored brand pack), never committed.
+
 ## 2026-12-12 — plan approved, Stage 0 started
 
 The owner replied «Короче, полный газ!» ("In short, full throttle!") to the question whether the
