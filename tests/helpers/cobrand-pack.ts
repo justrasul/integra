@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
-// Fictional co-brand packs for tests. Never a real brand (CLAUDE.md rule 6): the name is
-// "Example Holding" and the logos are tiny PNG and SVG files generated here.
+// Fictional co-brand packs for tests and the end-to-end servers. Never a real brand (CLAUDE.md
+// rule 6): the name is "Example Holding" and the logos are tiny PNG files generated here.
 
 export const EXAMPLE_BRAND = 'Example Holding';
 
@@ -36,9 +36,16 @@ export function makePng(width: number, height: number, rgba: readonly number[] =
   ]);
 }
 
-export const EXAMPLE_SVG =
-  '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 30">' +
-  '<rect width="120" height="30" fill="#ffffff"/></svg>\n';
+/** Navy logo for light surfaces (40×10) and white logo for dark surfaces (120×30). */
+export const EXAMPLE_NAVY_PNG = makePng(40, 10);
+export const EXAMPLE_WHITE_PNG = makePng(120, 30, [255, 255, 255, 255]);
+
+/** cobrand.json of the fictional pack. */
+export const EXAMPLE_PACK_JSON = {
+  name: EXAMPLE_BRAND,
+  logo: { onLight: 'example-navy.png', onDark: 'example-white.png' },
+  prototype: { ignored: true },
+} as const;
 
 export interface Pack {
   dir: string;
@@ -57,14 +64,10 @@ export function writePack(json: unknown, files: Record<string, Buffer | string> 
   return { dir, remove: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-/** A complete fictional pack: a navy PNG for light surfaces, a white SVG for dark ones. */
+/** A complete fictional pack: a navy PNG for light surfaces, a white PNG for dark ones. */
 export function examplePack(): Pack {
-  return writePack(
-    {
-      name: EXAMPLE_BRAND,
-      logo: { onLight: 'example-navy.png', onDark: 'example-white.svg' },
-      prototype: { ignored: true },
-    },
-    { 'example-navy.png': makePng(40, 10), 'example-white.svg': EXAMPLE_SVG },
-  );
+  return writePack(EXAMPLE_PACK_JSON, {
+    'example-navy.png': EXAMPLE_NAVY_PNG,
+    'example-white.png': EXAMPLE_WHITE_PNG,
+  });
 }

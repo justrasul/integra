@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { env } from './env';
+import { logger } from './logger';
 
 // Co-brand pack: "TEMA · Powered by <parent brand>" (docs/OWNER_DECISIONS.md, 2026-12-12).
 //
@@ -10,12 +11,18 @@ import { env } from './env';
 // through TEMA_COBRAND_DIR, a directory mounted read-only that holds
 //
 //   cobrand.json   { "name": "…", "logo": { "onLight": "<file>", "onDark": "<file>" }, "prototype": {…} }
-//   <logo files>   PNG or SVG, at most 512 KB each
+//   <logo files>   PNG, at most 512 KB each
 //
-// The pack is read and validated once per process (at start-up, from src/instrumentation.ts), and
-// an invalid pack stops the server with a message that says what to fix. Logo bytes are kept in
-// memory: the logo route serves them from here and never touches the file system. Other keys of
-// cobrand.json (for example "prototype", read by the clickable prototype) are ignored.
+// The pack is read and validated once per process (at start-up, from src/instrumentation.ts). Any
+// problem with it, an invalid file or one this process may not read, stops the server with a
+// message that says what to fix. Logo bytes are kept in memory: the logo route serves them from here
+// and never touches the file system. Other keys of cobrand.json (for example "prototype", read by the
+// clickable prototype) are ignored.
+//
+// Logos are PNG only. SVG is refused: a vector file can carry scripts, style sheets, animations and
+// links, and telling a safe SVG from an unsafe one takes a full XML parser with an allow-list, not a
+// few regular expressions. The parent brand supplies PNG; a vector-only logo is exported to PNG at
+// three times its display height (at least 66 px high) before it goes into the pack.
 
 export const COBRAND_FILE = 'cobrand.json';
 export const COBRAND_LOGO_MAX_BYTES = 512 * 1024;
@@ -25,7 +32,7 @@ export const COBRAND_NAME_MAX = 80;
 export const LOGO_VARIANTS = ['on-light', 'on-dark'] as const;
 export type LogoVariant = (typeof LOGO_VARIANTS)[number];
 
-export type LogoContentType = 'image/png' | 'image/svg+xml';
+export type LogoContentType = 'image/png';
 
 export interface CoBrandLogo {
   contentType: LogoContentType;
@@ -60,13 +67,21 @@ export function coBrandLogoUrl(variant: LogoVariant, logo: Pick<CoBrandLogo, 'ha
 
 // A plain file name: no directory part, no leading dot, nothing a shell or a path could misread.
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-// Control characters and explicit bidirectional controls (the interface isolates the name itself).
-const FORBIDDEN_IN_NAME = /[\p{Cc}‪-‮⁦-⁩]/u;
+// Control characters and the explicit bidirectional embeddings, overrides and isolates (U+202A to
+// U+202E, U+2066 to U+2069); the interface isolates the name itself. Escapes, never the characters
+// themselves: a literal bidirectional control in source code hides what the code says.
+const FORBIDDEN_IN_NAME = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/u;
+
+/** What the operator does when a file in the pack cannot be read (docs/OPERATIONS.md). */
+const MAKE_READABLE = 'make the directory 0555 and the files 0444';
 
 const logoFile = z
   .string()
   .regex(FILE_NAME, 'must be a plain file name inside the pack directory (letters, digits, ".", "_", "-")')
-  .refine((name) => /\.(png|svg)$/i.test(name), 'must end in .png or .svg');
+  .refine(
+    (name) => /\.png$/i.test(name),
+    'must end in .png (SVG and other formats are not accepted; export the logo as PNG at least 66 px high)',
+  );
 
 const packSchema = z.object({
   name: z
@@ -94,52 +109,16 @@ function pngSize(bytes: Buffer): { width: number; height: number } | null {
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
-// SVG is accepted only as a self-contained picture. A logo is shown through <img>, where scripts never
-// run, and the route adds a Content-Security-Policy with `sandbox` for anyone opening the URL directly;
-// refusing active content here as well keeps a careless export from ever reaching the browser.
-const SVG_FORBIDDEN: readonly [RegExp, string][] = [
-  [/<!DOCTYPE|<!ENTITY/i, 'a DOCTYPE or entity declaration'],
-  [/<script\b/i, 'a <script> element'],
-  [/<foreignObject\b/i, 'a <foreignObject> element'],
-  [/\son[a-z]+\s*=/i, 'an event-handler attribute (on…=)'],
-  [/javascript:/i, 'a javascript: URL'],
-  [
-    /\bhref\s*=\s*["']\s*(?!#|data:image\/)/i,
-    'a link to another file (only #fragment and data:image are allowed)',
-  ],
-];
-
-function svgNumber(value: string | undefined): number | null {
-  const match = value?.trim().match(/^(\d+(?:\.\d+)?)(px)?$/);
-  return match?.[1] ? Number(match[1]) : null;
+/** The error code of a failed file-system call (EACCES, ENOENT, …), or its message. */
+function errorCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === 'string') return code;
+  return error instanceof Error ? error.message : String(error);
 }
 
-function svgSize(bytes: Buffer): { size: { width: number; height: number } | null; problem?: string } {
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return { size: null, problem: 'is not UTF-8 text' };
-  }
-  // Optional byte-order mark, white space, XML declaration and comments, then the root <svg> element.
-  const root = text.match(/^﻿?\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg\b([^>]*)>/);
-  if (!root) return { size: null, problem: 'does not start with an <svg> element' };
-  for (const [pattern, what] of SVG_FORBIDDEN) {
-    if (pattern.test(text)) return { size: null, problem: `contains ${what}` };
-  }
-  const attributes = root[1] ?? '';
-  const attr = (name: string) => attributes.match(new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`))?.[1];
-  const box = attr('viewBox')
-    ?.trim()
-    .split(/[\s,]+/)
-    .map(Number);
-  if (box && box.length === 4 && box.every(Number.isFinite) && (box[2] ?? 0) > 0 && (box[3] ?? 0) > 0) {
-    return { size: { width: box[2] as number, height: box[3] as number } };
-  }
-  const width = svgNumber(attr('width'));
-  const height = svgNumber(attr('height'));
-  if (width && height) return { size: { width, height } };
-  return { size: null, problem: 'needs a viewBox (or width and height in pixels) on the <svg> element' };
+function isMissing(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 /**
@@ -148,103 +127,159 @@ function svgSize(bytes: Buffer): { size: { width: number; height: number } | nul
  * as `path.join(dir, 'cobrand.json')`, even through a helper, to every cobrand.json in the
  * repository and would copy a local git-ignored pack (deployment data) into the standalone build.
  */
-function packFile(realDir: string, name: string): string | null {
-  const entry = readdirSync(realDir).find((candidate) => candidate === name);
+function packFile(realDir: string, entries: readonly string[], name: string): string | null {
+  const entry = entries.find((candidate) => candidate === name);
   return entry === undefined ? null : path.join(realDir, entry);
 }
 
-function readLogo(dir: string, realDir: string, field: string, fileName: string): CoBrandLogo {
+function readLogo(
+  dir: string,
+  realDir: string,
+  entries: readonly string[],
+  field: string,
+  fileName: string,
+): CoBrandLogo {
   const fail = (problem: string) => new CoBrandConfigError(dir, `logo.${field} "${fileName}" ${problem}`);
-  const file = packFile(realDir, fileName);
+  const unreadable = (error: unknown) => fail(`cannot be read (${errorCode(error)}); ${MAKE_READABLE}`);
+  const file = packFile(realDir, entries, fileName);
+  if (file === null) throw fail('does not exist in the pack directory');
   let real: string;
   try {
-    if (file === null) throw new Error('missing');
     real = realpathSync(file);
-  } catch {
-    throw fail('does not exist in the pack directory');
+  } catch (error) {
+    throw isMissing(error) ? fail('does not exist in the pack directory') : unreadable(error);
   }
   if (path.dirname(real) !== realDir) throw fail('must not point outside the pack directory');
-  const stat = statSync(real);
-  if (!stat.isFile()) throw fail('is not a file');
-  if (stat.size === 0) throw fail('is empty');
-  if (stat.size > COBRAND_LOGO_MAX_BYTES) {
-    throw fail(`is ${stat.size} bytes; the limit is ${COBRAND_LOGO_MAX_BYTES} bytes`);
+  let bytes: Buffer;
+  try {
+    const stat = statSync(real);
+    if (!stat.isFile()) throw fail('is not a file');
+    if (stat.size > COBRAND_LOGO_MAX_BYTES) {
+      throw fail(`is ${stat.size} bytes; the limit is ${COBRAND_LOGO_MAX_BYTES} bytes`);
+    }
+    bytes = readFileSync(real);
+  } catch (error) {
+    throw error instanceof CoBrandConfigError ? error : unreadable(error);
   }
-  const bytes = readFileSync(real);
-  let contentType: LogoContentType;
-  let size: { width: number; height: number } | null;
-  if (/\.png$/i.test(fileName)) {
-    contentType = 'image/png';
-    size = pngSize(bytes);
-    if (!size) throw fail('is not a PNG file (its first bytes are not a PNG signature and header)');
-  } else {
-    contentType = 'image/svg+xml';
-    const svg = svgSize(bytes);
-    if (!svg.size) throw fail(`is not an acceptable SVG file: it ${svg.problem}`);
-    size = svg.size;
+  if (bytes.length === 0) throw fail('is empty');
+  if (bytes.length > COBRAND_LOGO_MAX_BYTES) {
+    throw fail(`is ${bytes.length} bytes; the limit is ${COBRAND_LOGO_MAX_BYTES} bytes`);
   }
+  const size = pngSize(bytes);
+  if (!size) throw fail('is not a PNG file (its first bytes are not a PNG signature and header)');
   const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-  return { contentType, bytes, hash, ...size };
+  return { contentType: 'image/png', bytes, hash, ...size };
 }
 
-/** Reads and validates a pack directory. Throws CoBrandConfigError with what to fix. */
+/**
+ * Reads and validates a pack directory. Every problem, including a file this process may not read,
+ * is thrown as a CoBrandConfigError that says what to fix.
+ */
 export function loadCoBrandPack(dir: string): CoBrand {
+  const invalid = (problem: string) => new CoBrandConfigError(dir, problem);
   let realDir: string;
   try {
     realDir = realpathSync(path.resolve(dir));
-  } catch {
-    throw new CoBrandConfigError(dir, 'the directory does not exist');
+  } catch (error) {
+    throw invalid(
+      isMissing(error)
+        ? 'the directory does not exist'
+        : `the directory cannot be opened (${errorCode(error)}); ${MAKE_READABLE}`,
+    );
   }
-  if (!statSync(realDir).isDirectory()) throw new CoBrandConfigError(dir, 'not a directory');
+  let entries: string[];
+  try {
+    entries = readdirSync(realDir);
+  } catch (error) {
+    throw invalid(
+      errorCode(error) === 'ENOTDIR'
+        ? 'not a directory'
+        : `the directory cannot be listed (${errorCode(error)}); ${MAKE_READABLE}`,
+    );
+  }
 
+  const file = packFile(realDir, entries, COBRAND_FILE);
+  if (file === null) throw invalid(`${COBRAND_FILE} is missing`);
   let raw: string;
   try {
-    const file = packFile(realDir, COBRAND_FILE);
-    if (file === null) throw new Error('missing');
     raw = readFileSync(file, 'utf8');
-  } catch {
-    throw new CoBrandConfigError(dir, `${COBRAND_FILE} is missing or unreadable`);
+  } catch (error) {
+    throw invalid(`${COBRAND_FILE} cannot be read (${errorCode(error)}); ${MAKE_READABLE}`);
   }
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch (error) {
-    throw new CoBrandConfigError(
-      dir,
-      `${COBRAND_FILE} is not valid JSON (${error instanceof Error ? error.message : error})`,
-    );
+    throw invalid(`${COBRAND_FILE} is not valid JSON (${error instanceof Error ? error.message : error})`);
   }
   const parsed = packSchema.safeParse(json);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'} ${i.message}`);
-    throw new CoBrandConfigError(dir, `${COBRAND_FILE}: ${problems.join('; ')}`);
+    throw invalid(`${COBRAND_FILE}: ${problems.join('; ')}`);
   }
 
   const logos: CoBrand['logos'] = {};
   const { onLight, onDark } = parsed.data.logo ?? {};
-  if (onLight) logos['on-light'] = readLogo(dir, realDir, 'onLight', onLight);
-  if (onDark) logos['on-dark'] = readLogo(dir, realDir, 'onDark', onDark);
+  if (onLight) logos['on-light'] = readLogo(dir, realDir, entries, 'onLight', onLight);
+  if (onDark) logos['on-dark'] = readLogo(dir, realDir, entries, 'onDark', onDark);
   return { name: parsed.data.name, logos };
 }
 
 // One copy per process. Next.js bundles the start-up hook and the routes separately, so a module-level
-// variable would be read twice; a global keyed by a registered symbol is shared by both.
+// variable would be read twice; a global keyed by a registered symbol is shared by both. A failed load
+// is kept too, so a broken pack is not read again on every request.
 const CACHE = Symbol.for('tema.platform.cobrand');
 interface CacheEntry {
   dir: string | undefined;
   brand: CoBrand | null;
+  /** What loading the pack threw, if it failed. */
+  error?: unknown;
+  /** Whether coBrandForDisplay() has logged the failure. */
+  reported?: boolean;
 }
 type Holder = { [CACHE]?: CacheEntry };
 
-/** The configured co-brand, or null when TEMA_COBRAND_DIR is unset. Validated on first call. */
+/**
+ * The configured co-brand, or null when TEMA_COBRAND_DIR is unset. Loaded on first call; throws what
+ * loading threw (a CoBrandConfigError) on this and every later call.
+ */
 export function coBrand(): CoBrand | null {
   const dir = env().TEMA_COBRAND_DIR;
   const holder = globalThis as Holder;
-  const cached = holder[CACHE];
-  if (cached && cached.dir === dir) return cached.brand;
-  const brand = dir ? loadCoBrandPack(dir) : null;
-  holder[CACHE] = { dir, brand };
-  return brand;
+  let entry = holder[CACHE];
+  if (!entry || entry.dir !== dir) {
+    try {
+      entry = { dir, brand: dir ? loadCoBrandPack(dir) : null };
+    } catch (error) {
+      entry = { dir, brand: null, error };
+    }
+    holder[CACHE] = entry;
+  }
+  if ('error' in entry) throw entry.error;
+  return entry.brand;
+}
+
+/**
+ * The co-brand for a page or the logo route. The start-up check (src/instrumentation.ts) stops the
+ * server when the pack cannot be loaded, so this normally equals coBrand(). Should a process get here
+ * without that check, a broken pack shows no co-brand instead of failing every page: the problem is
+ * logged once at error level and null is returned. An invalid environment still throws.
+ */
+export function coBrandForDisplay(): CoBrand | null {
+  try {
+    return coBrand();
+  } catch (error) {
+    const entry = (globalThis as Holder)[CACHE];
+    if (!entry || !('error' in entry) || entry.error !== error) throw error;
+    if (!entry.reported) {
+      entry.reported = true;
+      logger.error(
+        { component: 'web', err: error },
+        'co-brand pack not loaded, so no co-brand is shown; fix TEMA_COBRAND_DIR and restart',
+      );
+    }
+    return null;
+  }
 }
 
 /** For tests only: forget the loaded pack after changing TEMA_COBRAND_DIR or the files. */

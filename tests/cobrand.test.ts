@@ -1,20 +1,23 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET } from '../src/app/cobrand/logo/[variant]/route';
 import {
   COBRAND_LOGO_MAX_BYTES,
   CoBrandConfigError,
   coBrand,
+  coBrandForDisplay,
   coBrandLogoUrl,
   loadCoBrandPack,
   resetCoBrandForTests,
 } from '../src/platform/cobrand';
 import { env, resetEnvForTests } from '../src/platform/env';
+import { logger } from '../src/platform/logger';
 import {
   EXAMPLE_BRAND,
-  EXAMPLE_SVG,
+  EXAMPLE_NAVY_PNG,
+  EXAMPLE_WHITE_PNG,
   examplePack,
   makePng,
   type Pack,
@@ -44,6 +47,7 @@ beforeEach(() => setPackDir(undefined));
 afterEach(() => {
   setPackDir(saved);
   for (const p of packs.splice(0)) p.remove();
+  vi.restoreAllMocks();
 });
 
 function expectInvalid(dir: string, message: RegExp): void {
@@ -80,6 +84,59 @@ describe('TEMA_COBRAND_DIR', () => {
     resetCoBrandForTests();
     expect(() => coBrand()).toThrow(CoBrandConfigError);
   });
+
+  it('keeps a failed load too: the same error, without reading the pack again', () => {
+    const example = examplePack();
+    packs.push(example);
+    writeFileSync(path.join(example.dir, 'cobrand.json'), '{ broken');
+    setPackDir(example.dir);
+    let first: unknown;
+    try {
+      coBrand();
+    } catch (error) {
+      first = error;
+    }
+    expect(first).toBeInstanceOf(CoBrandConfigError);
+    // Repaired on disk: still the same failure until the process restarts.
+    writeFileSync(path.join(example.dir, 'cobrand.json'), JSON.stringify({ name: EXAMPLE_BRAND }));
+    let second: unknown;
+    try {
+      coBrand();
+    } catch (error) {
+      second = error;
+    }
+    expect(second).toBe(first);
+  });
+
+  it('shows no co-brand on a page when the pack cannot be loaded, and logs it once', () => {
+    const errors = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    setPackDir(pack({ name: EXAMPLE_BRAND, logo: { onDark: 'gone.png' } }));
+    expect(coBrandForDisplay()).toBeNull();
+    expect(coBrandForDisplay()).toBeNull();
+    expect(errors).toHaveBeenCalledTimes(1);
+    const [fields, message] = errors.mock.calls[0] as unknown as [{ err: Error }, string];
+    expect(fields.err).toBeInstanceOf(CoBrandConfigError);
+    expect(message).toMatch(/no co-brand is shown/);
+
+    const example = examplePack();
+    packs.push(example);
+    setPackDir(example.dir);
+    expect(coBrandForDisplay()?.name).toBe(EXAMPLE_BRAND);
+  });
+
+  it('does not hide an invalid environment behind "no co-brand"', () => {
+    const secret = process.env.AUTH_SECRET;
+    try {
+      process.env.AUTH_SECRET = 'too short';
+      const example = examplePack();
+      packs.push(example);
+      setPackDir(example.dir);
+      expect(() => coBrandForDisplay()).toThrow(/Invalid environment: AUTH_SECRET/);
+    } finally {
+      process.env.AUTH_SECRET = secret;
+      resetEnvForTests();
+    }
+  });
 });
 
 describe('loadCoBrandPack', () => {
@@ -88,10 +145,10 @@ describe('loadCoBrandPack', () => {
     const dir = pack(
       {
         name: `  ${EXAMPLE_BRAND} `,
-        logo: { onLight: 'navy.png', onDark: 'white.svg' },
+        logo: { onLight: 'navy.png', onDark: 'white.PNG' },
         prototype: { x: 1 },
       },
-      { 'navy.png': png, 'white.svg': EXAMPLE_SVG },
+      { 'navy.png': png, 'white.PNG': EXAMPLE_WHITE_PNG },
     );
     const brand = loadCoBrandPack(dir);
     expect(brand.name).toBe(EXAMPLE_BRAND);
@@ -99,21 +156,22 @@ describe('loadCoBrandPack', () => {
     expect(light).toMatchObject({ contentType: 'image/png', width: 40, height: 10 });
     expect(light?.bytes.equals(png)).toBe(true);
     expect(light?.hash).toBe(createHash('sha256').update(png).digest('hex').slice(0, 16));
-    expect(brand.logos['on-dark']).toMatchObject({ contentType: 'image/svg+xml', width: 120, height: 30 });
+    expect(brand.logos['on-dark']).toMatchObject({ contentType: 'image/png', width: 120, height: 30 });
     expect(coBrandLogoUrl('on-light', { hash: 'abc' })).toBe('/cobrand/logo/on-light?v=abc');
   });
 
-  it('accepts a pack without logos (text lockup) and an SVG sized by width and height', () => {
+  it('accepts a pack without logos (text lockup) or with one logo', () => {
     expect(loadCoBrandPack(pack({ name: EXAMPLE_BRAND })).logos).toEqual({});
-    const svg =
-      '<svg xmlns="http://www.w3.org/2000/svg" width="64px" height="16"><rect width="64" height="16"/></svg>';
-    const brand = loadCoBrandPack(pack({ name: EXAMPLE_BRAND, logo: { onDark: 'w.svg' } }, { 'w.svg': svg }));
+    const brand = loadCoBrandPack(
+      pack({ name: EXAMPLE_BRAND, logo: { onDark: 'w.png' } }, { 'w.png': makePng(64, 16) }),
+    );
     expect(brand.logos['on-dark']).toMatchObject({ width: 64, height: 16 });
     expect(brand.logos['on-light']).toBeUndefined();
   });
 
   it('fails when the directory or cobrand.json is missing', () => {
     expectInvalid('/nonexistent/tema-cobrand', /directory does not exist/);
+    expectInvalid(path.join(pack({ name: EXAMPLE_BRAND }), 'cobrand.json'), /not a directory/);
     expectInvalid(pack(undefined), /cobrand\.json is missing/);
   });
 
@@ -125,7 +183,9 @@ describe('loadCoBrandPack', () => {
     expectInvalid(pack({}), /name/);
     expectInvalid(pack({ name: '   ' }), /name must not be empty/);
     expectInvalid(pack({ name: 'x'.repeat(81) }), /name must be at most 80 characters/);
-    expectInvalid(pack({ name: 'Example‮Holding' }), /control characters/);
+    for (const control of ['\u202E', '\u202A', '\u2066', '\u2069', '\u0007', '\n']) {
+      expectInvalid(pack({ name: `Example${control}Holding` }), /control characters/);
+    }
     expect(loadCoBrandPack(pack({ name: 'x'.repeat(80) })).name).toHaveLength(80);
   });
 
@@ -146,11 +206,8 @@ describe('loadCoBrandPack', () => {
         /logo\.onLight must be a plain file name/,
       );
     }
-    for (const name of ['logo.gif', 'logo.jpg', 'logo']) {
-      expectInvalid(
-        pack({ name: EXAMPLE_BRAND, logo: { onDark: name } }),
-        /logo\.onDark must end in \.png or \.svg/,
-      );
+    for (const name of ['logo.gif', 'logo.jpg', 'logo', 'logo.svg', 'logo.SVG', 'logo.png.svg']) {
+      expectInvalid(pack({ name: EXAMPLE_BRAND, logo: { onDark: name } }), /logo\.onDark must end in \.png/);
     }
   });
 
@@ -172,46 +229,38 @@ describe('loadCoBrandPack', () => {
   });
 
   it('checks magic bytes, not only the extension', () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect/></svg>';
     expectInvalid(
-      pack({ name: EXAMPLE_BRAND, logo: { onLight: 'fake.png' } }, { 'fake.png': EXAMPLE_SVG }),
+      pack({ name: EXAMPLE_BRAND, logo: { onLight: 'fake.png' } }, { 'fake.png': svg }),
       /"fake\.png" is not a PNG file/,
     );
     expectInvalid(
-      pack({ name: EXAMPLE_BRAND, logo: { onDark: 'fake.svg' } }, { 'fake.svg': makePng(4, 4) }),
-      /"fake\.svg" is not an acceptable SVG file/,
-    );
-    expectInvalid(
       pack(
-        { name: EXAMPLE_BRAND, logo: { onDark: 'page.svg' } },
-        { 'page.svg': '<html><svg viewBox="0 0 1 1"/></html>' },
+        { name: EXAMPLE_BRAND, logo: { onLight: 'short.png' } },
+        { 'short.png': EXAMPLE_NAVY_PNG.subarray(0, 20) },
       ),
-      /does not start with an <svg> element/,
+      /"short\.png" is not a PNG file/,
     );
   });
 
-  it('refuses SVG with active content, entities, external links or no size', () => {
-    const cases: [string, RegExp][] = [
-      ['<svg viewBox="0 0 10 10"><script>alert(1)</script></svg>', /<script> element/],
-      ['<svg viewBox="0 0 10 10" onload="alert(1)"></svg>', /event-handler attribute/],
-      ['<svg viewBox="0 0 10 10"><foreignObject/></svg>', /<foreignObject> element/],
-      [
-        '<svg viewBox="0 0 10 10"><a href="javascript:alert(1)"><rect/></a></svg>',
-        /javascript: URL|link to another file/,
-      ],
-      ['<svg viewBox="0 0 10 10"><image href="https://example.com/x.png"/></svg>', /link to another file/],
-      [
-        '<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "b">]><svg viewBox="0 0 1 1"/>',
-        /<svg> element|DOCTYPE/,
-      ],
-      ['<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>', /needs a viewBox/],
+  it('refuses SVG whatever it holds, so no filter has to tell safe SVG from unsafe', () => {
+    // Active content a regular-expression filter let through (adversarial review, F3), and a
+    // harmless picture: all refused by name, before the file is read.
+    const svgs = [
+      '<svg viewBox="0 0 1 1"><x:script xmlns:x="http://www.w3.org/1999/xhtml">alert(1)</x:script></svg>',
+      '<s:svg xmlns:s="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><s:script>alert(1)</s:script></s:svg>',
+      '<svg viewBox="0 0 1 1"><a><set attributeName="href" to="&#106;avascript:alert(1)"/></a></svg>',
+      '<?xml-stylesheet type="text/xsl" href="#x"?><svg viewBox="0 0 1 1"/>',
+      '<svg viewBox="0 0 1 1"><style>@import url(https://example.com/x.css)</style></svg>',
+      '<svg viewBox="0 0 1 1"><rect style="fill:url(https://example.com/x#g)"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 30"><rect width="120" height="30"/></svg>',
     ];
-    for (const [svg, message] of cases) {
-      expectInvalid(pack({ name: EXAMPLE_BRAND, logo: { onDark: 'x.svg' } }, { 'x.svg': svg }), message);
+    for (const svg of svgs) {
+      expectInvalid(
+        pack({ name: EXAMPLE_BRAND, logo: { onDark: 'logo.svg' } }, { 'logo.svg': svg }),
+        /logo\.onDark must end in \.png \(SVG and other formats are not accepted/,
+      );
     }
-    const allowed = '<svg viewBox="0 0 2 2"><use href="#a"/><image href="data:image/png;base64,AAAA"/></svg>';
-    expect(() =>
-      loadCoBrandPack(pack({ name: EXAMPLE_BRAND, logo: { onDark: 'ok.svg' } }, { 'ok.svg': allowed })),
-    ).not.toThrow();
   });
 });
 
@@ -230,7 +279,7 @@ describe('GET /cobrand/logo/[variant]', () => {
     const example = examplePack();
     packs.push(example);
     setPackDir(example.dir);
-    const png = readFileSync(path.join(example.dir, 'example-navy.png'));
+    const png = EXAMPLE_NAVY_PNG;
     return { png, hash: createHash('sha256').update(png).digest('hex').slice(0, 16) };
   }
 
@@ -267,17 +316,17 @@ describe('GET /cobrand/logo/[variant]', () => {
     expect(response.headers.get('content-length')).toBe(String(png.length));
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('content-security-policy')).toBe(
-      "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     );
     expect(response.headers.get('cross-origin-resource-policy')).toBe('same-origin');
     expect(response.headers.get('etag')).toBe(`"${hash}"`);
     expect(response.headers.get('cache-control')).toBe('public, no-cache');
     expect(Buffer.from(await response.arrayBuffer()).equals(png)).toBe(true);
 
-    const svg = await get('on-dark');
-    expect(svg.status).toBe(200);
-    expect(svg.headers.get('content-type')).toBe('image/svg+xml');
-    expect(await svg.text()).toBe(EXAMPLE_SVG);
+    const dark = await get('on-dark');
+    expect(dark.status).toBe(200);
+    expect(dark.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await dark.arrayBuffer()).equals(EXAMPLE_WHITE_PNG)).toBe(true);
   });
 
   it('is immutable at the hashed URL and answers 304 to a matching ETag', async () => {
@@ -292,6 +341,14 @@ describe('GET /cobrand/logo/[variant]', () => {
     expect(notModified.headers.get('etag')).toBe(`"${hash}"`);
     expect(await notModified.text()).toBe('');
     expect((await get('on-light', { headers: { 'If-None-Match': '"other"' } })).status).toBe(200);
+  });
+
+  it('is 404, not 500, when the pack cannot be loaded', async () => {
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    setPackDir(pack({ name: EXAMPLE_BRAND, logo: { onDark: 'gone.png' } }));
+    const response = await get('on-dark');
+    expect(response.status).toBe(404);
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
   it('is 404 for a variant the pack does not provide', async () => {

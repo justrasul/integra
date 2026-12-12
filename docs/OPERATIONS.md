@@ -126,9 +126,9 @@ run time. Without that directory the app shows no co-brand and serves no logo.
 | Field | Rule |
 |---|---|
 | `name` | 1–80 characters after trimming, no control characters. Alt text of the logo. |
-| `logo.onLight`, `logo.onDark` | Optional each. A plain file name in the pack directory (letters, digits, `.`, `_`, `-`; no path, no leading dot, no link leaving the directory), ending in `.png` or `.svg`, at most 512 KB. A surface without its logo shows the text "Powered by <name>". |
-| PNG | Checked by its signature and header, not only by the extension. |
-| SVG | UTF-8 text whose root element is `<svg>` with a `viewBox` (or `width` and `height` in pixels). Refused when it holds a DOCTYPE or entity, `<script>`, `<foreignObject>`, an `on…=` handler, a `javascript:` URL or a link to another file (only `#fragment` and `data:image/…` are allowed). |
+| `logo.onLight`, `logo.onDark` | Optional each. A plain file name in the pack directory (letters, digits, `.`, `_`, `-`; no path, no leading dot, no link leaving the directory), ending in `.png`, at most 512 KB. A surface without its logo shows the text "Powered by <name>". |
+| PNG | Checked by its signature and header, not only by the extension. The logo is shown 22 px high (18 px in the signed-in header), so a file at least 66 px high stays sharp on a 3× screen. |
+| SVG | Not accepted. A vector file can carry scripts, style sheets, animations and links, and telling a safe one from an unsafe one needs a full XML parser with an allow-list; the parent brand supplies PNG. Export a vector-only logo to PNG first. |
 
 The header is dark, so the app uses `onDark` today; `onLight` is for light surfaces.
 
@@ -139,10 +139,14 @@ The header is dark, so the app uses `onDark` today; `onLight` is for light surfa
 | `TEMA_COBRAND_DIR` | Absolute path of the pack directory inside the container or on the host. Unset or empty: no co-brand. A relative path is resolved against the server's working directory, which for `node .next/standalone/server.js` is `.next/standalone`, so use an absolute path. |
 
 The pack is read and validated once, when the web process starts (`src/instrumentation.ts`,
-`src/platform/cobrand.ts`), and kept in memory. A broken pack stops the process with exit code 1 and
-one log line at level `fatal`, for example
-`Invalid co-brand pack in TEMA_COBRAND_DIR=/run/tema-brand: logo.onDark "logo.png" does not exist in the pack directory`.
-A changed pack takes effect after a restart.
+`src/platform/cobrand.ts`), and kept in memory. Any problem with it stops the process with exit
+code 1 and one log line at level `fatal`: an invalid `cobrand.json`, a missing or malformed logo, and
+also a directory or file the server user may not read. For example
+`Invalid co-brand pack in TEMA_COBRAND_DIR=/run/tema-brand: logo.onDark "logo.png" does not exist in the pack directory`, or
+`Invalid co-brand pack in TEMA_COBRAND_DIR=/run/tema-brand: logo.onDark "logo.png" cannot be read (EACCES); make the directory 0555 and the files 0444`.
+A changed pack takes effect after a restart. Should a process ever run without that start-up check,
+a pack that cannot be loaded shows no co-brand (both logo URLs answer 404) and is logged once at
+level `error`; pages never fail because of it.
 
 ### Mounting it read-only
 
@@ -161,7 +165,8 @@ docker run … -v /srv/tema/brand:/run/tema-brand:ro -e TEMA_COBRAND_DIR=/run/te
 ```
 
 The app image runs as the distroless `nonroot` user (uid 65532): make the directory readable and
-listable (`chmod 0555`) and the files readable (`chmod 0444`) by everyone, owned by any user.
+listable (`chmod 0555`) and the files readable (`chmod 0444`) by everyone, owned by any user. Files
+copied with mode `0600` are the usual mistake; the server then refuses to start and names the file.
 
 ### How the logo is served
 
@@ -175,10 +180,11 @@ sign-in page shows the logo before anyone has a session, and there is no proxy i
 - Caching by content hash: the page links `/cobrand/logo/<variant>?v=<first 16 hex digits of SHA-256>`,
   answered with `Cache-Control: public, max-age=31536000, immutable`; any other request gets
   `public, no-cache` and the strong `ETag`, and a matching `If-None-Match` gets 304.
-- SVG is served, not refused, so that a vector logo stays sharp: the loader refuses active content,
-  the page shows the logo only through `<img>` (where SVG never runs scripts), and every logo response
-  carries `Content-Security-Policy: default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox`,
-  so opening the URL directly cannot run anything in the app's origin.
+- What protects the browser is how the logo is delivered, not a content filter: the page shows the
+  logo only through `<img>`, and every logo response carries
+  `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` with `nosniff`, so
+  opening the URL directly cannot run anything in the app's origin. The loader accepts PNG only, so no
+  file that can hold scripts or links reaches the route in the first place.
 
 ### Language
 

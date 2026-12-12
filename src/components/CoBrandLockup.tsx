@@ -1,9 +1,9 @@
 import { getTranslations } from 'next-intl/server';
 import { isolate } from '@/modules/i18n';
-import { type CoBrand, coBrand, coBrandLogoUrl, type LogoVariant } from '@/platform/cobrand';
+import { type CoBrand, coBrandForDisplay, coBrandLogoUrl, type LogoVariant } from '@/platform/cobrand';
 
 // "Powered by <parent brand logo>": the quiet co-brand lockup (docs/OWNER_DECISIONS.md, 2026-12-12).
-// Renders nothing unless a co-brand pack is configured (TEMA_COBRAND_DIR). The brand name is the
+// Renders nothing unless a co-brand pack is configured (TEMA_COBRAND_DIR) and loaded. The brand name is the
 // logo's alt text; without a logo for the surface the lockup falls back to the text "Powered by
 // <name>". Width and height are set from the file's intrinsic size, so the header never shifts.
 
@@ -87,7 +87,7 @@ export async function CoBrandLockup({
   showFrom?: CoBrandShowFrom;
   className?: string;
 }) {
-  const brand = coBrand();
+  const brand = coBrandForDisplay();
   if (!brand) return null;
   const t = await getTranslations('common.coBrand');
   return (

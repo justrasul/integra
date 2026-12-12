@@ -57,7 +57,7 @@ describe('CoBrandLockup', () => {
     expect(dark).toContain('<span>Powered by</span>');
     expect(dark).toContain(`alt="${EXAMPLE_BRAND}"`);
     expect(dark).toContain(`src="/cobrand/logo/on-dark?v=${brand.logos['on-dark']?.hash}"`);
-    // The 120×30 SVG at 22 px high: explicit size, so nothing moves when it loads.
+    // The 120×30 PNG at 22 px high: explicit size, so nothing moves when it loads.
     expect(dark).toContain('width="88"');
     expect(dark).toContain('height="22"');
     expect(dark).toContain('text-on-ink-muted');
@@ -76,7 +76,7 @@ describe('CoBrandLockup', () => {
         brand,
         tone: 'dark',
         poweredBy: 'Powered by',
-        poweredByName: 'Powered by ⁨Example Holding⁩',
+        poweredByName: 'Powered by \u2068Example Holding\u2069',
       }),
     );
     expect(html).not.toContain('<img');

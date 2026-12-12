@@ -7,16 +7,23 @@ export async function register(): Promise<void> {
     const { registerSessionPreferences } = await import('@/modules/access');
     registerSessionPreferences();
 
-    // A broken co-brand pack stops the process with a message that says what to fix. Next.js only
-    // logs an error thrown here and keeps a server that answers 500, so the hook exits by itself.
+    // A co-brand pack that cannot be loaded stops the process with one fatal line that says what to
+    // fix: an invalid pack, a file this process may not read, or anything else the loader throws.
+    // Next.js only logs an error thrown here and keeps a server that answers 500 on every page, so
+    // the hook exits by itself.
     if (process.env.TEMA_COBRAND_DIR?.trim()) {
-      const { coBrand, CoBrandConfigError } = await import('@/platform/cobrand');
       try {
+        const { coBrand } = await import('@/platform/cobrand');
         coBrand();
       } catch (error) {
-        if (!(error instanceof CoBrandConfigError)) throw error;
         const { logger } = await import('@/platform/logger');
-        logger.fatal({ component: 'web' }, error.message);
+        const message = error instanceof Error ? error.message : String(error);
+        logger.fatal(
+          { component: 'web' },
+          message.startsWith('Invalid co-brand pack')
+            ? message
+            : `Co-brand pack in TEMA_COBRAND_DIR=${process.env.TEMA_COBRAND_DIR} could not be loaded: ${message}`,
+        );
         process.exit(1);
       }
     }

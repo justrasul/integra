@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { chromium, defineConfig, devices } from '@playwright/test';
+import { E2E_COBRAND_DIR } from './e2e/support/cobrand';
 import { APP_URL, DEV_URL, e2eEnv, portOf } from './e2e/support/env';
 
 // End-to-end tests (ROADMAP Stage 0 acceptance): `pnpm e2e`.
@@ -10,6 +11,9 @@ import { APP_URL, DEV_URL, e2eEnv, portOf } from './e2e/support/env';
 //        E2E_SKIP_BUILD is set (CI builds in its own step), then starts the server.
 //   dev  `next dev` on E2E_DEV_BASE_URL (default http://localhost:3101), only for the pseudo-locale
 //        smoke test: pseudo-locales are switched off in every production build.
+// Both run with a co-brand pack, as a deployment with TEMA_COBRAND_DIR does: the fictional "Example
+// Holding", written into .data/e2e/cobrand by each command before its server starts
+// (e2e/support/cobrand.ts). A reused server must have been started with it too.
 // Locally a server that already answers is reused, and then tema_e2e is not prepared again: the
 // seeded access code is single-use, so restart the servers (or run `pnpm e2e:prepare`) between runs.
 //
@@ -28,7 +32,10 @@ const executablePath =
     : undefined;
 const launchOptions = executablePath ? { executablePath } : {};
 
+const writeCoBrandPack = 'pnpm exec tsx e2e/support/cobrand.ts';
+
 const appCommand = [
+  writeCoBrandPack,
   'pnpm exec tsx e2e/support/prepare.ts',
   ...(process.env.E2E_SKIP_BUILD ? [] : ['pnpm build']),
   `pnpm exec next start --port ${portOf(APP_URL)}`,
@@ -72,7 +79,7 @@ export default defineConfig({
       name: 'app',
       command: appCommand,
       url: `${APP_URL}/sign-in`,
-      env: { ...e2eEnv(APP_URL), LOG_LEVEL: 'warn' },
+      env: { ...e2eEnv(APP_URL), TEMA_COBRAND_DIR: E2E_COBRAND_DIR, LOG_LEVEL: 'warn' },
       reuseExistingServer: !CI,
       timeout: 10 * 60_000,
       stdout: 'pipe',
@@ -80,9 +87,9 @@ export default defineConfig({
     },
     {
       name: 'dev',
-      command: `pnpm exec next dev --port ${portOf(DEV_URL)}`,
+      command: `${writeCoBrandPack} && pnpm exec next dev --port ${portOf(DEV_URL)}`,
       url: `${DEV_URL}/sign-in`,
-      env: { ...e2eEnv(DEV_URL), LOG_LEVEL: 'warn' },
+      env: { ...e2eEnv(DEV_URL), TEMA_COBRAND_DIR: E2E_COBRAND_DIR, LOG_LEVEL: 'warn' },
       reuseExistingServer: !CI,
       timeout: 5 * 60_000,
       stdout: 'ignore',

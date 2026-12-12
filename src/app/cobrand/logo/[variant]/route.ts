@@ -1,4 +1,4 @@
-import { type CoBrand, coBrand, isLogoVariant } from '@/platform/cobrand';
+import { type CoBrand, coBrandForDisplay, isLogoVariant } from '@/platform/cobrand';
 
 // The parent brand's logo for the "Powered by" lockup (src/platform/cobrand.ts). Only the two
 // variants exist (on-light, on-dark); anything else is 404. The bytes come from memory, so nothing
@@ -8,14 +8,13 @@ import { type CoBrand, coBrand, isLogoVariant } from '@/platform/cobrand';
 // Caching: the page asks for /cobrand/logo/<variant>?v=<hash>. When ?v matches the file's hash the
 // response is immutable for a year; any other request is revalidated with the strong ETag.
 //
-// SVG is served, not refused: a vector logo stays sharp on every screen and the loader has already
-// refused active content. On top of that, every logo response carries a Content-Security-Policy
-// that allows no script, no connection and no plug-in and sandboxes the document, so opening an SVG
-// URL directly cannot run anything in the app's origin. (Inside <img> an SVG never runs scripts.)
+// Logos are PNG only (the loader refuses SVG). Every response still carries a Content-Security-Policy
+// that allows nothing and sandboxes the document, with nosniff: whatever the file holds, opening the
+// URL directly cannot run anything in the app's origin. The page shows the logo only through <img>.
 
 export const dynamic = 'force-dynamic';
 
-const LOGO_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox";
+const LOGO_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const REVALIDATE = 'public, no-cache';
 
@@ -64,5 +63,5 @@ function logoResponse(brand: CoBrand | null, variant: string, request: Request):
 
 export async function GET(request: Request, context: { params: Promise<{ variant: string }> }) {
   const { variant } = await context.params;
-  return logoResponse(coBrand(), variant, request);
+  return logoResponse(coBrandForDisplay(), variant, request);
 }

@@ -158,7 +158,7 @@ Must fix:
 
 Fonts: of the four sans families, Inter (B, D) and Arimo (C) draw all 18 Kazakh letters plus ₸. Roboto (A) and Roboto Mono (D) have no ₸ glyph, in both the Google-served and the @fontsource 5.3.1 builds, so every tenge amount in A, and the ₸ in D's mono labels, falls back to a system font. Measured with CDP CSS.getPlatformFontsForNode and with width differences across fallbacks. document.fonts.check() returned true even for the missing glyph, so it proves nothing about coverage.
 
-Self-hosting: all four load fonts from fonts.googleapis.com at run time. None of their families is in /home/user/integra/node_modules/@fontsource, which holds only Geologica, IBM Plex Sans and IBM Plex Mono, all already verified for coverage. @fontsource packages for Inter, Arimo, Roboto and Roboto Mono exist on npm at 5.3.1 under OFL-1.1.
+Self-hosting: all four load fonts from fonts.googleapis.com at run time. None of their families is in node_modules/@fontsource, which holds only Geologica, IBM Plex Sans and IBM Plex Mono, all already verified for coverage. @fontsource packages for Inter, Arimo, Roboto and Roboto Mono exist on npm at 5.3.1 under OFL-1.1.
 
 Number formats: all four type amounts by hand with U+0020 spaces (0 non-breaking spaces, 0 Intl calls). With dir=rtl this turns '420 000 000 ₸' into '₸ 000 000 420', and amounts wrap on phones (D: 3 lines at 360px). Russian decimals and percentages do not follow Intl ru-KZ. Only html lang="ru" is set; B, C and D label Kazakh 'KZ'.
 
