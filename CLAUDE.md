@@ -6,9 +6,8 @@ immutable-by-evidence log, money and ratings.
 
 **Current stage: 0 (skeleton).** The owner approved the plan on 2026-12-12 (`docs/OWNER_DECISIONS.md`).
 Work in vertical slices; each stage ends with the acceptance criteria in `docs/ROADMAP.md` met.
-Stage 0 is built; still open before it closes (`docs/ROADMAP.md`, Stage 0): the one-command container run
-has not been executed yet, and CI has not yet run on the Stage 0 review fixes (it last passed on commit
-`d931fc8`, before them).
+Stage 0 is built and CI passes on it, review fixes included (commit `97e12a4`). Still open before it closes
+(`docs/ROADMAP.md`, Stage 0): the one-command container run has not been executed yet.
 
 ## Language protocol (strict)
 

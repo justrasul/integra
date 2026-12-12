@@ -30,7 +30,7 @@ end-to-end scenario, tests, seed data with fictional topics, and a Russian demo 
 
 Exit: the owner approves the plan and the proposed ADRs (or changes them).
 
-## Stage 0 — Skeleton (current: built, two checks open)
+## Stage 0 — Skeleton (current: built, one check open)
 
 Goal: an empty but real system — sign in, roles, dictionaries, audit log, three languages.
 
@@ -38,7 +38,7 @@ Acceptance criteria (state on 2026-12-12; commands are listed in `CLAUDE.md`):
 
 | Criterion | State | Evidence |
 |---|---|---|
-| Repository, CI (lint, type-check, tests, i18n lint, dependency audit), containerised local run with one command. | **Open: two checks.** Built. The container run has not been executed (no container runtime where Stage 0 was built). CI passed both jobs on commit `d931fc8` (run 48965890425, 2026-12-12), before the review fixes; it has not yet run on them. | `.github/workflows/ci.yml` (jobs `check`, `e2e`); its steps pass locally: `pnpm lint`, `pnpm typecheck`, `pnpm i18n:lint`, `pnpm test`, `pnpm deps:audit`, `pnpm licences:check`. One command: `./scripts/dev-up.sh`, `compose.yaml`, `Dockerfile`; files checked by `tests/deploy-config.test.ts`, `tests/supply-chain.test.ts` |
+| Repository, CI (lint, type-check, tests, i18n lint, dependency audit), containerised local run with one command. | **Open: one check.** Built. The container run has not been executed (no container runtime where Stage 0 was built). CI passed both jobs on commit `97e12a4`, which includes the review fixes (run 48987297826, 2026-12-12). | `.github/workflows/ci.yml` (jobs `check`, `e2e`); its steps pass locally: `pnpm lint`, `pnpm typecheck`, `pnpm i18n:lint`, `pnpm test`, `pnpm deps:audit`, `pnpm licences:check`. One command: `./scripts/dev-up.sh`, `compose.yaml`, `Dockerfile`; files checked by `tests/deploy-config.test.ts`, `tests/supply-chain.test.ts` |
 | Database schema and migrations for organisation, access, configuration and audit entities. | Met | `db/migrations/` (ten migrations), `pnpm db:migrate`; `tests/foundation.test.ts`, `tests/migrations.test.ts`, `tests/data-guards.test.ts`, `tests/data-model-doc.test.ts`; `docs/DATA_MODEL.md` §7 |
 | Sign-in for staff (local accounts with 2FA now; SSO adapter stubbed until question 9) and for authors (one-time code). | Met. Authors use a single-use access code (ADR 0010); SSO is an interface that returns nothing (`src/modules/access/sso.ts`). | `tests/access-auth.test.ts`, `tests/access-passkey.test.ts`, `tests/access-codes.test.ts`, `e2e/staff-2fa-gate.spec.ts`, `e2e/join-by-code.spec.ts` |
 | Roles and scoping enforced on the server and backed by row-level security; tests prove a curator of company A cannot read company B. | Met | `tests/access-policy.test.ts`, `tests/foundation.test.ts` ("a curator of company A cannot see company B"), `tests/audit-scope.test.ts`, `e2e/isolation.spec.ts` |
