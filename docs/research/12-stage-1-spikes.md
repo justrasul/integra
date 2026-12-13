@@ -56,8 +56,9 @@ which hard-links the verified binary over the placeholder. Checked here with a c
   job does not use `--wait`.
 - The path of the Node.js binary in the distroless `app` image, for an exec-form compose health check
   (plan, slice 1.1 "Compose health check"). Until then the runner-side poll is the check.
-- The scheduled-workflow and path-filter facts of slice 1.1 "CI changes" (`schedule` on the default branch,
-  `github.event.before`, fetching a base commit by SHA).
+- The path-filter facts of slice 1.1 "CI changes" that only a run on GitHub shows: that GitHub serves a base
+  commit fetched by its SHA, and `pull_request.base.sha` (no pull request is opened from this branch). The
+  documentation facts are checked in "Slice 1.1, Track B" below.
 
 ## Slice 1.1, Track A — database and worker rails
 
@@ -115,3 +116,73 @@ which hard-links the verified binary over the placeholder. Checked here with a c
   worker gets only its own variables, and a missing secret stops rendering (`tests/deploy-config.test.ts`);
   the `compose-smoke` job on GitHub is the check that the stack starts.
 
+
+## Slice 1.1, Track B (first half) — platform rails
+
+### Build container set-up (`scripts/setup-build-container.sh`, run here as root, 2026-12-13)
+
+Ubuntu 24.04.5 LTS, kernel 6.18.44. Three runs: the first failed on the script's own parsing of
+`apt-cache madison` (a leading space made the Tesseract `kaz` and `rus` pins look missing); the second installed
+all six pins; the third, after fixing the idempotence check (`apt-mark hold` turns the status into
+`hold ok installed`), found all six "already installed" and exited 0. The script starts no daemon and downloads
+no ClamAV signature database.
+
+| Package | Pinned and installed | Note |
+|---|---|---|
+| `postgresql-18-pgvector` | 0.8.7-2.pgdg24.04+1 | The default candidate was 1.0.0; the 0.8.7 pin was offered (0.8.7-2 and 0.8.7-1), so the planning-time question is settled for this source. Installed as a downgrade from 1.0.0; no database had the extension. `vector.control` default_version 0.8.7; `pg_available_extensions` lists `vector` 0.8.7 |
+| `clamav`, `clamav-daemon` | 1.5.5+dfsg-0ubuntu0.24.04.1 | `clamd --version` and `clamscan --version`: ClamAV 1.5.5. No signature database, so clamd does not start: `requires('clamd')` skips here |
+| `tesseract-ocr` | 5.3.4-1build5 | `tesseract --version` 5.3.4; languages eng, kaz, osd, rus |
+| `tesseract-ocr-kaz`, `tesseract-ocr-rus` | 1:4.1.0-2 | |
+
+Already present, not installed by the script: psql 18.7 (18.7-1.pgdg24.04+5), ffmpeg 6.1.1-3ubuntu5, LibreOffice
+24.2.7.2 (below the office-suite floor 26.8.3: a warning outside production, §D.2), `unshare` and `setpriv` from
+util-linux 2.39.3, Python 3.13.18, uv 0.11.32. These versions are the build container's; the CI images differ
+(the CI database is the `postgres:18.7-trixie` image, without pgvector).
+
+### GitHub documentation (read 2026-12-13)
+
+| Fact | Source | Result |
+|---|---|---|
+| Which commit a `schedule` run uses | docs.github.com, "Events that trigger workflows", `schedule` | "Scheduled workflows run on the latest commit on the default branch"; `GITHUB_SHA` "Last commit on default branch", `GITHUB_REF` "Default branch". Also: a schedule "can be delayed during periods of high loads", and in a public repository scheduled workflows are disabled after 60 days without activity. So the nightly trigger takes effect once the workflow is on the default branch |
+| `GITHUB_SHA` of a `pull_request` run | same page | "the last merge commit of the pull request merge branch" |
+| `before` of a `push` event | docs.github.com, "Webhook events and payloads", `push` | "The SHA of the most recent commit on ref before the push." The page does not say what it is for a new branch; the workflow treats an empty or all-zero value as an unknown base and runs everything |
+| `pull_request.base.sha` | same page | Not described on the page. Still to verify in a run; the workflow treats an empty value as unknown |
+
+### Checked here
+
+- **The path filter's shell step** (`changes` job, extracted from the workflow) against a local bare clone,
+  git 2.43: a push whose diff touches code gives `heavy=true`; a documentation-only diff gives `heavy=false`;
+  an all-zero base, a `schedule` event and an unfetchable base each give `heavy=true` with the reason printed.
+  Whether GitHub serves a base fetched by SHA is checked by the first run.
+- **Vitest's JSON reporter.** `pnpm test <file> --reporter=default --reporter=json --outputFile.json=<file>`
+  (pnpm passes the flags through) writes a Jest-shaped report: `testResults[].name` is the absolute file path,
+  `assertionResults[].status` is `skipped` for a skipped test, with `fullName` the describe titles and the test
+  title joined by spaces. `scripts/ci/no-skips.mjs` reads that.
+- **Playwright's JSON reporter** (`['json', { outputFile }]`, 1.65.2) on a scratch spec with one passing, one
+  `test.skip()` inside a describe and one top-level `test.skip`: `config.rootDir` is the test directory,
+  `suites[]` nest by file and describe, `specs[].tests[].status` is `skipped` for both skips, `stats.skipped` 2.
+- **`requires()` in CI mode** on the real files: with `TEMA_CI=1 TEMA_CI_JOB=check`, the Chromium block of
+  `tests/architecture-build.test.ts` skips as declared and `tests/cobrand-startup.test.ts` fails here with
+  `MissingNeedError` (this container runs as root); with `TEMA_CI_JOB=e2e` the Chromium entry no longer excuses
+  the skip and the file fails. With `TEMA_TEST_CHROMIUM` set to the pre-installed Chromium the browser block
+  runs and passes (28 tests).
+- **The web start-up hook during `next build`.** `pnpm build` passes with the development environment, and
+  also in a clean copy of the build context with `env -i` (no variable but `PATH`, `HOME` and
+  `NEXT_TELEMETRY_DISABLED`), as the image build runs it: exit 0, no start-up refusal in the output. The hook
+  returns before reading the environment when `NEXT_PHASE` is `phase-production-build`.
+- **Start-up checks in the worker.** `pnpm worker` in development started as before; with
+  `TEMA_DEPLOYMENT=staging` and `STT_ADAPTER=fixed` it exited 1 after one fatal line listing each refused
+  adapter (`adapter_not_configured` for the unset ones, `test_double_refused` for `fixed`).
+- **Time zones in the work calendar.** The local date and wall time come from `Intl.DateTimeFormat` with the
+  calendar's IANA zone (Node.js 26.15.0, its bundled ICU): `tests/work-calendar.test.ts` checks a fixed
+  UTC+5 zone across the local midnight and `Europe/Berlin` across the change to summer time on 2031-03-30
+  (Friday 09:00 plus one working day is Monday 09:00 local, 07:00Z).
+
+### Not verified
+
+- **The official Kazakhstan holiday calendar.** No official source was opened. The work calendar reads its
+  dates only from a `calendar` config version; the demo seed's calendar is fictional (`source.kind`
+  `fictional`) and stays a draft — to be approved. The first real calendar needs an official source with
+  its URL and date (`source.kind` `official` requires both).
+- Process-runner tests under `sudo` on the GitHub runner (§F.0 "one declared exception"): no process-runner
+  test exists yet; slice 1.9 brings them.

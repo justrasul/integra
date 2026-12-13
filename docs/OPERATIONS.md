@@ -145,6 +145,23 @@ exists with a password that differs from its URL (for example a new `.env` again
 volume), it stops with "role tema_… exists with a different password than its configured URL";
 change the password as the administrator (`ALTER ROLE … PASSWORD …`) or reset the development volume.
 
+### Adapters and start-up checks
+
+Each port has one variable naming its adapter (`.env.example` lists them: `OBJECT_STORE_ADAPTER`,
+`ANTIVIRUS_ADAPTER`, `SANDBOX_ADAPTER`, `STT_ADAPTER`, `LLM_ADAPTER`, `EMBEDDER_ADAPTER`,
+`TRANSLATOR_ADAPTER`). In development, test and demo an unset variable takes the local double. Staging and
+production refuse every test double (`fake`, `fixed`, `replay`), the file-system object store and the
+process sandbox runner, and need each variable set; `LLM_ADAPTER` and `TRANSLATOR_ADAPTER` default to `none`
+there, which sends nothing anywhere. `SANDBOX_ALLOW_UNISOLATED` is accepted only in development.
+
+The web process and the worker check this before they serve or take work, and production also refuses to start
+when `OBJECT_STORE_IN_COUNTRY` is not `attested`, when the office suite in the sandbox is below the floor (or
+its version cannot be read), when the consent text is still a draft or a locale's consent is not reviewed,
+when `retention.audioDays` or `dataSubjectRequests.responseDays` is not set, or when the foreign model path is
+on for a task without a passed evaluation gate (`docs/plans/stage-1.md` §D.2). Outside production the office
+suite check is a warning. A refusal is one fatal log line naming every failed check (`checks`), then exit
+code 1; a container restart loop with that line means the configuration, not the code, needs a change.
+
 ### Health route
 
 `GET /api/health` answers **200** when the database answers and the newest migration of the running build

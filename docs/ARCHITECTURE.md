@@ -78,25 +78,45 @@ work happens in the workers.
 
 | Module | Responsibility | May depend on |
 |---|---|---|
-| `channels/` | `ChannelAdapter` port; web and WhatsApp adapters; outbound messages and templates | `i18n`, `audit` |
-| `intake/` | Channel-neutral submission dialogue, consent, clarifications, card confirmation, topic ID issue | `channels`, `stt`, `documents`, `scoring`, `audit` |
-| `stt/` | `SttEngine` port and client to the speech service | — |
-| `documents/` | Attachment storage, scan and parse orchestration, `DocumentChunk` | — |
-| `scoring/` | Tema-meter: card extraction, criterion scoring, quote verification, totals, duplicates, evals | `llm`, `documents`, `stt` |
-| `llm/` | `LlmProvider` port, routing by task and confidentiality, redaction gateway, transfer ledger, cost telemetry | — |
-| `routing/` | Proposal of company, line, curator and department from dictionaries | `scoring` |
-| `pipeline/` | Stages, transitions, SLAs, decisions, two keys, conflict declarations | `access`, `audit` |
-| `agent/` | Reminders, escalations, digests, briefs, status answers | `pipeline`, `channels`, `llm` |
-| `money/` | Money events, attribution, ratings, levels | `pipeline`, `audit` |
-| `analytics/` | Dashboards, funnel, time-savings measurement, calibration report | read models only |
 | `access/` | Authentication, access codes, policy module, row-level security context | `audit` |
 | `audit/` | Append-only log, hash chains, checkpoints, verifier | — |
-| `i18n/` | Catalogs, locale registry, formatting, content translation cache | `llm` |
-| `config/` | Versioned dictionaries, weights, SLAs, formulas, AI data policy | `audit` |
+| `config/` | Versioned dictionaries, settings, the work calendar, AI data policy | `audit`, `i18n` |
+| `i18n/` | Catalogs, locale registry, formatting (content translation moves to `content`) | — |
+| `llm/` | `LlmProvider` port, routing by task and confidentiality, redaction gateway, transfer ledger, cost telemetry | `audit`, `config` |
+| `content/` | Content texts and their translations | `audit`, `config`, `i18n`, `llm` |
+| `stt/` | `SttEngine` port and client to the speech service | — |
+| `documents/` | Attachment storage, scan and parse orchestration, `DocumentChunk` | — |
+| `pipeline/` | Stages, transitions, SLAs, decisions, two keys, conflict declarations | `access`, `audit`, `config`, `content` |
+| `intake/` | Channel-neutral submission dialogue, consent, clarifications, card confirmation, topic ID issue | `access`, `audit`, `config`, `content`, `llm`, `pipeline` |
+| `routing/` | Proposal of company, line, curator and department from dictionaries | `audit`, `config`, `pipeline` |
+| `scoring/` | Tema-meter: card extraction, criterion scoring, quote verification, totals, duplicates, evals | `audit`, `config`, `content`, `intake`, `llm` |
+| `analytics/` | Dashboards, funnel, time-savings measurement, calibration report | `access`, `config` (read models only) |
+| `channels/` | `ChannelAdapter` port; web and WhatsApp adapters; outbound messages and templates | `i18n`, `audit` (not built in Stage 1) |
+| `agent/` | Reminders, escalations, digests, briefs, status answers | `pipeline`, `channels`, `llm` (not built in Stage 1) |
+| `money/` | Money events, attribution, ratings, levels | `pipeline`, `audit` (not built in Stage 1) |
 
-Rules: modules talk through exported functions, never through each other's tables; `audit` and
-`access` depend on nothing in the business layer; a dependency check in CI enforces the table above
-(not built yet: §12 lists the dependencies as they are in Stage 0).
+Modules talk through exported functions, never through each other's tables. This is the table of
+`docs/plans/stage-1.md` §D.1, entered whole in slice 1.1 so that no later slice widens it
+quietly. `tests/module-deps.test.ts` parses every import under `src/` (static, re-export and dynamic) and fails
+on an edge the table does not allow; planted illegal imports in the same test prove that it fails. Its rules:
+
+- **Platform leaf files.** Every module may import `src/platform/*`; nothing under `src/platform/` imports a
+  module, an app or a composition root. Shared types live there so that no module imports another for them:
+  `locator.ts` (`Locator`), `text-segment.ts` (the `TextSegment` brand and its mint functions),
+  `sandbox/` (the `SandboxRunner` port and its contract), `work-calendar.ts`.
+- **Access leaf files.** `access/policy.ts` and `access/types.ts` import only `src/platform`, so any module may
+  use the role matrix and the `Actor` type without depending on the rest of `access`.
+- **The independent verifier** (`src/cli/audit-verifier`) imports nothing else in `src/`; `audit` ("verify
+  now") and the seed may call it.
+- **Composition roots** (`src/worker`, `src/cli`, `src/instrumentation.ts`, `src/startup-facts.ts`) may import
+  any module. **Apps** (`src/app`, `src/components`) import a module only through its `index.ts`.
+- **`demo/`** is the seed's composition module: it imports other modules through their `index.ts` only, and
+  no module imports it.
+
+**Stage 0 edges outside the table.** Two edges exist since Stage 0 and are allowed by the test with their
+reason until they are decided: `access → config` (access codes read their lifetime and limits from the
+effective settings) and `access → i18n` (locale checks, the user-preference source, the consent texts). The
+test fails if one of them is no longer used, so a removed edge does not stay allowed.
 
 ## 5. Ports
 
@@ -110,7 +130,16 @@ Rules: modules talk through exported functions, never through each other's table
 | `ObjectStore` | S3 API | Cloud provider's S3 | SeaweedFS on own servers |
 | `IdentityProvider` | Staff sign-in | Local accounts with 2FA | Holding's OpenID Connect |
 | `Witness` | External anchor for log checkpoints | Write-once bucket and auditor mailbox | Timestamp authority |
-| `Clock` and `WorkCalendar` | Time and working days | System clock, configured calendar | Test clock for demos |
+| `Clock` and `WorkCalendar` | Time and working days | System clock; `WorkCalendar` (`src/platform/work-calendar.ts`) from the approved `calendar` config version in the settings time zone | Test clock for demos |
+| `SandboxRunner` | Parse, OCR, transcribe and embed untrusted files out of process | Contract only in slice 1.1 (`src/platform/sandbox/`); runners from slice 1.9 | — |
+
+Adapters are chosen by one environment variable per port (`src/platform/adapters.ts`; the list is in
+`.env.example`). Test doubles (`fake`, `fixed`, `replay`) and the file-system object store are allowed only
+in development, test and demo; staging and production refuse them, and need each variable set. The web
+process (`src/instrumentation.ts`) and the worker run the start-up checks (`src/platform/startup-checks.ts`,
+facts read by `src/startup-facts.ts`) before they serve or take work: adapter refusals in every deployment;
+in production also the object store's in-country attestation, the office-suite floor and the pilot blockers
+of `docs/plans/stage-1.md` §D.2. A refusal is one fatal log line and exit code 1.
 
 ## 6. Main scenario: a topic from voice note to decision
 
@@ -222,18 +251,20 @@ later stages (`docs/ROADMAP.md`) and the pilot deployment.
 
 | Module | Built in Stage 0 | Depends on |
 |---|---|---|
-| `src/platform/` | Environment schema (`env.ts`; `workerEnv()` for the worker), one connection pool per database role, `withActor` (a transaction that sets `tema.actor_id`), logger, clock, UUIDv7, typed schema, database administration for the tools, co-brand pack loader, the `JobQueue` port (`jobs.ts`: `OutboxJobQueue`, `InMemoryJobQueue`, the payload schemas) | — |
+| `src/platform/` | Environment schema (`env.ts`; `workerEnv()` for the worker), one connection pool per database role, `withActor` (a transaction that sets `tema.actor_id`), logger, clock, UUIDv7, typed schema, database administration for the tools, co-brand pack loader, the `JobQueue` port (`jobs.ts`: `OutboxJobQueue`, `InMemoryJobQueue`, the payload schemas); from slice 1.1 also adapter selection (`adapters.ts`), the start-up checks (`startup-checks.ts`), `WorkCalendar` (`work-calendar.ts`) and the leaf types `Locator`, `TextSegment` and the `SandboxRunner` contract | — |
 | `src/modules/i18n/` | Locale registry from `locales/*/locale.json`, catalog loading, negotiation (the person's setting, then the cookie `tema_locale`, then the browser, then the configured default), formatting, bidirectional isolation, fonts, lint and pseudo-locale tooling | `platform` |
 | `src/modules/audit/` | Canonical JSON, personal-data guard, `appendAudit` over `audit.append`, read events and sealing, checkpoints, `FilesystemWitness` and the time-stamp and write-once ports, log queries, "verify now" | `platform`; `access/policy` and `access/types` (leaf files) for the screens that read the log |
 | `src/modules/access/` | Better Auth set-up and HTTP allowlist, sessions and actors, policy (`can`, `authorize`, role matrix), access codes and redemption, memberships, rate limits, consent texts, SSO port (stub) | `audit`, `config` (access-code settings), `i18n`, `platform` |
-| `src/modules/config/` | Six versioned dictionaries with history, settings documents with proposal and approval, validation, effective settings, the registry of settings keys SQL may read (`settings-keys.ts`, mirrored by `tema.setting_keys()`) | `audit`, `access/policy`, `i18n`, `platform` |
+| `src/modules/config/` | Six versioned dictionaries with history, settings documents with proposal and approval, validation, effective settings, the registry of settings keys SQL may read (`settings-keys.ts`, mirrored by `tema.setting_keys()`), work calendar versions (`calendar.ts`, slice 1.1) | `audit`, `access/policy`, `i18n`, `platform` |
 | `src/modules/demo/` | Demo mode guard, fictional holding and accounts, seed, the demo panel's one-time codes | `access`, `audit`, `config`, `platform` |
 | `src/worker/` | Schedules (draft — to be approved), the two job registries (`jobs/audit-jobs.ts` on the queue handle, `jobs/pipeline-jobs.ts` on the pipeline handle, empty in slice 1.1), the outbox dispatcher (`dispatcher.ts`), advisory lock, graceful stop | `audit`, `config`, `platform`, the verifier |
 | `src/cli/audit-verifier/` | Independent verifier: chains, read batches, checkpoints, witness files | nothing in `src/` (own canonical JSON; a parity test compares it with `audit`) |
 | `src/app/`, `src/components/` | Web screens and shared UI | the modules' exported functions and `platform` |
 
 `access/policy.ts` and `access/types.ts` import only `platform`, so `audit` and `config` can use the
-role matrix without a cycle through the rest of `access`. No tool checks these dependencies yet.
+role matrix without a cycle through the rest of `access`. From slice 1.1 `tests/module-deps.test.ts` checks
+these dependencies against the table of §4; `src/startup-facts.ts` is a composition root that reads the facts
+the start-up checks need (settings, consent text, office-suite version) for the web process and the worker.
 
 ### How the parts talk
 
@@ -307,6 +338,6 @@ role matrix without a cycle through the rest of `access`. No tool checks these d
 |---|---|
 | `Witness`: write-once bucket, auditor mailbox, time-stamp authority | File-system witness only; the other two are interfaces (ADR 0007 implementation note) |
 | `IdentityProvider`: holding OpenID Connect later | Local accounts; the SSO adapter returns nothing (owner question 9) |
-| Dependency check in CI | Not built |
+| Dependency check in CI | Built in slice 1.1: `tests/module-deps.test.ts` (§4), run by the `check` job |
 | Separate worker database role (ADR 0007, Amendments) | Built in slice 1.1: `tema_worker` is the pipeline handle; pg-boss, the dispatcher and the audit jobs stay on `tema_app` (`docs/plans/stage-1.md` §E.1) |
 | Alert on verification mismatch | Written to the worker log; nobody receives it yet |
