@@ -51,7 +51,10 @@ export default defineConfig({
   forbidOnly: CI,
   timeout: 90_000,
   expect: { timeout: 10_000 },
-  reporter: CI ? [['list'], ['github']] : [['list']],
+  // CI also writes a JSON report: the job's last step fails on any skipped test (scripts/ci/no-skips.mjs).
+  reporter: CI
+    ? [['list'], ['github'], ['json', { outputFile: 'test-results/e2e-report.json' }]]
+    : [['list']],
   use: {
     trace: 'off',
     screenshot: 'only-on-failure',

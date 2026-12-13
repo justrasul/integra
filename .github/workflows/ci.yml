@@ -9,6 +9,11 @@ name: ci
 on:
   push:
   pull_request:
+  # Nightly: every job, whatever changed, so the dependency audit and the heavy jobs run at least once a
+  # day (security check SC-F04, in part). GitHub runs scheduled workflows on the latest commit of the
+  # default branch only (docs/research/12-stage-1-spikes.md), so this takes effect once merged there.
+  schedule:
+    - cron: "41 2 * * *"
 
 permissions:
   contents: read
@@ -35,6 +40,55 @@ env:
   TZ: UTC
 
 jobs:
+  # Path filter with an explicit base (docs/plans/stage-1.md, slice 1.1 "CI changes"). The heavy jobs
+  # (e2e, compose-smoke) are skipped only when every changed file is documentation; an unknown base (a
+  # schedule run, a new branch, an empty or unfetchable base) means run everything.
+  changes:
+    name: changed paths (explicit base)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      heavy: ${{ steps.diff.outputs.heavy }}
+    steps:
+      - name: Compare the commit with its base
+        id: diff
+        env:
+          TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          heavy=true
+          case "$EVENT" in
+            push) base="$PUSH_BEFORE" ;;
+            pull_request) base="$PR_BASE" ;;
+            *) base="" ;;
+          esac
+          if [ -z "$base" ] || [ -z "${base//0/}" ]; then
+            reason="no usable base for the $EVENT event"
+          else
+            git init -q .
+            git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+            # Only the raw token is masked by the runner; mask its encoded form too (SC-F13).
+            basic="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+            echo "::add-mask::$basic"
+            auth="AUTHORIZATION: basic $basic"
+            if git -c http.extraheader="$auth" fetch -q --depth=1 origin "$base" "$GITHUB_SHA"; then
+              changed="$(git diff --name-only "$base" "$GITHUB_SHA")"
+              printf 'changed since %s:\n%s\n' "$base" "$changed"
+              if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE '^(docs/|\.claude/|[^/]+\.md$)'; then
+                heavy=false
+                reason="only documentation changed since $base"
+              else
+                reason="more than documentation changed since $base"
+              fi
+            else
+              reason="the base $base could not be fetched"
+            fi
+          fi
+          echo "heavy jobs: $heavy ($reason)"
+          echo "heavy=$heavy" >> "$GITHUB_OUTPUT"
+
   check:
     name: lint, types, i18n, tests, dependency audit
     runs-on: ubuntu-24.04
@@ -62,6 +116,10 @@ jobs:
       TEMA_DEPLOYMENT: test
       TEMA_DEMO: "1"
       AUDIT_WITNESS_DIR: .data/witness
+      # tests/support/requires.ts: a missing need fails the test file unless tests/support/here-only.json
+      # declares it for another job. Adapters keep their test defaults (src/platform/adapters.ts).
+      TEMA_CI: "1"
+      TEMA_CI_JOB: check
     steps:
       - name: Check out the commit (plain git, read-only token)
         env:
@@ -121,7 +179,7 @@ jobs:
           pnpm db:migrate
 
       - name: Tests (real PostgreSQL 18)
-        run: pnpm test
+        run: pnpm test --reporter=default --reporter=json --outputFile.json=test-results/vitest.json
 
       - name: Seed fictional data and verify the audit chain
         run: |
@@ -137,9 +195,14 @@ jobs:
       - name: Production build
         run: pnpm build
 
+      # Last step (docs/plans/stage-1.md §F.0): any skipped test fails the job unless declared here-only.
+      - name: No skipped tests
+        run: node scripts/ci/no-skips.mjs --job check --vitest test-results/vitest.json
+
   e2e:
     name: end-to-end (Playwright, Chromium)
-    needs: check
+    needs: [check, changes]
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
@@ -167,6 +230,8 @@ jobs:
       TEMA_DEPLOYMENT: test
       TEMA_DEMO: "1"
       AUDIT_WITNESS_DIR: .data/witness
+      TEMA_CI: "1"
+      TEMA_CI_JOB: e2e
     steps:
       - name: Check out the commit (plain git, read-only token)
         env:
@@ -227,10 +292,19 @@ jobs:
           E2E_SKIP_BUILD: "1"
         run: pnpm e2e
 
+      # The architecture page's browser checks need Chromium, which only this job installs (SC-F13);
+      # the check job skips them as declared in tests/support/here-only.json, and here they must run.
+      - name: Architecture page in a browser (Vitest, Chromium)
+        run: pnpm exec vitest run tests/architecture-build.test.ts --reporter=default --reporter=json --outputFile.json=test-results/vitest-browser.json
+
       - name: Failure context (accessibility snapshot and error of each failed test)
         if: failure()
         run: |
           find test-results/e2e -name 'error-context.md' -print -exec cat {} \; 2>/dev/null || true
+
+      # Last step (docs/plans/stage-1.md §F.0): any skipped test fails the job unless declared here-only.
+      - name: No skipped tests
+        run: node scripts/ci/no-skips.mjs --job e2e --playwright test-results/e2e-report.json --vitest test-results/vitest-browser.json
 
   # The Stage 0 one-command container run (docs/ROADMAP.md, Stage 0; docs/plans/stage-1.md, slice 1.1,
   # first acceptance check): ./scripts/dev-up.sh builds the images and starts the database, the one-off
@@ -238,8 +312,11 @@ jobs:
   # health route, verifies the audit log inside the worker container (the app image is distroless and
   # has no shell or pnpm) and removes the stack with its volumes. Docker and Compose are the runner's
   # own; no third-party action. Secrets are the random ones dev-up.sh writes to .env.compose.local.
+  # No test runner in this job, so no no-skip step; the path filter only decides whether it runs.
   compose-smoke:
     name: container run (compose smoke)
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
