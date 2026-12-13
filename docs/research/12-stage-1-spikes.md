@@ -191,3 +191,51 @@ util-linux 2.39.3, Python 3.13.18, uv 0.11.32. These versions are the build cont
   its URL and date (`source.kind` `official` requires both).
 - Process-runner tests under `sudo` on the GitHub runner (§F.0 "one declared exception"): no process-runner
   test exists yet; slice 1.9 brings them.
+
+## Slice 1.1, Track B (second half) — settings v2, the policy mechanism, the settings screens
+
+No external fact was needed for this part: the plan marks nothing in it *to verify*. What the code relies on
+was checked here, in tests, on 2026-12-13 (Node.js 26.15.0, Zod 4, next-intl 4, Next.js 16.5.0, Playwright
+1.65.2, PostgreSQL 18.7).
+
+### Checked here
+
+- **Zod 4 behaviour the settings schema relies on.** A `z.discriminatedUnion('schemaVersion', …)` over the two
+  shapes refuses an unknown version with the issue on `schemaVersion`; a strict object refuses the "set in
+  1.x" keys that are not in version 2 yet; a `superRefine` that adds a `too_big` issue maps to the existing
+  `errors.field.out_of_range` (minimum valid runs above the runs). `tests/config-validation.test.ts`,
+  `tests/settings-upgrade.test.ts`.
+- **Upgrade parity with SQL.** For every key of `SETTING_KEYS`, `upgradeSettings()` of the version 1 draft
+  gives the same value as `tema.setting()` on the stored version 1 row, and the stored row keeps its
+  `content` text and `xmin` after a version 2 is proposed and approved. `tests/settings-upgrade.test.ts`.
+- **The AI switches stay off.** `tema.ai_switches()` reads everything off for the seed's unapproved version 1,
+  after a holding-wide version 2 with `ai.enabled` on is only proposed, and for both database handles (app and
+  worker). A version that switches the foreign path on is refused at proposal and, when inserted by the owner,
+  at approval (`errors.config.foreign_path_locked`). A company-level version that switches on a holding-only
+  key is refused in code before the database trigger (`errors.config.holding_only`).
+- **Relation predicates fail closed.** A missing record attribute never matches; `anyOf()` of nothing is
+  false; a self action needs the actor's own record and no role, no second factor and no company.
+  `tests/access-policy-stage1.test.ts` (with a stand-in relation table, because `RELATIONS` is empty).
+- **Role gate before validation (security check WEB-F09).** A person without `config.propose` who sends a
+  document that fails the schema gets the no-access refusal, not the field errors; the protocol office still
+  gets the field errors. Settings and calendar proposals, in the server action and in the config module.
+  `tests/config-settings.test.ts`.
+- **The screen at 360 px.** `e2e/settings-v2-approval.spec.ts` against the production build: the protocol
+  office sees every switch off with the draft label, "Nothing is sent abroad" and "No model has passed a live
+  evaluation", proposes version 2, is refused when approving it, and the top executive approves it; no
+  sideways scroll with every section open in English, Russian and Kazakh. The first measurement found the
+  page 454 px wide in Russian and 387 px in Kazakh: a long "not set" badge does not wrap (`.badge` is
+  `nowrap`) and the grid column took its width. Fixed by letting those badges wrap and the grid children
+  shrink (`min-w-0`); `e2e/rtl-smoke.spec.ts` now also opens the settings page in `en-XA` and `ar-XB` at 390 px.
+- **Playwright's `browser.newContext()` in a spec** takes the project's `baseURL`, so the second person's
+  context opens relative paths (seen in the run; `e2e/join-by-code.spec.ts` already relied on it).
+
+### Not verified
+
+- **What the owner approves.** Every value of `DRAFT_SETTINGS_V2` is a draft — to be approved; the screen says
+  so until a second person approves a version. The plan's §L item 30 lists the technical limits for the
+  owner. Approval by the top executive in the demo is a demo step, not the owner's decision.
+- **The foreign-path lock is a code constant.** `foreignPathLocked()` returns true until slice 1.7 adds the
+  evaluation runs and the production gate; there is no database rule behind it yet.
+- **Kazakh and Russian wording** of the new catalog keys is a machine draft (both locales are
+  `machine-draft`); a native reviewer has not read it.

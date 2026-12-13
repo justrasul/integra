@@ -398,7 +398,10 @@ Section 5 lists the invariants of the whole model. So far the database enforces:
 5. **One open membership per user, role and scope** (`memberships_one_open`); a membership only ends.
 6. **Settings are approved by a second person** (`config_approvals` policy; one approval per version); a
    version is never rewritten. Until a version is approved, `tema.effective_settings` returns the draft
-   marked `approved = false` and the screens label it "Draft — to be approved".
+   marked `approved = false` and the screens label it "Draft — to be approved". New proposals are settings
+   schema version 2; a stored version 1 stays as it is and reads with the safe defaults for the keys it lacks.
+   While no model has passed a live evaluation, the config module refuses to store or approve a version that
+   switches the foreign path on (`errors.config.foreign_path_locked`).
 7. **Dictionary history matches the live rows** at every revision; codes are permanent.
 8. **Access codes**: only an HMAC is stored, terms never change, use count never exceeds `max_uses` and
    never decreases, a revoked code stays revoked, a code is locked after repeated failures.
