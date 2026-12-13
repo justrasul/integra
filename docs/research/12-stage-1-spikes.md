@@ -58,3 +58,60 @@ which hard-links the verified binary over the placeholder. Checked here with a c
   (plan, slice 1.1 "Compose health check"). Until then the runner-side poll is the check.
 - The scheduled-workflow and path-filter facts of slice 1.1 "CI changes" (`schedule` on the default branch,
   `github.event.before`, fetching a base commit by SHA).
+
+## Slice 1.1, Track A — database and worker rails
+
+### Checked here (build container, PostgreSQL 18.7, pg-boss 12.41.0, 2026-12-13)
+
+- **An insert-only role and `ON CONFLICT`.** As a role with `INSERT` on four columns of
+  `tema.job_outbox` and no `SELECT`: `INSERT … ON CONFLICT (queue, singleton_key) WHERE dispatched_at IS
+  NULL DO NOTHING` fails with "permission denied" (a conflict target needs `SELECT` on its columns), and
+  so does any `RETURNING`; `INSERT … ON CONFLICT DO NOTHING` without a target works, and a duplicate of a
+  waiting row reports `INSERT 0 0`. So `OutboxJobQueue.send` uses no conflict target and no `RETURNING`
+  and decides by the row count (`src/platform/jobs.ts`; `tests/job-outbox.test.ts`).
+- **The same statement under row-level security, as `tema_app` in an actor-bound transaction** (insert
+  policy only, the select policy requires no actor): the row is inserted and the transaction sees none
+  (`tests/job-outbox.test.ts`, "lets an actor-bound transaction enqueue but not read").
+- **`session_user` inside a `SECURITY DEFINER` function.** Connected as `tema_worker`, `session_user` is
+  `tema_worker` inside `audit.append`, while `current_user` there is the owner; the worker rule tests
+  `session_user`. A transaction of `tema_worker` that sets `tema.actor_id` to a person is still refused
+  (`tests/audit-worker-rule.test.ts`).
+- **pg-boss `send` on our transaction.** The installed 12.41.0 exports `fromKysely(trx)`, an `executeSql`
+  adapter over a Kysely transaction (`node_modules/pg-boss/dist/adapters/kysely.js`), and `send` with
+  `{ db }` runs its insert through it. A throw after `send` and before the dispatch mark rolls back the
+  pg-boss job with the transaction: `findJobs` returns nothing for its singleton key and the outbox row
+  stays undispatched. Two dispatchers with batches of 3 over 40 rows: each row was sent once and pg-boss
+  holds one job per key (`tests/job-outbox.test.ts`).
+- **pg-boss `send` needs the queue to exist** ("Queue X does not exist" from `getQueueCache`). The worker
+  therefore creates all eleven pipeline queues, each after its `<queue>.dead` dead-letter queue, at
+  start (`createPipelineQueues` in `src/worker/worker.ts`); a queue's `deadLetter` must name an existing
+  queue.
+- **Singleton keys in pg-boss.** With the default `standard` policy pg-boss does not refuse a second job
+  with the same `singletonKey` unless `singletonSeconds` is set: the unique indexes in 12.41.0
+  (`node_modules/pg-boss/dist/plans.js`, `job_i1` to `job_i13`) cover the `short`, `singleton`,
+  `stately`, `exclusive` and `key_strict_fifo` policies, `singleton_on` and upserts by key, not
+  `standard`. Exactly-once hand-over therefore comes from the outbox transaction, not from pg-boss; the
+  plan's "the singleton key makes a repeated dispatch harmless" (§E.1) holds only together with
+  idempotent handlers (§E.2).
+- **`LISTEN`/`NOTIFY`.** The insert trigger's `pg_notify('tema_job_outbox', queue)` reaches a dedicated
+  `LISTEN` connection at commit; a dispatcher polling every 60 s dispatched a new row within the test's
+  wait (`tests/job-outbox.test.ts`, "wakes on the outbox notification").
+- **Commit status for the in-memory queue.** `pg_current_xact_id()` and `pg_xact_status(xid8)` are
+  callable by `tema_worker` and `tema_app`; a rolled-back transaction reports `aborted`, which is how
+  `InMemoryJobQueue` drops its sends (`tests/job-outbox.test.ts`).
+- **Audit procedure for `20261213110000_worker_role`.** On the development database: `pnpm db:migrate` up
+  to `20261213100000`, a checkpoint (`pnpm audit:checkpoint`, short code `RS0Y-5779-YBHN-M3Q4`) and
+  `pnpm audit:verify --witness-dir .data/witness` VERIFIED before the migration; the result after it is in
+  the slice's hand-over. `audit.append` in the new migration was compared line by line with the one in
+  `20261212150000_audit_scope.sql`: the only change is the worker block (and two comments).
+- **`scripts/dev-up.sh` on an older env file.** Run in a scratch copy with the `docker compose` line
+  replaced by an echo: a Stage 0 file without a trailing newline gained `TEMA_WORKER_PASSWORD` on a line
+  of its own and kept every other value; a second run changed nothing; a fresh file got all ten keys,
+  mode 600.
+
+### Not checked here
+
+- The compose stack with `tema_worker` (no Docker daemon here): `docker compose config` renders, the
+  worker gets only its own variables, and a missing secret stops rendering (`tests/deploy-config.test.ts`);
+  the `compose-smoke` job on GitHub is the check that the stack starts.
+

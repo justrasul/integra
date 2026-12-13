@@ -212,7 +212,7 @@ in `docs/OPERATIONS.md`, the schema in `docs/DATA_MODEL.md` §7.
 | Process | Entry point | Database roles | Does |
 |---|---|---|---|
 | Web app | `src/app/` (Next.js App Router, standalone output) | `tema_app`, `tema_auth`, `tema_auditor` (only for "verify now") | Pages, server actions, the authentication endpoints |
-| Worker | `src/worker/main.ts` (`pnpm worker`) | `tema_app`, `tema_auditor` | pg-boss queue in schema `pgboss`; jobs `audit.checkpoint` and `audit.verify` |
+| Worker | `src/worker/main.ts` (`pnpm worker`) | queue handle `tema_app`; pipeline handle `tema_worker` (slice 1.1); `tema_auditor` for verification | pg-boss queue in schema `pgboss`; jobs `audit.checkpoint` and `audit.verify`; the outbox dispatcher; the eleven pipeline queues with their dead-letter queues (no pipeline handler yet) |
 | Command-line tools | `src/cli/` (`pnpm db:*`, `audit:*`, `i18n:*`, `licences:check`, `consent:archive`) | per command; only setup uses the administrator and owner roles | Bootstrap, migrations, seed, verification, catalog and licence tooling |
 
 There is no Python worker, object store, antivirus, model access or reverse proxy yet; they arrive with
@@ -222,13 +222,13 @@ later stages (`docs/ROADMAP.md`) and the pilot deployment.
 
 | Module | Built in Stage 0 | Depends on |
 |---|---|---|
-| `src/platform/` | Environment schema (`env.ts`), one connection pool per database role, `withActor` (a transaction that sets `tema.actor_id`), logger, clock, UUIDv7, typed schema, database administration for the tools, co-brand pack loader | — |
+| `src/platform/` | Environment schema (`env.ts`; `workerEnv()` for the worker), one connection pool per database role, `withActor` (a transaction that sets `tema.actor_id`), logger, clock, UUIDv7, typed schema, database administration for the tools, co-brand pack loader, the `JobQueue` port (`jobs.ts`: `OutboxJobQueue`, `InMemoryJobQueue`, the payload schemas) | — |
 | `src/modules/i18n/` | Locale registry from `locales/*/locale.json`, catalog loading, negotiation (the person's setting, then the cookie `tema_locale`, then the browser, then the configured default), formatting, bidirectional isolation, fonts, lint and pseudo-locale tooling | `platform` |
 | `src/modules/audit/` | Canonical JSON, personal-data guard, `appendAudit` over `audit.append`, read events and sealing, checkpoints, `FilesystemWitness` and the time-stamp and write-once ports, log queries, "verify now" | `platform`; `access/policy` and `access/types` (leaf files) for the screens that read the log |
 | `src/modules/access/` | Better Auth set-up and HTTP allowlist, sessions and actors, policy (`can`, `authorize`, role matrix), access codes and redemption, memberships, rate limits, consent texts, SSO port (stub) | `audit`, `config` (access-code settings), `i18n`, `platform` |
-| `src/modules/config/` | Six versioned dictionaries with history, settings documents with proposal and approval, validation, effective settings | `audit`, `access/policy`, `i18n`, `platform` |
+| `src/modules/config/` | Six versioned dictionaries with history, settings documents with proposal and approval, validation, effective settings, the registry of settings keys SQL may read (`settings-keys.ts`, mirrored by `tema.setting_keys()`) | `audit`, `access/policy`, `i18n`, `platform` |
 | `src/modules/demo/` | Demo mode guard, fictional holding and accounts, seed, the demo panel's one-time codes | `access`, `audit`, `config`, `platform` |
-| `src/worker/` | Schedules (draft — to be approved), job handlers, advisory lock, graceful stop | `audit`, `config`, `platform`, the verifier |
+| `src/worker/` | Schedules (draft — to be approved), the two job registries (`jobs/audit-jobs.ts` on the queue handle, `jobs/pipeline-jobs.ts` on the pipeline handle, empty in slice 1.1), the outbox dispatcher (`dispatcher.ts`), advisory lock, graceful stop | `audit`, `config`, `platform`, the verifier |
 | `src/cli/audit-verifier/` | Independent verifier: chains, read batches, checkpoints, witness files | nothing in `src/` (own canonical JSON; a parity test compares it with `audit`) |
 | `src/app/`, `src/components/` | Web screens and shared UI | the modules' exported functions and `platform` |
 
@@ -248,9 +248,18 @@ role matrix without a cycle through the rest of `access`. No tool checks these d
   own pool as `tema_auth`; the application never reads the `auth_*` tables. Staff must have the one-time-code
   second factor (TOTP) turned on before any staff tool works; passkeys are a further way to sign in.
   Authors join only through an access code (`/join`).
-- **Worker:** the web process does not enqueue jobs in Stage 0. The worker schedules its two jobs in the
-  holding's time zone from the effective settings, takes an advisory lock so only one worker runs them,
-  writes checkpoints to the witness directory and logs `ALERT` lines when verification fails.
+- **Worker:** the worker schedules its two audit jobs in the holding's time zone from the effective
+  settings, takes an advisory lock so only one worker runs them, writes checkpoints to the witness
+  directory and logs `ALERT` lines when verification fails.
+- **Enqueueing pipeline jobs (slice 1.1):** one path. Code that causes a job, in the app or in a pipeline
+  handler, calls `JobQueue.send`, which inserts a `tema.job_outbox` row in its own transaction; a rollback
+  removes the job with the change. The payload holds IDs, hashes, integer revisions and a trigger code
+  only (Zod in code, a CHECK in the database). The dispatcher, on the worker's queue handle without an
+  actor, locks undispatched rows (`FOR UPDATE SKIP LOCKED`), inserts each job through pg-boss `send` on the
+  same transaction (pg-boss's `fromKysely` adapter) and marks the rows, so a job is handed over exactly
+  once or not at all. It wakes on `LISTEN tema_job_outbox` and also polls. Only the dispatcher and the
+  audit run-now call pg-boss `send` (`tests/job-enqueue-boundary.test.ts`); `tema_worker` has no privilege
+  on schema `pgboss`.
 - **Languages:** catalogs are read from `locales/`; the language switch sets a cookie and, when signed in,
   the person's setting (logged as `user.locale_changed`).
 - **Co-brand:** an optional read-only pack (`TEMA_COBRAND_DIR`: `cobrand.json` and PNG logos) adds a
@@ -276,7 +285,9 @@ role matrix without a cycle through the rest of `access`. No tool checks these d
 - **`compose.yaml`** (project `tema`): `db` (PostgreSQL 18.7, pinned by digest, volume `db-data`); `setup`
   (one-off: bootstrap, migrate, seed; the only service given the administrator and owner URLs); `app`
   (port 3000 on 127.0.0.1 only, witness volume read-only); `worker` (witness volume read-write, 45 s stop
-  grace). `compose.cobrand.yaml` adds the read-only co-brand pack.
+  grace; the application, auditor and worker role URLs only, no session secret or authentication role).
+  Every secret is required: a missing one stops `docker compose`. `compose.cobrand.yaml` adds the
+  read-only co-brand pack.
 - **`Dockerfile`:** build stages on `node:26.15.0-trixie-slim` pinned by digest; pnpm and its native binary
   are fetched and each checked against a SHA-512 before `pnpm install --frozen-lockfile`. The `tools` target (setup and
   worker) runs as the `node` user. The `app` target is `gcr.io/distroless/nodejs26-debian13:nonroot`,
@@ -297,5 +308,5 @@ role matrix without a cycle through the rest of `access`. No tool checks these d
 | `Witness`: write-once bucket, auditor mailbox, time-stamp authority | File-system witness only; the other two are interfaces (ADR 0007 implementation note) |
 | `IdentityProvider`: holding OpenID Connect later | Local accounts; the SSO adapter returns nothing (owner question 9) |
 | Dependency check in CI | Not built |
-| Separate worker database role (ADR 0007, Amendments) | The worker uses `tema_app` (`docs/OPERATIONS.md`) |
+| Separate worker database role (ADR 0007, Amendments) | Built in slice 1.1: `tema_worker` is the pipeline handle; pg-boss, the dispatcher and the audit jobs stay on `tema_app` (`docs/plans/stage-1.md` §E.1) |
 | Alert on verification mismatch | Written to the worker log; nobody receives it yet |

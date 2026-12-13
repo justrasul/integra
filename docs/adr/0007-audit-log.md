@@ -119,6 +119,24 @@ each is a new migration or a new entry-type version.
   verification; `docs/audit/VERIFY.md` "Limits" says how to tell it from an attack), a separate worker
   database role, and an out-of-band alert channel.
 
+**2026-12-13, Stage 1 slice 1.1: the worker writes as the system** (`docs/plans/stage-1.md` §E.1;
+`20261213110000_worker_role.sql`). Behaviour only: the ten body keys, the hash formula, the stored rows
+and the independent verifier are unchanged.
+
+- The pipeline handlers connect as a separate role, `tema_worker` (the "separate worker database role"
+  above is now built; pg-boss and the two audit jobs stay on `tema_app`).
+- `audit.append` refuses an entry when the session user is `tema_worker` unless it has `actor_id` null
+  and `actor_role` `system`, whatever the transaction's `tema.actor_id` says. The check uses
+  `session_user`: inside this `SECURITY DEFINER` function `current_user` is its owner.
+- Procedure (skill `audit-log`): additive; `tests/audit-worker-rule.test.ts` migrates a database to the
+  migration before, writes entries, takes a witnessed checkpoint, applies the rule and runs the verifier
+  green against that checkpoint, then checks the refusals and that the `tema_app` and `tema_auth` paths
+  are unchanged. On the development database `pnpm audit:verify --witness-dir` was green against a
+  checkpoint taken before the migration. The second reviewer the skill asks for has not reviewed it yet.
+- Still open: a session of `tema_app` or `tema_auth` without an actor may write an entry naming any person
+  (Stage 0 behaviour, needed by sign-in and the audit jobs; security check DL-F05). It is listed for the
+  security review of slice 1.1.
+
 ## Consequences
 
 - The promise we make to the owner and auditors is precise: *nobody can change history without it

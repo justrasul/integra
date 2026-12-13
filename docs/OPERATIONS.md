@@ -25,12 +25,27 @@ root, and the worker then stops with "unwritable witness directory": in developm
 
 | Variable | Used for |
 |---|---|
-| `DATABASE_APP_URL` | pg-boss and the job handlers, as `tema_app` (no user) |
+| `DATABASE_APP_URL` | the queue handle: pg-boss, the outbox dispatcher and the audit jobs, as `tema_app` (no user) |
+| `DATABASE_WORKER_URL` | the pipeline handle: every pipeline handler, as `tema_worker`; required, and it must name a role other than the application's (slice 1.1) |
 | `DATABASE_AUDITOR_URL` | the verifier's read-only connection (`tema_auditor`); required |
 | `AUDIT_WITNESS_DIR` | where checkpoints are written and what verification compares with (default `.data/witness`) |
 | `LOG_LEVEL` | `info` by default |
 
-The other variables of `.env.example` are validated at start as for the web process.
+The worker reads only these and `NODE_ENV`, `TEMA_DEPLOYMENT` and `TEMA_DEMO` (`workerEnv()` in
+`src/platform/env.ts`): it needs neither `AUTH_SECRET` nor the authentication role, and compose does not
+give them to it. At start it checks that `DATABASE_WORKER_URL` connects as `tema_worker`.
+
+### Pipeline jobs and the outbox (slice 1.1)
+
+Pipeline jobs are never sent to pg-boss directly. Code that causes one inserts a row into
+`tema.job_outbox` in its own transaction; the worker's dispatcher hands each row to pg-boss in one
+transaction with marking it dispatched, so a job is handed over exactly once. It wakes on
+`LISTEN tema_job_outbox` and polls every 2 seconds as well (technical defaults in
+`src/worker/jobs/pipeline-settings.ts`). At start the worker creates the eleven pipeline queues and a
+`<queue>.dead` dead-letter queue for each; until a slice adds a queue's handler, its jobs wait there.
+Waiting rows: `select queue, count(*) from tema.job_outbox where dispatched_at is null group by 1`
+(as the owner or the administrator; neither the worker role nor the auditor role can read the outbox). Dispatched rows
+are kept; there is no clean-up job yet.
 
 Exit codes: **0** after a clean stop, **1** when the worker cannot start (bad environment, missing
 migration, unwritable witness directory, database unreachable) or crashes, **2** on bad arguments.
@@ -52,7 +67,7 @@ rebuilds its indexes, which only an index's owner may do. Migration
   on any other schema (it cannot create schemas; CREATE on the database stays revoked);
 - every pg-boss object belongs to `tema_app`, and nothing of the `tema` or `audit` schemas depends
   on them (no SECURITY DEFINER function has `pgboss` on its search path);
-- the web process can later send jobs with the same role.
+- the web process does not send jobs to pg-boss; it enqueues them in `tema.job_outbox` (above).
 
 The worker checks at start that the schema exists and is usable and stops with a clear message
 otherwise (`pnpm db:migrate` fixes it).
@@ -117,9 +132,13 @@ anything otherwise.
 ### Database credentials
 
 Only the one-off `setup` service (bootstrap, migrations, seed) receives `DATABASE_ADMIN_URL` and
-`DATABASE_OWNER_URL` in `compose.yaml`. The `app` and `worker` services get the application,
-authentication and auditor URLs only, so a compromised web or worker process cannot reach the
-superuser or the schema owner. Keep the same split in any other deployment.
+`DATABASE_OWNER_URL` in `compose.yaml`. The `app` service gets the application, authentication and
+auditor URLs; the `worker` service the application, auditor and worker URLs, and no session secret. A
+compromised web or worker process cannot reach the superuser or the schema owner. Keep the same split in
+any other deployment. Every secret in `compose.yaml` is required (`${VAR:?…}`): a missing one stops
+`docker compose` instead of starting with an empty password. `scripts/dev-up.sh` writes them all, and
+adds a key an older `.env.compose.local` lacks (for example `TEMA_WORKER_PASSWORD`) without changing
+the values already there.
 
 `pnpm db:bootstrap` creates missing roles but never changes an existing role's password. When a role
 exists with a password that differs from its URL (for example a new `.env` against an old database
