@@ -122,15 +122,7 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
     await started.start();
 
     for (const job of JOBS) await started.createQueue(job.name, job.queue);
-    // Every pipeline queue exists from the start, with its dead-letter queue, so the dispatcher can
-    // hand any outbox row over; a queue without a handler yet keeps its jobs until one is deployed.
-    for (const queue of QUEUE_NAMES) {
-      await started.createQueue(deadLetterQueue(queue), PIPELINE_QUEUE_OPTIONS[queue]);
-      await started.createQueue(queue, {
-        ...PIPELINE_QUEUE_OPTIONS[queue],
-        deadLetter: deadLetterQueue(queue),
-      });
-    }
+    await createPipelineQueues(started);
     for (const s of schedules.schedules) {
       const data: JobData = { trigger: 'schedule' };
       await started.schedule(s.name, s.cron, data, { tz: s.timeZone, missed: s.missed });
@@ -228,6 +220,17 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
     await boss?.stop({ graceful: false, timeout: 1000 }).catch(() => undefined);
     await Promise.all([db.destroy().catch(() => undefined), pipelineDb.destroy().catch(() => undefined)]);
     throw error;
+  }
+}
+
+/**
+ * Creates every pipeline queue with its dead-letter queue (§E.2), so the dispatcher can hand any outbox
+ * row over; a queue without a handler yet keeps its jobs until one is deployed. Idempotent.
+ */
+export async function createPipelineQueues(boss: Pick<PgBoss, 'createQueue'>): Promise<void> {
+  for (const queue of QUEUE_NAMES) {
+    await boss.createQueue(deadLetterQueue(queue), PIPELINE_QUEUE_OPTIONS[queue]);
+    await boss.createQueue(queue, { ...PIPELINE_QUEUE_OPTIONS[queue], deadLetter: deadLetterQueue(queue) });
   }
 }
 

@@ -133,7 +133,9 @@ export async function grantConnect(adminUrl: string, name: string): Promise<void
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
   try {
-    await client.query(`grant connect on database ${client.escapeIdentifier(name)} to ${LOGIN_ROLES.join(', ')}`);
+    await client.query(
+      `grant connect on database ${client.escapeIdentifier(name)} to ${LOGIN_ROLES.join(', ')}`,
+    );
   } finally {
     await client.end();
   }

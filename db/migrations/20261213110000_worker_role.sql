@@ -8,7 +8,7 @@
 --    It sees rows only through policies written TO tema_worker. In this migration: the reference data
 --    (companies, business lines, departments, stages) and an insert into the job outbox. It has no
 --    privilege on schema pgboss, on people, sign-in data, consents, settings tables or audit tables,
---    and may execute audit.append and tema.effective_settings. Later slices add one policy per table
+--    and may execute audit.append, tema.effective_settings and tema.holding_id. Later slices add one policy per table
 --    they create (§E.1 table).
 -- 2. tema.job_outbox: every pipeline job is enqueued here, in the transaction of the state change that
 --    causes it; the worker's dispatcher (src/worker/dispatcher.ts, as tema_app without an actor) hands
@@ -56,8 +56,9 @@ CREATE POLICY departments_worker_read ON tema.departments FOR SELECT TO tema_wor
 CREATE POLICY stages_worker_read ON tema.stages FOR SELECT TO tema_worker USING (true);
 
 -- Settings are read only through the accessors (tema.setting and tema.ai_switches follow in
--- 20261213120000_settings_accessors.sql); the log only through audit.append.
-GRANT EXECUTE ON FUNCTION tema.effective_settings(uuid), audit.append(text) TO tema_worker;
+-- 20261213120000_settings_accessors.sql); the log only through audit.append. System entries go on the
+-- holding's chain, so the worker may ask for the holding's id.
+GRANT EXECUTE ON FUNCTION tema.effective_settings(uuid), tema.holding_id(), audit.append(text) TO tema_worker;
 
 -- ---------------------------------------------------------------------------------------------
 -- 2. The job outbox

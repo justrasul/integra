@@ -8,6 +8,7 @@ import { appendAudit, FilesystemWitness, type Witness } from '../src/modules/aud
 import { fixedClock } from '../src/platform/clock';
 import { sql } from '../src/platform/db';
 import { withDatabase } from '../src/platform/dbadmin';
+import { resetEnvForTests, workerEnv } from '../src/platform/env';
 import { CheckpointNotWitnessedError, runAuditCheckpoint } from '../src/worker/jobs/audit-checkpoint';
 import { runAuditVerify, summarize, VerifierUnavailableError } from '../src/worker/jobs/audit-verify';
 import { LockTimeoutError, withAdvisoryLock } from '../src/worker/jobs/lock';
@@ -412,6 +413,23 @@ describe('worker', () => {
       expect(verified?.request_id).toBe(results[1]?.jobId);
       expect(lines.some((l) => l.msg.startsWith('audit checkpoint created, short code'))).toBe(true);
       expect(alerts(lines)).toEqual([]);
+
+      // Two handles (docs/plans/stage-1.md §E.1): the pipeline handle is tema_worker.
+      const roles = await Promise.all(
+        [worker.db, worker.pipelineDb].map(
+          async (db) => (await sql<{ r: string }>`select session_user::text as r`.execute(db)).rows[0]?.r,
+        ),
+      );
+      expect(roles).toEqual(['tema_app', 'tema_worker']);
+      // Every pipeline queue exists with its dead-letter queue, and the dispatcher hands outbox rows over.
+      expect((await worker.boss.getQueue('scoring.score'))?.deadLetter).toBe('scoring.score.dead');
+      expect(await worker.boss.getQueue('llm.ledger_reconcile.dead')).not.toBeNull();
+      await sql`insert into tema.job_outbox (queue, singleton_key, payload)
+                values ('retention.sweep', 'retention:worker-test', '{"trigger":"manual"}')`.execute(
+        t.worker,
+      );
+      await worker.dispatcher.drained();
+      expect(await worker.boss.findJobs('retention.sweep', { key: 'retention:worker-test' })).toHaveLength(1);
     } finally {
       await worker.stop();
     }
@@ -453,5 +471,46 @@ describe('worker', () => {
         log,
       }),
     ).rejects.toThrow(/schema pgboss does not exist/);
+  });
+
+  it('refuses to run the pipeline handlers as any role but tema_worker', async () => {
+    const { t, witnessDir } = await fixture({ holding: false });
+    const { log } = captureLog();
+    for (const workerUrl of [t.urls.app, t.urls.auth]) {
+      await expect(
+        startWorker({ appUrl: t.urls.app, workerUrl, auditorUrl: t.urls.auditor, witnessDir, log }),
+      ).rejects.toThrow(/not tema_worker/);
+    }
+  });
+});
+
+describe('workerEnv', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+    resetEnvForTests();
+  });
+  const set = (vars: Record<string, string | undefined>) => {
+    process.env = { NODE_ENV: 'test', PATH: saved.PATH } as NodeJS.ProcessEnv;
+    for (const [k, v] of Object.entries(vars)) if (v !== undefined) process.env[k] = v;
+    resetEnvForTests();
+  };
+  const app = 'postgres://tema_app:a@localhost:5433/tema';
+  const auditor = 'postgres://tema_auditor:b@localhost:5433/tema';
+  const workerUrl = 'postgres://tema_worker:c@localhost:5433/tema';
+
+  it('needs the worker role URL and never falls back to the application role', () => {
+    set({ DATABASE_APP_URL: app, DATABASE_AUDITOR_URL: auditor });
+    expect(() => workerEnv()).toThrow(/DATABASE_WORKER_URL/);
+    set({ DATABASE_APP_URL: app, DATABASE_AUDITOR_URL: auditor, DATABASE_WORKER_URL: app });
+    expect(() => workerEnv()).toThrow(/worker role/);
+  });
+
+  it('starts without the session secret or the authentication role (SEC-F12)', () => {
+    set({ DATABASE_APP_URL: app, DATABASE_AUDITOR_URL: auditor, DATABASE_WORKER_URL: workerUrl });
+    const e = workerEnv();
+    expect(e.DATABASE_WORKER_URL).toBe(workerUrl);
+    expect(Object.keys(e)).not.toContain('AUTH_SECRET');
+    expect(Object.keys(e)).not.toContain('DATABASE_AUTH_URL');
   });
 });

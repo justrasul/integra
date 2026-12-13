@@ -117,7 +117,7 @@ function composeConfig(
     {
       encoding: 'utf8',
       timeout: 30_000,
-      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' },
+      env: { NODE_ENV: 'test', PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' },
     },
   );
   rmSync(dir, { recursive: true, force: true });

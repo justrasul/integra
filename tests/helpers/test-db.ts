@@ -100,7 +100,13 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     auth,
     worker,
     async close() {
-      await Promise.all([app.destroy(), owner.destroy(), auditor.destroy(), auth.destroy(), worker.destroy()]);
+      await Promise.all([
+        app.destroy(),
+        owner.destroy(),
+        auditor.destroy(),
+        auth.destroy(),
+        worker.destroy(),
+      ]);
       // Let the closing connections (these pools', and any a test opened itself) go first; a session
       // still connected after the wait is ended by the forced drop, as before.
       await waitUntilDisconnected(admin, name);
