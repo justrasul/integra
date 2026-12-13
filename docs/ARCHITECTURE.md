@@ -285,8 +285,10 @@ role matrix without a cycle through the rest of `access`. No tool checks these d
 - **CI** (`.github/workflows/ci.yml`, no third-party actions): lint, type-check, i18n lint, migrations on a
   PostgreSQL service with the same image, tests, seed and chain verification, dependency audit, licence
   check, build; then the end-to-end tests in Chromium.
-- **Not verified yet:** the container images have not been built and the compose run has not been
-  executed (no container runtime where Stage 0 was built); `tests/deploy-config.test.ts` checks the files.
+- **Verified on GitHub:** CI job `compose-smoke` builds the images, starts the stack with
+  `./scripts/dev-up.sh -d`, waits for `GET /api/health`, runs `pnpm audit:verify` inside the worker and
+  removes the stack; first green on 2026-12-13 (run 49139940348). `tests/deploy-config.test.ts` checks the
+  files. Not yet verified: an image built for arm64, and a compose health check on the `app` service.
 
 ### Differences from the target design
 

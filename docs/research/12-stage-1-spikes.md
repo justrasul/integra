@@ -31,6 +31,7 @@ Runner `ubuntu-24.04`: Docker client and server 28.0.4, Docker Compose v2.38.2 (
 | Run | Commit | Result |
 |---|---|---|
 | 49139289823 | `3a26c49` | Images built (pnpm install 4 s, `next build` 14 s), `setup` exited 0, `app` and `worker` started, `GET /api/health` answered 200 within 3 s of `up -d` returning. **Failed** at `docker compose exec -T worker pnpm audit:verify`: "exec /usr/local/bin/pnpm: exec format error". Jobs `check` and `e2e` green |
+| 49139940348 | `42a9a0e` | **Green**, all three jobs. `compose-smoke`: both pnpm tarballs "OK", "added 2 packages", `pnpm --version` 12.29.0 in the image; `setup` exited 0; `GET /api/health` 200 about 3 s after `up -d` returned; `docker compose exec -T worker pnpm audit:verify`: "decision chains ok 6 chains, 109 entries", "RESULT: VERIFIED"; `down -v` removed containers, volumes and network. Jobs `check` and `e2e` installed pnpm the new way ("added 2 packages", 12.29.0) and passed |
 
 Cause of the failure, checked in the pnpm 12.29.0 tarball on 2026-12-13: installed with
 `--ignore-scripts`, the package's `pnpm` bin is a shebang-less shell script (a placeholder that its
