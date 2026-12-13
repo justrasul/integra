@@ -25,8 +25,29 @@ image's distroless runtime, the named volumes and their ownership.
 
 ### On GitHub (job `compose-smoke`)
 
-To be filled in from the first runs: the runner's Docker and Compose versions, the run id, and the
-result of each step. Until then nothing about the container run is reported as working.
+Runner `ubuntu-24.04`: Docker client and server 28.0.4, Docker Compose v2.38.2 (printed by the job,
+2026-12-13).
+
+| Run | Commit | Result |
+|---|---|---|
+| 49139289823 | `3a26c49` | Images built (pnpm install 4 s, `next build` 14 s), `setup` exited 0, `app` and `worker` started, `GET /api/health` answered 200 within 3 s of `up -d` returning. **Failed** at `docker compose exec -T worker pnpm audit:verify`: "exec /usr/local/bin/pnpm: exec format error". Jobs `check` and `e2e` green |
+
+Cause of the failure, checked in the pnpm 12.29.0 tarball on 2026-12-13: installed with
+`--ignore-scripts`, the package's `pnpm` bin is a shebang-less shell script (a placeholder that its
+`install.js` replaces with the native binary). Its own comment says "the kernel answers ENOEXEC for it";
+a shell retries it as a script, which is why `setup` (`sh -c`) and the worker (through the node image's
+`docker-entrypoint.sh`) ran, while `docker compose exec` executes the file directly and fails. The
+placeholder then runs the native binary from `@pnpm/exe.linux-x64`, which npm had fetched without a
+pinned checksum (security check SC-F01).
+
+Fix (Dockerfile and CI): download the pnpm tarball and the native-binary tarball, check each against the
+lockfile's SHA-512 (`@pnpm/exe.linux-x64@12.29.0`: `983aee28…d341`, `@pnpm/exe.linux-arm64@12.29.0`:
+`b5e8e75e…48de`; both equal to the registry tarballs downloaded on 2026-12-13), install exactly those two
+with `npm install -g --ignore-scripts --offline`, then run pnpm's own `install.js` from the pinned tarball,
+which hard-links the verified binary over the placeholder. Checked here with a cold npm cache and under
+`dash`: "added 2 packages", the bin is an x86-64 ELF identical to the one in the verified tarball, a direct
+`execv` and a run with no Node.js on PATH both print 12.29.0, and `pnpm install --frozen-lockfile` and
+`pnpm audit:verify` work with it. The arm64 path was not run (no arm64 machine).
 
 ### Still to verify (not done in this change)
 

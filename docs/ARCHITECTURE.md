@@ -277,8 +277,8 @@ role matrix without a cycle through the rest of `access`. No tool checks these d
   (one-off: bootstrap, migrate, seed; the only service given the administrator and owner URLs); `app`
   (port 3000 on 127.0.0.1 only, witness volume read-only); `worker` (witness volume read-write, 45 s stop
   grace). `compose.cobrand.yaml` adds the read-only co-brand pack.
-- **`Dockerfile`:** build stages on `node:26.15.0-trixie-slim` pinned by digest; pnpm is fetched and
-  checked against a SHA-512 before `pnpm install --frozen-lockfile`. The `tools` target (setup and
+- **`Dockerfile`:** build stages on `node:26.15.0-trixie-slim` pinned by digest; pnpm and its native binary
+  are fetched and each checked against a SHA-512 before `pnpm install --frozen-lockfile`. The `tools` target (setup and
   worker) runs as the `node` user. The `app` target is `gcr.io/distroless/nodejs26-debian13:nonroot`,
   pinned by digest: no shell or package manager, non-root user, only the standalone server, static files
   and `public/`.
