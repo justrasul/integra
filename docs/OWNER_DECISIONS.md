@@ -5,6 +5,28 @@ People are referred to by role. Real company names are kept out of the repositor
 git-ignored `docs/private/` folder and, at runtime, in the deployment's dictionaries.
 "Delegated" means the owner asked the team to propose a default that can be changed quickly.
 
+## 2026-12-13 — Stage 1 first, then the security fix round
+
+The team offered a separate round to close the high and medium findings of the Stage 0 security check
+(`docs/security/stage-0-check.md`) before Stage 1. The owner answered «Давай сразу этап 1 потом это запомни
+главное»: build Stage 1 first, then the fix round, and do not lose it.
+
+Decision:
+- **Stage 1 starts now.** The fix round for the high and medium findings runs **after Stage 1 and before the
+  pilot**. On the architecture page this is the date of open items O2, O3, O4, O5 and O8, and of the
+  remaining parts of O9 and O10.
+- **Conditions the team keeps** (working rule 5: the deferral is safe only while the system holds
+  fictional data):
+  1. No real personal data, real accounts or real service keys enter any deployment until the high and
+     medium findings are closed, or the owner accepts a named finding in writing. Items already dated
+     "before the pilot" or "before any production use" (O1, O6, the release-image part of O9, the
+     secret-replacement procedure of O10) keep those dates.
+  2. O7 (no secret scanner) is closed before Stage 1 adds any real service key.
+  3. When a Stage 1 slice changes code that a finding names, the slice fixes that finding in passing and
+     says so in its hand-over (for example DL-F05 in the security review of slice 1.1, which the plan
+     already lists).
+  4. The Stage 1 close-out report lists every security finding still open, with its date.
+
 ## 2026-12-12 — open questions raised by the Stage 0 review
 
 No answers yet. Until each is answered the system takes the conservative reading stated here.
