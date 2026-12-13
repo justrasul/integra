@@ -8,8 +8,11 @@
 // crashes, 2 on bad arguments.
 
 import { parseArgs } from 'node:util';
+import { createDb, type Db } from '@/platform/db';
 import { loadDotEnv, workerEnv } from '@/platform/env';
 import { logger } from '@/platform/logger';
+import { StartupRefusedError } from '@/platform/startup-checks';
+import { runStartupChecks } from '@/startup-facts';
 import { type RunningWorker, startWorker } from './worker';
 
 const USAGE = `usage: pnpm worker [--run-now]
@@ -74,6 +77,22 @@ async function main(): Promise<number> {
     const config = workerEnv();
     log = logger.child({ component: 'worker' }, { level: config.LOG_LEVEL });
     log.info({ deployment: config.TEMA_DEPLOYMENT, pid: process.pid }, 'worker starting');
+    // Adapters and the production pilot blockers (docs/plans/stage-1.md §D.2). The database is read only
+    // in production, through a pool of one connection that is closed again here.
+    let checkDb: Db | undefined;
+    try {
+      await runStartupChecks({
+        process: 'worker',
+        deployment: config.TEMA_DEPLOYMENT,
+        log,
+        db: () => {
+          checkDb ??= createDb(config.DATABASE_APP_URL, { max: 1 });
+          return checkDb;
+        },
+      });
+    } finally {
+      await checkDb?.destroy();
+    }
     worker = await startWorker({
       appUrl: config.DATABASE_APP_URL,
       workerUrl: config.DATABASE_WORKER_URL,
@@ -82,7 +101,8 @@ async function main(): Promise<number> {
       log,
     });
   } catch (err) {
-    log.fatal({ err }, 'worker could not start');
+    // A refusal of the start-up checks has already been logged as one fatal line.
+    if (!(err instanceof StartupRefusedError)) log.fatal({ err }, 'worker could not start');
     return 1;
   }
   if (signalled) {

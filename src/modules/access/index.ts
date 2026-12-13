@@ -33,6 +33,7 @@ export {
   type Auth,
   type AuthRuntime,
   type CreateAuthOptions,
+  clientAddressConfig,
   clientAddressFrom,
   createAuth,
   createAuthPool,

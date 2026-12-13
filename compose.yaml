@@ -16,6 +16,16 @@ x-common-env: &common-env
   TEMA_DEMO: ${TEMA_DEMO:-1}
   TEMA_DEPLOYMENT: ${TEMA_DEPLOYMENT:-demo}
   AUDIT_WITNESS_DIR: /witness
+  # Adapters (src/platform/adapters.ts): blank takes the local double in demo; staging and production
+  # refuse to start until each is set to a real adapter (.env.example lists them).
+  OBJECT_STORE_ADAPTER: ${OBJECT_STORE_ADAPTER:-}
+  ANTIVIRUS_ADAPTER: ${ANTIVIRUS_ADAPTER:-}
+  SANDBOX_ADAPTER: ${SANDBOX_ADAPTER:-}
+  STT_ADAPTER: ${STT_ADAPTER:-}
+  LLM_ADAPTER: ${LLM_ADAPTER:-}
+  EMBEDDER_ADAPTER: ${EMBEDDER_ADAPTER:-}
+  TRANSLATOR_ADAPTER: ${TRANSLATOR_ADAPTER:-}
+  OBJECT_STORE_IN_COUNTRY: ${OBJECT_STORE_IN_COUNTRY:-}
 
 # The web application, and the setup job (the seed signs the demo accounts' second factors with AUTH_SECRET).
 x-web-env: &web-env

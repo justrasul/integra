@@ -45,7 +45,10 @@ vi.mock('node:fs', async (importOriginal) => {
 
 // The start-up hook registers the session preference and default locale sources first; that needs no
 // database here.
-vi.mock('@/modules/access', () => ({ registerSessionPreferences: () => undefined }));
+vi.mock('@/modules/access', () => ({
+  registerSessionPreferences: () => undefined,
+  clientAddressConfig: () => ({}),
+}));
 vi.mock('@/modules/config', () => ({ registerSettingsDefaultLocale: () => undefined }));
 
 function deny(call: 'open' | 'stat' | 'scandir' | 'realpath', file: string): void {
@@ -195,7 +198,9 @@ describe('start-up hook (src/instrumentation.ts)', () => {
     expect(fatal.mock.calls[0]?.[1]).toMatch(/logo\.onDark must be a plain file name/);
   });
 
-  it('stops with exit code 1 on an error that is not a CoBrandConfigError', async () => {
+  // Security check SEC-F07: an invalid environment stops the process at start, before the co-brand pack
+  // (or anything else) is read, instead of leaving a server that answers 500 on every request.
+  it('stops with exit code 1 and one fatal line when the environment is invalid', async () => {
     const secret = process.env.AUTH_SECRET;
     try {
       setPackDir(example().dir);
@@ -204,9 +209,9 @@ describe('start-up hook (src/instrumentation.ts)', () => {
       const { exit, fatal } = startUp();
       await register();
       expect(exit).toHaveBeenCalledExactlyOnceWith(1);
-      expect(fatal.mock.calls[0]?.[1]).toMatch(
-        /^Could not check the co-brand pack in TEMA_COBRAND_DIR=.*: Invalid environment: AUTH_SECRET/,
-      );
+      expect(fatal).toHaveBeenCalledTimes(1);
+      expect(fatal.mock.calls[0]?.[1]).toMatch(/^Invalid environment: AUTH_SECRET/);
+      expect(fatal.mock.calls[0]?.[1]).not.toContain('too short');
     } finally {
       process.env.AUTH_SECRET = secret;
       resetEnvForTests();
