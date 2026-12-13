@@ -1,0 +1,23 @@
+[
+  {
+    "file": "tests/architecture-build.test.ts",
+    "need": "chromium",
+    "test": "the Defence card in a browser (local check)",
+    "provedBy": "e2e",
+    "reason": "The check job installs no browser: the browser download stays confined to the e2e job (security check SC-F13). The e2e job runs this file after installing Chromium, and there the block must run."
+  },
+  {
+    "file": "tests/architecture-build.test.ts",
+    "need": "private-pack",
+    "test": "does not name the private co-brand pack’s brand (local check)",
+    "provedBy": null,
+    "reason": "The private co-brand pack is deployment data under docs/private/, git-ignored and never on GitHub; the check runs only where the pack is present."
+  },
+  {
+    "file": "tests/repo-hygiene.test.ts",
+    "need": "private-pack",
+    "test": "does not name the parent brand of the private co-brand pack anywhere (local check)",
+    "provedBy": null,
+    "reason": "The private co-brand pack is deployment data under docs/private/, git-ignored and never on GitHub; the check runs only where the pack is present."
+  }
+]

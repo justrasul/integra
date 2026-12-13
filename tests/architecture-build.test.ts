@@ -18,6 +18,7 @@ import { pathToFileURL } from 'node:url';
 import { type Browser, chromium, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EXAMPLE_BRAND, makePng, writePack } from './helpers/cobrand-pack';
+import { requires } from './support/requires';
 
 // The architecture page build (design/architecture): a 3D model of the system and a one-pager with
 // charts. The promises guarded here:
@@ -739,11 +740,14 @@ describe('plain build (no brand pack)', () => {
     expect(lineHits(out, OWN, BIDI_OR_BOM)).toEqual([]);
   });
 
-  it.skipIf(!existsSync(PACK_FILE))('does not name the private co-brand pack’s brand (local check)', () => {
-    const word = privateBrandWord();
-    expect(word).not.toBeNull();
-    if (word) expect(lineHits(out, OWN, word)).toEqual([]);
-  });
+  it.skipIf(!requires('private-pack'))(
+    'does not name the private co-brand pack’s brand (local check)',
+    () => {
+      const word = privateBrandWord();
+      expect(word).not.toBeNull();
+      if (word) expect(lineHits(out, OWN, word)).toEqual([]);
+    },
+  );
 
   it('carries no co-brand lockup or strings', () => {
     expect(html).not.toMatch(/class="cb[ -]|brandline|data-k="brandPoweredBy"|Powered by/);
@@ -869,7 +873,9 @@ async function stepThrough(page: Page, touch: boolean, count: number): Promise<C
   return states;
 }
 
-describe.skipIf(!CHROMIUM)('the Defence card in a browser (local check)', () => {
+// Skipped with the reason printed where no Chromium exists; in CI that is the check job only (declared in
+// tests/support/here-only.json), and the e2e job runs this file with Chromium installed.
+describe.skipIf(!requires('chromium'))('the Defence card in a browser (local check)', () => {
   const out = outDir();
   const LIMIT_LINE = 34; // the "Still open" label and the first line of its text
   let site: { url: string; close: () => void };

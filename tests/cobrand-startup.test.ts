@@ -6,6 +6,7 @@ import { CoBrandConfigError, loadCoBrandPack, resetCoBrandForTests } from '../sr
 import { resetEnvForTests } from '../src/platform/env';
 import { logger } from '../src/platform/logger';
 import { EXAMPLE_BRAND, examplePack, type Pack, writePack } from './helpers/cobrand-pack';
+import { requires } from './support/requires';
 
 // Start-up behaviour of the co-brand pack (adversarial review, F1): a pack file the server may not
 // read is reported like any other broken pack, and the start-up hook stops the process on every
@@ -133,20 +134,9 @@ describe('a pack file the server may not read', () => {
     expect(listing).toMatch(HINT);
   });
 
-  // Real permissions: runs where they apply (CI's runner user); skipped for a process that reads
-  // any file anyway (root with CAP_DAC_OVERRIDE).
-  const probe = writePack({ name: EXAMPLE_BRAND }, { 'probe.png': 'x' });
-  const probeFile = path.join(probe.dir, 'probe.png');
-  fs.chmodSync(probeFile, 0o000);
-  let permissionsApply = false;
-  try {
-    fs.readFileSync(probeFile);
-  } catch {
-    permissionsApply = true;
-  }
-  probe.remove();
-
-  it.skipIf(!permissionsApply)('is refused with real file permissions too (mode 0000)', () => {
+  // Real permissions: runs where they apply (CI's runner user); skipped, with the reason printed, for a
+  // process that reads any file anyway (root with CAP_DAC_OVERRIDE). In CI it must run (TEMA_CI=1).
+  it.skipIf(!requires('unprivileged'))('is refused with real file permissions too (mode 0000)', () => {
     const pack = example();
     fs.chmodSync(path.join(pack.dir, 'example-white.png'), 0o000);
     expect(loadError(pack.dir).message).toContain('logo.onDark "example-white.png" cannot be read (EACCES)');

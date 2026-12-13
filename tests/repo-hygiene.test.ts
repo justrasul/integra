@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PRIVATE_PACK_FILE, requires } from './support/requires';
 
 // Repository hygiene, over every file git would commit: tracked files and new files that are not
 // git-ignored. Failures name only file and line, never the matched text, so a private name found by
@@ -76,8 +77,9 @@ describe('repository hygiene', () => {
     expect(hits(code, BIDI_OR_BOM)).toEqual([]);
   });
 
-  const packFile = path.join(ROOT, 'docs', 'private', 'brand', 'cobrand.json');
-  it.skipIf(!existsSync(packFile))(
+  // Runs only where the private pack is present (declared in tests/support/here-only.json).
+  const packFile = PRIVATE_PACK_FILE;
+  it.skipIf(!requires('private-pack'))(
     'does not name the parent brand of the private co-brand pack anywhere (local check)',
     () => {
       const name = String(

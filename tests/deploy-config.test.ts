@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { requires } from './support/requires';
 
 // The one-command container run (compose.yaml, Dockerfile) is the template for the pilot deployment
 // (docs/ARCHITECTURE.md §6). These checks read the files; no image is built and no daemon is needed.
@@ -134,8 +135,9 @@ interface Service {
   stop_grace_period?: string;
 }
 
-// Skipped only where the docker CLI is missing; a compose file that does not render fails.
-describe.skipIf(rendered === null)('compose.yaml (rendered by docker compose config)', () => {
+// Skipped only where the docker CLI is missing (reason printed; CI must have it); a compose file that does
+// not render fails.
+describe.skipIf(!requires('docker-cli'))('compose.yaml (rendered by docker compose config)', () => {
   const services = (compose?.services ?? {}) as Record<string, Service>;
 
   it('renders with the secrets scripts/dev-up.sh generates', () => {
