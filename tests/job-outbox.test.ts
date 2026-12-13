@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import pg from 'pg';
 import { PgBoss } from 'pg-boss';
 import pino from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -290,6 +291,49 @@ describe('dispatcher', () => {
       select count(*)::int as n from tema.job_outbox
        where singleton_key like 'ledger:concurrent:%' and dispatched_at is null`.execute(t.owner);
     expect(rows[0]?.n).toBe(0);
+  });
+
+  it('dispatches a row whose enqueuing transaction began after the dispatch transaction and committed before its scan', async () => {
+    // Review of slice 1.1: created_at is the enqueuer's transaction start and dispatched_at was the
+    // dispatcher's (now()), so this interleaving broke the CHECK dispatched_at >= created_at (23514)
+    // and rolled back the whole batch.
+    await drain();
+    const dispatcherConn = new pg.Client({ connectionString: t.urls.app });
+    const enqueuerConn = new pg.Client({ connectionString: t.urls.worker });
+    dispatcherConn.on('error', () => undefined);
+    enqueuerConn.on('error', () => undefined);
+    await dispatcherConn.connect();
+    await enqueuerConn.connect();
+    const key = 'retention:2026-11-30';
+    try {
+      await dispatcherConn.query('begin');
+      // Fix the dispatcher transaction's start time before the enqueuer starts.
+      await dispatcherConn.query('select now()');
+      await sleep(20);
+      await enqueuerConn.query('begin');
+      await enqueuerConn.query(
+        `insert into tema.job_outbox (queue, singleton_key, payload) values ('retention.sweep', $1, '{"trigger":"schedule"}')`,
+        [key],
+      );
+      await enqueuerConn.query('commit');
+      const locked = await dispatcherConn.query<{ id: string }>(
+        `select id::text as id from tema.job_outbox where dispatched_at is null order by id for update skip locked`,
+      );
+      expect(locked.rows).toHaveLength(1);
+      const marked = await dispatcherConn.query(
+        `update tema.job_outbox set dispatched_at = clock_timestamp() where id = any($1::bigint[]) and dispatched_at is null`,
+        [locked.rows.map((r) => r.id)],
+      );
+      expect(marked.rowCount).toBe(1);
+      await dispatcherConn.query('commit');
+    } finally {
+      await dispatcherConn.query('rollback').catch(() => undefined);
+      await dispatcherConn.end();
+      await enqueuerConn.end();
+    }
+    const { rows } = await sql<{ ok: boolean }>`
+      select dispatched_at >= created_at as ok from tema.job_outbox where singleton_key = ${key}`.execute(t.owner);
+    expect(rows).toEqual([{ ok: true }]);
   });
 
   it('leaves neither the pg-boss job nor the mark when it crashes between send and update', async () => {
