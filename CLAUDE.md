@@ -49,6 +49,8 @@ Stage 0 is built and CI passes on it, review fixes included (commit `97e12a4`). 
 | Research with sources and dates | `docs/RESEARCH.md`, `docs/research/` |
 | Dependencies, licences, supply-chain rules | `docs/DEPENDENCIES.md` |
 | Stages and acceptance criteria | `docs/ROADMAP.md` |
+| Stage plans (Stage 1: slices, gates, open issues) | `docs/plans/` |
+| Security checks with findings and evidence | `docs/security/` |
 | Pilot design | `docs/PILOT.md` |
 | Time-savings model | `docs/TIME_SAVINGS.md` |
 | UX/UI concept and link to the clickable canvas | `docs/UX.md` |
