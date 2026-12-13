@@ -1,6 +1,6 @@
 # Stage 1 implementation plan — Funnel MVP (web)
 
-**Status:** draft for implementation, 2026-12-12.
+**Status:** draft for implementation, 2026-12-12. Revised the same day after the gap review; what the plan cannot close by itself is in section N.
 
 **Implements:** [`docs/ROADMAP.md`, Stage 1 — Funnel MVP (web)](../ROADMAP.md#stage-1--funnel-mvp-web).
 
@@ -30,24 +30,33 @@
 - *Research 11 §n* cites `docs/research/11-stage-1-stack.md`, where external facts were checked at official sources on 2026-12-12. Section M lists the findings that changed this plan and what is still open.
 - Paths are repository-relative. Migration file names use the existing `YYYYMMDDHHMMSS_name.sql` pattern. The timestamps below are placeholders and are assigned at implementation.
 - Audit action names follow the existing `noun.past_tense` style in `src/modules/audit/actions.ts`.
-- Audit body keys must avoid the blocked key segments in `src/modules/audit/guard.ts`. These include `code`, `name`, `token`, `address`, `email` and `phone`. So bodies use `reason_id`, not `reason_code`, and never carry filenames or user text.
+- Audit body keys must avoid the blocked key segments in `src/modules/audit/guard.ts`. These include `code`, `codes`, `name`, `token`, `tokens`, `address`, `email` and `phone`. So bodies use `reason_id`, not `reason_code`; `to_stage`, not `stage_code`; and never carry filenames, token counts or user text. §F.0.1 lists the field names of every new action, and a unit test runs each through the guard.
+- The audit entry format does not change in Stage 1: `audit.append` keeps its ten body keys, and the hash formula and the independent verifier stay as they are (§F.0.1).
+- *Runs here* and *CI only* say where a test can run. "Here" is the build container: no Docker daemon, PostgreSQL 18 on port 5433, and system packages installed by the slice 1.1 setup step. *CI only* tests need Docker or a service container (§F.0).
+- Display text is never produced outside the message catalogs. Database rows, SQL functions and server modules return codes, IDs and ordinals; the catalog turns them into text (§I).
 
 ### ADR and document amendments this plan requires (write them in the slice named; do not edit ADRs before)
 
 | Document | Amendment | Slice |
 |---|---|---|
-| ADR 0004 | **One AI-route function.** `decideAiRoute` covers every model task, including STT, OCR, embeddings and machine translation. "Without AI" turns them all off.<br>**Write-ahead transfer ledger** with a database guard.<br>**Model IDs are pinned in release code, not settings.** Production refuses to start for a model without a passing live eval run (enforces D8). | 1.2, 1.6, 1.7 |
-| ADR 0005 | **Media pipeline.** A Node broker plus a spool-directory sandbox; no HTTP media gateway.<br>**Docling.** Without torch, Docling gives page text only (research 11 §5), so the `lite` path is the default; torch only if the 1.2 spike adopts layout.<br>**Object keys and encryption.** Objects are keyed by attachment ID, with the SHA-256 of the plaintext recorded; per-object envelope keys make ciphertexts differ, which replaces "addressed by SHA-256". Keyring and envelope encryption.<br>**Re-scan.** State `infected_after_release`. | 1.8, 1.9 |
-| ADR 0006 | New policy actions (§C).<br>Curators do not see author identity by default.<br>Topic visibility before routing.<br>Conflict-declaration rules. | 1.4 |
-| ADR 0007 | **Author actions** go on the submission company's chain.<br>**Topic log extract.** `audit.topic_extract`.<br>**Redaction counts** live in the ledger, not in audit bodies.<br>**New action** `security.boundary_violation`. | 1.3, 1.4, 1.6 |
-| ADR 0009 | **New `content/` module.**<br>**Human canonical English summary** while machine translation is off.<br>**Label** for machine-translated text. | 1.4, 1.14 |
-| ADR 0010 | **Consent split.** Personal-data consent is given at redemption. AI processing, the AI notice and the cross-border purpose are confirmed at first submission. | 1.2 |
-| ADR 0011 | **Confidence inputs** and their weights move into settings.<br>**Flagged segments.** A paired `without_flagged` score.<br>**Eval status "not measured"** for hand-authored cassettes.<br>**Evals guard test.** | 1.7 |
-| ADR 0003 | The provisional engine and its CPU benchmark results. | 1.11 |
+| ADR 0004 | **One AI-route function.** `decideAiRoute` covers every model task, including STT, OCR, embeddings and machine translation. "Without AI" turns them all off. The route is recomputed from live consent before every model call; the snapshot on the submission is evidence only.<br>**Embeddings are not computed for every topic** (amends D6). A manual-only topic has no vector. It is covered by text match only and labelled "Cross-language duplicate check not run".<br>**C2 as manual-only behind a switch** (amends the consequence "the system accepts C1 only"). `intake.acceptHigherLevelsManualOnly` is off by default; no model task ever runs on C2. Reason: the owner may want confidential proposals in the funnel before a self-hosted model exists.<br>**AI switches are holding-wide only.** `ai.enabled`, `ai.foreignPath.enabled`, `ai.evals.liveEnabled` and `languages.machineTranslation.enabled` are honoured only from approved settings versions with `company_id IS NULL`.<br>**Write-ahead transfer ledger** with a database guard that resolves the effective settings itself. Eval calls on fictional data are ledger rows of kind `eval`.<br>**Model IDs are pinned in release code, not settings.** The production gate has a full match key and an audited acceptance step (enforces D8). | 1.1, 1.2, 1.6, 1.7 |
+| ADR 0005 | **Media pipeline.** A Node broker plus a spool-directory sandbox; no HTTP media gateway.<br>**Docling.** Without torch, Docling gives page text only (research 11 §5), so the `lite` path is the default; torch only if the Track B spike adopts layout.<br>**Object keys and encryption.** Objects are keyed by attachment ID, with the SHA-256 of the plaintext recorded; per-object envelope keys make ciphertexts differ, which replaces "addressed by SHA-256". Keyring and envelope encryption.<br>**Re-scan.** State `infected_after_release`; the re-scan window is a setting.<br>**clamd limits.** A committed `clamd.conf` aligned with the upload cap, alert-on-exceed on, and a limit-exceeded reply mapped to `error`.<br>**Per-page OCR fallback** for PDF pages with too little text (locator `pdf_page` with `ocr: true`). | 1.8, 1.9, 1.10 |
+| ADR 0006 | New policy actions (§C) and the `policy.ts` change: resource attributes, relation predicates, self actions.<br>**Author identity.** Hidden on the curator's topic view; shown to the decider at the conflict-declaration step as a logged read with its own permission (working default, §L item 6).<br>Topic visibility before routing.<br>Conflict-declaration rules. | 1.1, 1.4 |
+| ADR 0007 | **Author actions** go on the submission company's chain.<br>**Topic log extract.** `audit.topic_extract` returns actor IDs only to holders of `topic.read_log`, and role labels to everyone else.<br>**No format change.** The ten body keys stay; `topic_id` and `submission_id` travel inside `after` or `before`, with an additive expression index.<br>**Worker entries.** `audit.append` refuses an entry from `tema_worker` that names a person.<br>**Redaction counts** live in the ledger, not in audit bodies.<br>**New action** `security.boundary_violation`; the read-lane mapping of §F.0.2. | 1.1, 1.3, 1.4, 1.6 |
+| ADR 0009 | **New `content/` module** (starts in 1.3).<br>**Human canonical English summary** while machine translation is off.<br>**Labels** for machine-translated text and for team-written sample translations.<br>**Reader view.** With no text in the reader's language, the original comes first with a language chip, then canonical English.<br>**Language of the original** is detected, shown to the author and stored with its source (`detected` or `author`). | 1.3, 1.4, 1.14 |
+| ADR 0010 | **Consent text v3** adds voice, retention and withdrawal, and the cross-border purpose when the foreign path is on.<br>**One AI choice.** The "with AI / without AI" control stays on the consent screen, neither option preselected. It is not asked again at submission; the submission form shows the current value with a link to change it.<br>**Re-acceptance.** A person whose consent names an older text version re-accepts before the first submission. | 1.2 |
+| ADR 0011 | **Confidence inputs** and their weights move into settings.<br>**Flagged segments.** A paired `without_flagged` score.<br>**No free model text.** A reason is a rubric anchor code plus a verified quote. A quote may reference a source segment or a confirmed card field (amends D3).<br>**Explainability record** (D8). The inputs sent are reproducible from stored references and version hashes; no payload copy is kept.<br>**Rubric registry.** The scale lives in the rubric version, registered in the database.<br>**Eval status "not measured"** for every model-dependent gate on team-written cassettes.<br>**Evals guard** by a committed hash manifest.<br>**Failure path.** A failed scoring ends in "Not AI-assessed — AI was unavailable", never in a stuck topic. | 1.6, 1.7 |
+| ADR 0003 | The provisional engine and its CPU benchmark results; the speech source used for the bench; Kazakh and mixed-speech quality recorded as unmeasured. | 1.11 |
 | ADR 0002 | **PWA web channel.** Files and audio go through an upload route, not Server Actions. | 1.8 |
 | ADR 0008 | **Start-up check** `OBJECT_STORE_IN_COUNTRY=attested`. | 1.8 |
+| `docs/DATA_MODEL.md` §1 | None. The plan uses the documented six-digit topic ID, `T-YYYY-NNNNNN`. | — |
 | `docs/DATA_MODEL.md` §4 | **Returned → Scored** changes. The topic either stays at its stage with the same curator, or returns to Scored when company or business line changed.<br>**Stage 1 stops at Department review.** | 1.4 |
-| `docs/ARCHITECTURE.md` §4, §5 | New dependency table (§D.1), new ports, the `tema_worker` role. | 1.1 (table), then per slice |
+| `docs/DATA_MODEL.md` §6 | The draft "author always visible to the curator" is replaced by the rule of §B.4. | 1.4 |
+| `docs/DEPENDENCIES.md` §10; supply-chain rules 6, 8 and 10 | **Model pins.** "Model identifiers live in configuration" becomes: model IDs are pinned in `src/modules/llm/models.ts` and gated by evals; settings only switch tasks on and off.<br>**Rule 6 records** for every new npm, Python and system package, model and image.<br>**Rules 8 and 10.** The advisory scan and the SBOM cover `sandbox/uv.lock` and the sandbox image. | 1.6, 1.8, 1.9 |
+| `docs/ARCHITECTURE.md` §4, §5 | New dependency table (§D.1), new ports, the `tema_worker` role, the platform leaf files (`text-segment`, `locator`, `sandbox`). | 1.1 (table), then per slice |
+| `docs/OWNER_DECISIONS.md` | The new questions of §L (items 20 to 31) are added as open, each with its working default. | 1.1 |
+| `docs/ROADMAP.md` | Stage 0 container-run item closed with its evidence. The pilot blockers gain: human review of the consent and AI-notice texts in every offered locale; no live eval run exists. | 1.1, 1.2, 1.15 |
+| `docs/ru/OBZOR.md` | Updated when slice 1.1 lands and again at close-out. | 1.1, 1.15 |
 
 ---
 
@@ -71,7 +80,7 @@ All eleven Stage 1 acceptance criteria in `docs/ROADMAP.md`, its demo, and its d
 
 Also in scope, because the criteria cannot be met safely without them:
 
-- the platform rails: jobs, the worker role, adapters, the work calendar, settings v2 and the compose smoke check;
+- the platform rails: jobs, the worker role, adapters, the work calendar, settings v2, the health route and the compose smoke check;
 - consent v3 and a minimal register of data-subject requests;
 - the LLM boundary: redaction, the write-ahead transfer ledger and replay;
 - object storage with envelope encryption;
@@ -85,18 +94,38 @@ Every label is a catalog key. English is the source text; Russian and Kazakh are
 | Provisional element | Why | Label text (en) | Catalog key | Exact UI location |
 |---|---|---|---|---|
 | Transcription engine | STT bake-off blocked on real audio (ROADMAP Stage −1) | "Provisional transcription engine" | `intake.transcript.provisional` | Voice step after recording; transcript panel on the card review; staff topic view, Sources tab |
+| Kazakh and mixed speech | Quality on Kazakh and on mixed Kazakh-Russian speech has not been measured: no cleared audio exists (§N) | "Kazakh and mixed speech: quality not measured" | `intake.transcript.unmeasured` | Voice step help text; transcript panel on the card review |
 | OCR engine | OCR bake-off blocked on sample documents | "Text recognised by a provisional OCR engine" | `documents.ocr.provisional` | Source chips and the segment viewer for image or scanned-page segments |
 | Tema-meter rules (rubric, weights, bands, confidence weights) | Rubric v1 and weights are drafts; the track-record weight is an open owner question | "Draft scoring rules — to be approved" | `scoring.panel.draftRules` | Header of the Tema-meter panel in the staff topic view; tooltip on band chips in registry and dashboard |
-| Replayed AI output (demo, CI, development) | No API key; the foreign path is off | "Recorded output (demo)" | `ai.replay.label` | Every AI-produced element when the provider is `replay`: AI-drafted card fields, the AI choice of clarifying questions, the Tema-meter panel, injection flags, machine translations |
+| Team-written sample output (demo, CI, development) | No API key exists, so no model produced any cassette in Stage 1. Every cassette is written by the team (`authored: true`) | "Sample output — written by the team, not produced by a model" | `ai.sample.label` | Every AI-shaped element whose `llm_calls.output_origin` is `authored`: AI-drafted card fields, the AI choice of clarifying questions, the Tema-meter panel, injection flags |
+| Recorded model output | Reserved for cassettes recorded from a real model in a live run. None exists in Stage 1 | "Recorded output (demo)" | `ai.replay.label` | The same places, only when `llm_calls.output_origin` is `recorded` |
+| Team-written sample translation | As above, for the translation demo in the test deployment | "Sample translation — written by the team, not produced by a model" | `content.label.sample` | Next to every team-written translation, with "Show original" |
+| No live evaluation | No API key in the build container or in CI, so no live eval run can exist | "No model has passed a live evaluation — the foreign path cannot be switched on" | `office.settings.ai.noLiveEval` | Office settings, AI section; Office → Transfers |
 | Draft configuration values | CLAUDE.md rule 3 | "Draft — to be approved" (existing) | `office.settings.draft` (existing) | Office settings screen per value; SLA tooltip on the dashboard overdue list |
 | Consent wording v3 | Lawyers have not reviewed it | "Draft wording — awaiting legal review" | `consent.draftWording` | Footer of the consent screen and of the AI notice |
 | Machine translation | Owner and lawyer questions; off by default | "Machine translation" | `content.label.machine` | Next to every machine-translated text, with "Show original" |
 | Human canonical English | The AC11 path while machine translation is off | "English summary by the protocol office" | `content.label.humanCanonical` | Staff card view, title and summary |
-| Manual-only topic | Author chose it, AI consent refused, or the route is off | "Not AI-assessed" | `scoring.notAssessed` | Topic header, registry row chip, decision form, dashboard queue row |
+| Manual-only topic | Author chose it, AI consent refused or withdrawn, level C2, or the route is off | "Not AI-assessed" | `scoring.notAssessed` | Topic header, registry row chip, decision form, dashboard queue row |
+| AI unavailable | A model call failed after its retries, returned invalid output, or no cassette matched | "Not AI-assessed — AI was unavailable" | `scoring.notAssessed.aiUnavailable` | The same places as "Not AI-assessed" |
 | Duplicates without vectors | No embeddings for the topic (route off, or before slice 1.13) | "Text match only" | `duplicates.textOnly` | Duplicates panel header |
+| Cross-language duplicate check | A manual-only topic has no embedding, so a duplicate in another language cannot be found | "Cross-language duplicate check not run" | `duplicates.vectorNotRun` | Duplicates panel; registry filter and row chip |
+| Fields without canonical English | Machine translation is off; human English exists for title and summary only | "Original only" | `content.label.originalOnly` | Next to ask, counterparty, author contribution, timeline and decision comments when no English text exists |
+| Detected language | Detection is a heuristic | "Detected language — change it if wrong" | `content.language.detected` | Language chip on the card review |
+| Scanned page without text | The OCR fallback recognised nothing on a page | "No text recognised on page {page}" | `documents.page.noText` | Source list of the attachment, author and staff views |
+| Rejection reasons | Draft dictionary; whether a reason may be hidden is an open owner question | "Draft — to be approved" (the dictionaries screen's existing label; key read from the catalog in 1.4) | existing | Reason picker of the reject form; Office → Dictionaries |
+| Author identity at the conflict step | Working default; owner question (§L item 6) | "Shown for the conflict check — this view is logged" | `conflict.identity.logged` | Conflict-declaration step |
+| Russian and Kazakh legal texts | Machine drafts until a native reviewer signs them off (ADR 0009) | "Draft translation — awaiting human review" | `consent.draftTranslation` | Consent screen and AI notice in Russian and Kazakh |
 | Track-record criterion | No history before Stage 4; rule-based neutral value | "Neutral: no history yet" | `scoring.trackRecord.neutral` | Track-record row of the Tema-meter panel |
 | Foreign path off | Lawyers' answer pending | "Nothing is sent abroad" | `privacy.nothingAbroad` | Consent screen (in place of the cross-border tick-box); submission form footer; office settings AI section |
 | Audio retention not set | Lawyers' answer pending | "Audio retention not set — legal input pending" | `office.retention.unset` | Office settings retention section; protocol office's Today screen warning strip |
+
+**Limits stated plainly.** They are repeated in `docs/ru/OBZOR.md` when slice 1.1 lands and at close-out.
+
+- **Zero live eval runs.** There is no API key in the build container or in CI. Stage 1 therefore ends with no live eval run, and no foreign provider can be enabled in production (§G.5, production gate).
+- **Team-written cassettes.** Everything that looks like model output in the demo and in CI was written by the team. It proves the code around the model, not the model.
+- **Speech.** The transcription code runs on real speech in the bench and in the nightly smoke (slice 1.11), but accuracy on Kazakh and on mixed Kazakh-Russian speech is not measured. The label says so.
+- **Reading in the reader's language (AC11).** While machine translation is off, human canonical English exists for the title and the summary only. Ask, counterparty, author contribution, timeline and decision comments are shown in the original, marked "Original only", unless the author or the protocol office adds English (§I). A Russian or Kazakh reader of a topic written in another language sees the original first, then English.
+- **Containers.** The build container has no Docker daemon. Every compose, sandbox-image, ClamAV and object-store check is first proven on GitHub.
 
 ### A.3 Deferred (not in Stage 1)
 
@@ -110,7 +139,10 @@ Every label is a catalog key. English is the source text; Russian and Kazakh are
 | Author withdrawing a topic | Not in the Stage 1 criteria | Consent withdrawal and data-subject requests cover rights |
 | Calibration report (TM-10) | Needs outcomes | — |
 | Self-hosted LLM (AI for C2 and C3) | No GPU hosting decision (ADR 0008) | C2 is accepted manual-only and only when `intake.acceptHigherLevelsManualOnly` is on (off by default); C3 is refused at the form |
-| Foreign LLM in production | Lawyers' answer pending | Off by default; production refuses to start with it on without an approved setting and a live eval run |
+| Foreign LLM in production | Lawyers' answer pending; no live eval run exists | Off by default. Production refuses to start with it on unless a holding-wide approved setting and an accepted live eval report match the build (§G.5) |
+| Canonical English for ask, counterparty, author contribution, timeline and decision comments | Machine translation is off; writing them by hand for every topic is a burden nobody accepted yet | Optional step for the author and the protocol office; otherwise "Original only" |
+| Measured STT quality on Kazakh and mixed speech | Needs cleared real audio (ROADMAP Stage −1) | Label "Kazakh and mixed speech: quality not measured" |
+| Track-record criterion at low and high levels in evals | The rule gives every author the neutral value until Stage 4 | Unit tests of the rule only |
 | Final choice of STT and OCR engine | Bake-offs blocked | Provisional labels |
 | Time-stamp authority and write-once witness | ADR 0008 | File witness only (as in Stage 0) |
 | SSO | Stage 5 | — |
