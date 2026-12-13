@@ -153,7 +153,8 @@ const shippedStrings = brand
 const csp = [
   "default-src 'self'",
   `script-src 'self' '${importMapHash}'`,
-  "style-src 'self' 'unsafe-inline'",
+  // No inline styles: the page has no style attributes and sets positions through the CSSOM.
+  "style-src 'self'",
   "img-src 'self' data:",
   "font-src 'self'",
   "connect-src 'self'",
@@ -176,7 +177,10 @@ const emit = (name, text) => write(name, brand ? recolour(text, brand.remap) : t
 const copy = (from, to) => write(to, fs.readFileSync(from));
 
 emit('index.html', html);
-emit('style.css', `${fonts.css}\n${fs.readFileSync(path.join(here, 'style.css'), 'utf8')}`);
+emit(
+  'style.css',
+  `${fonts.css}\n${fs.readFileSync(path.join(here, 'style.css'), 'utf8')}\n/* Generated from content.mjs */\n${page.bandCss(content)}\n`,
+);
 emit('content.js', `${asModule(content)}\n`);
 emit('strings.js', `${asModule({ what, strings: shippedStrings })}\n`);
 for (const f of ['page', 'app', 'scene']) {
@@ -198,6 +202,14 @@ write(
             { key: 'Content-Security-Policy', value: csp },
             { key: 'X-Content-Type-Options', value: 'nosniff' },
             { key: 'Referrer-Policy', value: 'no-referrer' },
+            // The page uses no device feature; switch them off for it and for anything it could frame.
+            {
+              key: 'Permissions-Policy',
+              value:
+                'camera=(), microphone=(), geolocation=(), payment=(), usb=(), accelerometer=(), gyroscope=(), magnetometer=()',
+            },
+            { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+            { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
           ],
         },
       ],

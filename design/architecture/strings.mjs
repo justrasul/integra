@@ -5,14 +5,15 @@
 
 export const what = {
   text: [
-    'TEMA is the single door through which every business proposal enters the holding: the author speaks or attaches files, the system builds a card, AI gives advice with its reasons, people decide, and every action goes into a log that nobody can change unnoticed.',
-    'TEMA — единая «дверь» для всех тем холдинга: автор говорит или прикладывает файлы, система собирает карточку, ИИ даёт совет с объяснением, решают люди, а каждое действие пишется в журнал, который нельзя незаметно изменить.',
-    'TEMA — холдингтің барлық тақырыбына арналған бірыңғай «есік»: автор айтады немесе файл тіркейді, жүйе карточка құрастырады, ЖИ түсіндірмесімен кеңес береді, адамдар шешеді, ал әр әрекет білдірмей өзгертуге болмайтын журналға жазылады.',
+    'TEMA is the single door through which every business proposal enters the holding: the author speaks or attaches files, the system builds a card, AI gives advice with its reasons, people decide, and every action goes into a log that the application and ordinary users cannot change unnoticed. A witness outside the server, which would also cover the people who run the server, is not built yet.',
+    'TEMA — единая «дверь» для всех тем холдинга: автор говорит или прикладывает файлы, система собирает карточку, ИИ даёт совет с объяснением, решают люди, а каждое действие пишется в журнал, который приложение и обычные пользователи не могут изменить незаметно. Свидетель вне сервера, который защитил бы журнал и от тех, кто управляет сервером, ещё не построен.',
+    'TEMA — холдингтің барлық тақырыбына арналған бірыңғай «есік»: автор айтады немесе файл тіркейді, жүйе карточка құрастырады, ЖИ түсіндірмесімен кеңес береді, адамдар шешеді, ал әр әрекет қолданба мен қарапайым пайдаланушылар білдірмей өзгерте алмайтын журналға жазылады. Журналды серверді басқаратындардан да қорғайтын серверден тыс куә әлі жасалмаған.',
   ],
   src: [
     ['product', '§1 One-paragraph definition'],
     ['obzor', 'Что такое TEMA'],
     ['claude', 'Product invariants'],
+    ['secCheck', 'Summary; Findings: DL-F01'],
   ],
 };
 
@@ -71,6 +72,97 @@ export const strings = {
   model3d: ['3D model', '3D-модель', '3D модель'],
   researchWord: ['Research', 'Исследование', 'Зерттеу'],
   perTopic: ['saved per topic', 'экономия на тему', 'бір тақырыпқа үнемдеу'],
+  rowHead: ['Row', 'Строка', 'Жол'],
+  playShort: ['Journey', 'Путь', 'Жол'],
+
+  // Defence mode of the model and the section "How it is protected" (facts: content.mjs, `security`).
+  defence: ['Defence', 'Защита', 'Қорғаныс'],
+  exitDefence: ['Close the defence view', 'Закрыть показ защиты', 'Қорғанысты көрсетуді жабу'],
+  ariaDefence: ['Defence view controls', 'Управление показом защиты', 'Қорғанысты көрсетуді басқару'],
+  playDefence: [
+    'Show the attacks one after another',
+    'Показывать атаки одну за другой',
+    'Шабуылдарды бірінен соң бірін көрсету',
+  ],
+  pauseDefence: ['Pause the defence view', 'Приостановить показ защиты', 'Қорғанысты көрсетуді кідірту'],
+  moreBelow: ['More below', 'Ещё ниже', 'Төменде тағы бар'],
+  prevDefence: ['Previous attack', 'Предыдущая атака', 'Алдыңғы шабуыл'],
+  nextDefence: ['Next attack', 'Следующая атака', 'Келесі шабуыл'],
+  defenceWord: ['Attack', 'Атака', 'Шабуыл'],
+  secThreat: ['Attack', 'Атака', 'Шабуыл'],
+  secDefence: ['Defence', 'Защита', 'Қорғаныс'],
+  secProof: ['What the test showed', 'Что показала проверка', 'Тексеру не көрсетті'],
+  secLimit: ['Still open', 'Что ещё открыто', 'Әлі ашық'],
+  stProven: ['Proven by test', 'Доказано тестом', 'Тестпен дәлелденді'],
+  stPartial: ['Holds in part', 'Держит частично', 'Ішінара ұстайды'],
+  stNotBuilt: ['Not built yet', 'Ещё не построено', 'Әлі жасалмаған'],
+  attacker: ['Attacker', 'Атакующий', 'Шабуылдаушы'],
+  insider: ['From inside', 'Изнутри', 'Ішінен'],
+  secTitle: ['How it is protected', 'Как это защищено', 'Бұл қалай қорғалған'],
+  secNumbers: ['The check in numbers', 'Проверка в цифрах', 'Тексеру сандармен'],
+  secChartTitle: [
+    'Checks by area and result',
+    'Проверки по областям и результатам',
+    'Салалар мен нәтижелер бойынша тексерулер',
+  ],
+  secChartSub: [
+    'Each bar is one area of the check; its length is the number of checks, its parts are their results.',
+    'Каждая полоса — одна область проверки; длина — число проверок, части — их результаты.',
+    'Әр жолақ — тексерудің бір саласы; ұзындығы — тексеру саны, бөліктері — нәтижелері.',
+  ],
+  areaWord: ['Area', 'Область', 'Сала'],
+  resPass: ['passed', 'пройдено', 'өтті'],
+  resPartial: ['passed in part', 'частично', 'ішінара'],
+  resFail: ['failed', 'не пройдено', 'өтпеді'],
+  resNotBuilt: ['about parts not built yet', 'о ещё не построенном', 'әлі жасалмаған туралы'],
+  resNotApplicable: ['did not apply', 'неприменимо', 'қолданылмайды'],
+  secDefencesTitle: [
+    'Attacks: what held, what holds in part and what is not built yet',
+    'Атаки: что выдержало, что держит частично и что ещё не построено',
+    'Шабуылдар: не төтеп берді, не ішінара ұстайды және не әлі жасалмаған',
+  ],
+  secDefencesSub: [
+    'The same cards as in the Defence mode of the model. A shield with a gap means that the defence holds in part; a dashed outline means that it is not built yet. Where something is still open, the card says so right under the attack.',
+    'Те же карточки, что в режиме «Защита» на модели. Щит с брешью — защита держит частично; пунктирный контур — ещё не построено. Если что-то ещё открыто, карточка говорит об этом сразу под атакой.',
+    'Модельдегі «Қорғаныс» режиміндегі карточкалар. Саңылауы бар қалқан — қорғаныс ішінара ұстайды; үзік сызық — әлі жасалмаған. Бірдеңе әлі ашық болса, карточка оны шабуылдан кейін бірден айтады.',
+  ],
+  secOpenTitle: ['Still open', 'Что ещё открыто', 'Әлі ашық'],
+  secOpenSub: [
+    'Every high and medium finding is in this list. None is fixed yet in the code that was checked.',
+    'В этом списке все замечания высокой и средней важности. В проверенном коде ни одно пока не исправлено.',
+    'Бұл тізімде маңызы жоғары және орташа барлық ескерту бар. Тексерілген кодта әзірге ешқайсысы түзетілген жоқ.',
+  ],
+  secWhen: ['When', 'Когда', 'Қашан'],
+  severityWord: ['Severity', 'Важность', 'Маңыздылығы'],
+  sevHigh: ['High', 'Высокая', 'Жоғары'],
+  sevMedium: ['Medium', 'Средняя', 'Орташа'],
+  sevLow: ['Low', 'Низкая', 'Төмен'],
+  sevInfo: ['For information', 'Справочно', 'Анықтама'],
+  secCheckedOn: ['Checked on', 'Дата проверки', 'Тексеру күні'],
+  secTree: ['Code state', 'Состояние кода', 'Код күйі'],
+  // Places in the security record ("{x}" is the list of check numbers). The record is English, so the
+  // names of its headings are quoted as it writes them; these words around them are translated.
+  secCheckRef: ['check {x}', 'проверка {x}', '{x} тексеруі'],
+  secChecksRef: ['checks {x}', 'проверки {x}', '{x} тексерулері'],
+  secRecord: ['Full record', 'Полный отчёт', 'Толық есеп'],
+  secBlocks: ['On the model', 'На модели', 'Модельде'],
+  secTextTitle: ['Defences shown on the model', 'Защита на модели', 'Модельдегі қорғаныс'],
+  secTextSub: [
+    'attack, status and the blocks it concerns',
+    'атака, статус и блоки, которых она касается',
+    'шабуыл, мәртебе және қатысты блоктар',
+  ],
+  // Plural forms, separated by "|": English one|other, Russian one|few|many, Kazakh one form.
+  unitChecks: ['check|checks', 'проверка|проверки|проверок', 'тексеру'],
+  unitFindings: ['finding|findings', 'замечание|замечания|замечаний', 'ескерту'],
+  unitPackages: ['package|packages', 'пакет|пакета|пакетов', 'пакет'],
+  unitAdvisories: [
+    'known vulnerability|known vulnerabilities',
+    'известная уязвимость|известные уязвимости|известных уязвимостей',
+    'белгілі осалдық',
+  ],
+  unitAttempts: ['attempt|attempts', 'попытка|попытки|попыток', 'әрекет'],
+  unitTests: ['test|tests', 'тест|теста|тестов', 'тест'],
   // The approved co-brand lockup keeps "Powered by" in English in every locale (design/prototype/site.mjs).
   brandPoweredBy: ['Powered by', 'Powered by', 'Powered by'],
 };

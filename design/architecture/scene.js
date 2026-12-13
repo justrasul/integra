@@ -7,6 +7,11 @@
 // messenger and the witnesses stand outside the platform; text reaches the model only through the
 // redaction gateway, a portal in the border wall. The decision log is a spiral of blocks that grows
 // by one at every journey step, and the daily checkpoint pulses to the witnesses.
+//
+// Defence mode (content.security.defences): an attack pulse runs from an attacker marker outside the
+// platform, or from an inside block, to the block that stops it. Proven: a full hexagonal shield
+// flashes and the pulse breaks up. Holds in part: the shield has a gap and stripes, and a small part
+// gets through. Not built: no shield, the pulse ends at a dashed ghost marker.
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -30,6 +35,8 @@ const COL = {
   fog: '#061433',
   star: '#9FB4E6',
   redacted: '#E8EDF6',
+  attack: '#FF5A5A',
+  shield: '#4BE3C5',
 };
 
 const BLOCK = { w: 2.3, h: 0.5, d: 1.2 };
@@ -151,6 +158,104 @@ const redactedTexture = () =>
     for (const [x, y, w] of rows) g.fillRect(x, y, w, 8);
   });
 
+const rgba = (hex, a) => {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+function hexPath(g, cx, cy, r) {
+  g.beginPath();
+  for (let i = 0; i < 6; i += 1) {
+    const a = Math.PI / 6 + (i * Math.PI) / 3;
+    if (i) g.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+    else g.moveTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+  }
+  g.closePath();
+}
+
+// The shield of the Defence mode: a translucent hexagon with a honeycomb. 'partial' adds stripes and
+// a gap (one corner is missing); 'ghost' is only a dashed outline: planned, not built.
+const shieldTexture = (hex, kind) =>
+  canvasTexture(256, 256, (g, w, h) => {
+    const cx = w / 2;
+    const cy = h / 2;
+    const R = 118;
+    g.clearRect(0, 0, w, h);
+    g.lineJoin = 'round';
+    if (kind === 'ghost') {
+      hexPath(g, cx, cy, R - 6);
+      g.fillStyle = rgba(hex, 0.07);
+      g.fill();
+      g.setLineDash([20, 14]);
+      g.strokeStyle = rgba(hex, 0.95);
+      g.lineWidth = 7;
+      g.stroke();
+      return;
+    }
+    hexPath(g, cx, cy, R);
+    g.save();
+    g.clip();
+    const rg = g.createRadialGradient(cx, cy, 8, cx, cy, R);
+    rg.addColorStop(0, rgba(hex, 0.1));
+    rg.addColorStop(0.72, rgba(hex, 0.24));
+    rg.addColorStop(1, rgba(hex, 0.6));
+    g.fillStyle = rg;
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = rgba(hex, 0.6);
+    g.lineWidth = 1.5;
+    const r = 17;
+    const dx = r * Math.sqrt(3);
+    for (let row = -1; row * r * 1.5 < h + r; row += 1) {
+      for (let col = -1; col * dx < w + dx; col += 1) {
+        hexPath(g, col * dx + (row % 2 ? dx / 2 : 0), row * r * 1.5, r);
+        g.stroke();
+      }
+    }
+    if (kind === 'partial') {
+      g.fillStyle = 'rgba(10,20,45,0.5)';
+      for (let i = -h; i < w + h; i += 28) {
+        g.beginPath();
+        g.moveTo(i, 0);
+        g.lineTo(i + 13, 0);
+        g.lineTo(i + 13 - h, h);
+        g.lineTo(i - h, h);
+        g.closePath();
+        g.fill();
+      }
+    }
+    g.restore();
+    hexPath(g, cx, cy, R - 4);
+    g.strokeStyle = rgba(hex, 0.98);
+    g.lineWidth = 8;
+    g.stroke();
+    hexPath(g, cx, cy, R - 19);
+    g.strokeStyle = rgba(hex, 0.5);
+    g.lineWidth = 2;
+    g.stroke();
+    if (kind === 'partial') {
+      // The gap: the upper right corner is broken out, with bright broken edges.
+      const pt = (a, k) => [cx + R * k * Math.cos(a), cy + R * k * Math.sin(a)];
+      const inner = pt(-Math.PI / 3, 0.3);
+      const a = pt(-Math.PI / 2 + 0.22, 1.2);
+      const b = pt(-Math.PI / 6 + 0.3, 1.2);
+      g.globalCompositeOperation = 'destination-out';
+      g.beginPath();
+      g.moveTo(...inner);
+      g.lineTo(...a);
+      g.lineTo(...b);
+      g.closePath();
+      g.fill();
+      g.globalCompositeOperation = 'source-over';
+      g.strokeStyle = 'rgba(255,236,190,0.95)';
+      g.lineWidth = 3.5;
+      g.beginPath();
+      g.moveTo(...pt(-Math.PI / 2 + 0.22, 0.94));
+      g.lineTo(...inner);
+      g.lineTo(...pt(-Math.PI / 6 + 0.3, 0.9));
+      g.stroke();
+    }
+  });
+
 function wordTexture(text, color, size) {
   const t = canvasTexture(1024, 128, (g, w, h) => {
     g.clearRect(0, 0, w, h);
@@ -199,6 +304,13 @@ export function createScene(opts) {
   controls.autoRotateSpeed = 0.55;
   // One finger sideways rotates; one finger up and down scrolls the page; two fingers zoom and pan.
   stage.style.touchAction = 'pan-y';
+  // The wheel scrolls the page. It zooms the model only with Ctrl or the meta key (a trackpad pinch
+  // arrives as Ctrl + wheel): other wheel events are stopped on the way down, before the controls.
+  const wheelHost = stage.parentNode;
+  const onWheel = (ev) => {
+    if (!ev.ctrlKey && !ev.metaKey && stage.contains(ev.target)) ev.stopPropagation();
+  };
+  wheelHost.addEventListener('wheel', onWheel, { capture: true, passive: true });
 
   scene.add(new THREE.HemisphereLight('#A9C0FF', '#0A214F', 1.1));
   const sun = new THREE.DirectionalLight('#FFFFFF', 1.6);
@@ -737,6 +849,245 @@ export function createScene(opts) {
     redSprites.push(s);
   }
 
+  // --- Defence mode: attacker, attack pulse, shield, ghost marker -----------------------------------
+  // One set of objects, reused for every defence; nothing is created while the mode runs.
+  const DEFS = C.security?.defences || [];
+  const SHIELD = 2.7;
+  const FRAGS = 14;
+  const T_LAUNCH = 0.8;
+  const T_TRAVEL = 1.5;
+  const T_HIT = T_LAUNCH + T_TRAVEL;
+  const T_BREAK = 1;
+  const T_LOOP = 5.6;
+  const defGroup = new THREE.Group();
+  defGroup.visible = false;
+  scene.add(defGroup);
+  const shieldMat = (map) =>
+    track(
+      new THREE.MeshBasicMaterial({
+        map: track(map),
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+  const shieldMats = {
+    proven: shieldMat(shieldTexture(COL.shield, 'full')),
+    partial: shieldMat(shieldTexture(COL.amber, 'partial')),
+    not_built: shieldMat(shieldTexture(COL.planned, 'ghost')),
+  };
+  const shield = new THREE.Mesh(track(new THREE.PlaneGeometry(1, 1)), shieldMats.proven);
+  shield.renderOrder = 4;
+  defGroup.add(shield);
+  const additive = (color, opacity) =>
+    track(
+      new THREE.SpriteMaterial({
+        map: glowTex,
+        color,
+        transparent: true,
+        opacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+  const shieldGlow = new THREE.Sprite(additive(COL.shield, 0));
+  shieldGlow.scale.set(SHIELD * 1.9, SHIELD * 1.9, 1);
+  defGroup.add(shieldGlow);
+  // Ripple: a hexagonal ring that runs outwards from the point of impact.
+  const rippleMat = track(
+    new THREE.MeshBasicMaterial({
+      color: COL.shield,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  const ripple = new THREE.Mesh(track(new THREE.RingGeometry(0.44, 0.5, 6)), rippleMat);
+  ripple.visible = false;
+  defGroup.add(ripple);
+  // The attacker: a red marker outside the platform, or a smaller one over an inside block.
+  const attacker = new THREE.Group();
+  const atkMesh = new THREE.Mesh(
+    track(new THREE.OctahedronGeometry(0.42)),
+    track(
+      new THREE.MeshStandardMaterial({
+        color: COL.attack,
+        emissive: COL.attack,
+        emissiveIntensity: 0.85,
+        roughness: 0.4,
+        flatShading: true,
+      }),
+    ),
+  );
+  attacker.add(atkMesh);
+  const atkGlow = new THREE.Sprite(additive(COL.attack, 0.65));
+  atkGlow.scale.set(2.3, 2.3, 1);
+  attacker.add(atkGlow);
+  defGroup.add(attacker);
+  const pulseHead = new THREE.Sprite(additive(COL.attack, 1));
+  defGroup.add(pulseHead);
+  // The path of the attack: a dashed red line with a fixed number of points.
+  const PATH_N = 40;
+  const pathGeo = track(new THREE.BufferGeometry());
+  pathGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((PATH_N + 1) * 3), 3));
+  pathGeo.setAttribute('lineDistance', new THREE.BufferAttribute(new Float32Array(PATH_N + 1), 1));
+  const pathLine = new THREE.Line(
+    pathGeo,
+    track(
+      new THREE.LineDashedMaterial({
+        color: COL.attack,
+        dashSize: 0.24,
+        gapSize: 0.16,
+        transparent: true,
+        opacity: 0.75,
+        depthWrite: false,
+      }),
+    ),
+  );
+  pathLine.frustumCulled = false;
+  defGroup.add(pathLine);
+  const defCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+  );
+  // Directions of the fragments, fixed (a small pseudo-random set, the same on every run).
+  const fragSeeds = [];
+  {
+    let seed = 11;
+    const rnd = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed / 2147483647) * 2 - 1;
+    };
+    for (let i = 0; i < FRAGS; i += 1) fragSeeds.push(new THREE.Vector3(rnd(), rnd(), rnd()).normalize());
+  }
+  const def = {
+    t0: 0,
+    T: 0,
+    p: 0,
+    hit: -1,
+    phase: -1,
+    status: 'proven',
+    auto: false,
+    origin: new THREE.Vector3(),
+    block: new THREE.Vector3(),
+    stop: new THREE.Vector3(),
+    normal: new THREE.Vector3(),
+    gap: new THREE.Vector3(),
+    frags: fragSeeds.map(() => new THREE.Vector3()),
+  };
+
+  /** Puts the attacker, the path and the shield in place for the current defence. */
+  function placeDefence() {
+    const d = DEFS[state.defence];
+    const at = nodes.get(d.at);
+    def.status = d.status;
+    // The centre of the block that stops the attack (the gateway is a ring above the border).
+    def.block.copy(at.group.position);
+    def.block.y += d.at === 'k_gateway' ? 1.35 : BLOCK.h / 2;
+    const inside = d.from !== 'outside';
+    if (inside) {
+      def.origin.copy(nodes.get(d.from).top);
+      def.origin.y += 0.8;
+    } else {
+      // The attacker hovers beyond the front wall of the platform, at the height of its target.
+      def.origin.set(Math.max(-RIM_X - 1.6, def.block.x - 4.2), def.block.y + 1.3, PLATFORM.d / 2 + 2.6);
+    }
+    def.normal.copy(def.origin).sub(def.block).normalize();
+    def.stop.copy(def.block).addScaledVector(def.normal, d.at === 'k_gateway' ? 1.9 : 1.5);
+    attacker.position.copy(def.origin);
+    attacker.scale.setScalar(inside ? 0.6 : 1);
+    shield.material = shieldMats[d.status];
+    shield.position.copy(def.stop);
+    shield.lookAt(def.origin);
+    shield.scale.setScalar(SHIELD);
+    shield.updateMatrixWorld();
+    def.gap.set(0.24, 0.27, 0).applyMatrix4(shield.matrixWorld);
+    shieldGlow.position.copy(def.stop);
+    shieldGlow.material.color.set(
+      d.status === 'proven' ? COL.shield : d.status === 'partial' ? COL.amber : COL.planned,
+    );
+    ripple.position.copy(def.stop);
+    ripple.quaternion.copy(shield.quaternion);
+    rippleMat.color.set(d.status === 'partial' ? COL.amber : COL.shield);
+    // An arc from the origin to the shield; between floors it bows out to the front of the model.
+    defCurve.v0.copy(def.origin);
+    defCurve.v2.copy(def.stop);
+    defCurve.v1.copy(def.origin).add(def.stop).multiplyScalar(0.5);
+    defCurve.v1.y += 0.9 + def.origin.distanceTo(def.stop) * 0.08;
+    if (inside && Math.abs(def.origin.y - def.stop.y) > 2)
+      defCurve.v1.z = Math.max(def.origin.z, def.stop.z) + 3.4;
+    const pos = pathGeo.attributes.position;
+    const dist = pathGeo.attributes.lineDistance;
+    let len = 0;
+    for (let i = 0; i <= PATH_N; i += 1) {
+      defCurve.getPoint(i / PATH_N, v3);
+      if (i) len += Math.hypot(v3.x - pos.getX(i - 1), v3.y - pos.getY(i - 1), v3.z - pos.getZ(i - 1));
+      pos.setXYZ(i, v3.x, v3.y, v3.z);
+      dist.setX(i, len);
+    }
+    pos.needsUpdate = true;
+    dist.needsUpdate = true;
+    // Fragments bounce back towards where the attack came from.
+    for (let i = 0; i < FRAGS; i += 1) {
+      def.frags[i].copy(fragSeeds[i]).addScaledVector(def.normal, 0.9).normalize();
+    }
+    def.t0 = performance.now();
+    def.phase = -1;
+    defGroup.visible = true;
+  }
+
+  /** One frame of the defence: the pulse on its path, the flash of the shield, the phase for the card. */
+  function updateDefence(now, dt) {
+    if (state.defence === null) return;
+    const since = (now - def.t0) / 1000;
+    def.T = reducedMotion ? T_HIT + 0.35 : since % T_LOOP;
+    const u = Math.min(1, Math.max(0, (def.T - T_LAUNCH) / T_TRAVEL));
+    def.p = u * u * (3 - 2 * u);
+    def.hit = def.T - T_HIT;
+    const ghost = def.status === 'not_built';
+    const fade = reducedMotion ? 1 : Math.min(1, since / 0.5);
+    const flash = !ghost && def.hit >= 0 ? Math.max(0, 1 - def.hit / 0.7) : 0;
+    attacker.rotation.y = now / 900;
+    atkMesh.position.y = reducedMotion ? 0 : Math.sin(now / 520) * 0.08;
+    // The pulse: it is gone once it breaks up; where nothing is built it stays at the ghost marker.
+    const flying = def.T >= T_LAUNCH && (def.hit < 0 || ghost || reducedMotion);
+    pulseHead.visible = flying;
+    if (flying) {
+      defCurve.getPoint(def.p, v3);
+      pulseHead.position.copy(v3);
+      const s = def.hit < 0 ? 1.25 : 1.05 + Math.sin(now / 180) * (reducedMotion ? 0 : 0.18);
+      pulseHead.scale.set(s, s, 1);
+    }
+    shield.material.opacity = fade * (ghost ? 0.9 : 0.66 + 0.34 * flash);
+    shield.scale.setScalar(SHIELD * (1 + 0.14 * flash * flash));
+    if (ghost && !reducedMotion) shield.rotateZ(dt * 0.28);
+    shieldGlow.material.opacity = ghost ? 0.1 : fade * 0.16 + 0.6 * flash;
+    const rip = !ghost && def.hit >= 0 && def.hit < 0.9;
+    ripple.visible = rip;
+    if (rip) {
+      const k = def.hit / 0.9;
+      ripple.scale.setScalar(SHIELD * (0.5 + 1.4 * k));
+      rippleMat.opacity = 0.85 * (1 - k);
+    }
+    // Which line of the card the animation is at: 0 the attack, 1 the defence, 2 the proof.
+    const phase = reducedMotion ? 2 : def.T < T_HIT ? 0 : def.T < T_HIT + 1.5 ? 1 : 2;
+    if (phase !== def.phase) {
+      def.phase = phase;
+      opts.onDefencePhase?.(phase);
+    }
+  }
+
+  function leaveDefence() {
+    if (state.defence === null) return;
+    state.defence = null;
+    defGroup.visible = false;
+    for (const o of defTags) o.el.classList.add('off');
+    controls.autoRotate = def.auto;
+  }
+
   // --- Layout -----------------------------------------------------------------------------------------
   let spacing = 3;
   let spreadOn = false;
@@ -770,6 +1121,7 @@ export function createScene(opts) {
     const cp = nodes.get('d_checkpoint').group.position;
     beacon.position.copy(cp);
     buildEdges();
+    if (state.defence !== null) placeDefence();
   }
 
   function edgeCurve(e) {
@@ -832,6 +1184,24 @@ export function createScene(opts) {
     labelsEl.appendChild(el);
     layerLabels.set(l.id, { el, w: 0, h: 0 });
   }
+  // Tags of the Defence mode: who attacks, and the status at the shield.
+  const defTags = ['dtag dtag-atk off', 'dtag dtag-st off'].map((cls) => {
+    const el = document.createElement('div');
+    el.className = cls;
+    el.innerHTML = '<i></i><span></span>';
+    labelsEl.appendChild(el);
+    return { el, text: el.querySelector('span'), w: 0, h: 0 };
+  });
+  function setDefenceLabels({ origin, status }) {
+    defTags[0].text.textContent = origin;
+    defTags[1].text.textContent = status;
+    defTags[1].el.className = `dtag dtag-st dtag-${def.status} off`;
+    for (const o of defTags) {
+      o.w = o.el.offsetWidth;
+      o.h = o.el.offsetHeight;
+    }
+    labelsDirty = true;
+  }
   function setLabels(nodeText, layerText) {
     for (const [id, o] of labels) {
       o.text.textContent = nodeText(id);
@@ -856,6 +1226,7 @@ export function createScene(opts) {
   const state = {
     selected: null,
     hovered: null,
+    defence: null,
     step: null,
     focus: null,
     status: null,
@@ -867,7 +1238,14 @@ export function createScene(opts) {
   let labelsDirty = true;
   let needsRender = true;
 
+  const NO_EDGES = new Set();
   function emphasis() {
+    if (state.defence !== null) {
+      const d = DEFS[state.defence];
+      const ns = new Set(d.nodeIds);
+      if (d.from !== 'outside') ns.add(d.from);
+      return { nodes: ns, edges: NO_EDGES };
+    }
     if (state.step !== null) {
       const s = C.journey[state.step];
       return { nodes: new Set(s.nodes), edges: new Set(s.edges) };
@@ -1034,6 +1412,45 @@ export function createScene(opts) {
     dir.normalize();
     flyTo(c.clone().add(dir.multiplyScalar(dist)), c, dur);
   }
+  const defBox = new THREE.Box3();
+  function frameDefence(dur = 1200) {
+    readSafe(false);
+    defBox.makeEmpty();
+    defBox.expandByPoint(def.origin).expandByPoint(def.stop).expandByPoint(def.block);
+    for (const id of DEFS[state.defence].nodeIds) {
+      const o = nodes.get(id);
+      defBox.expandByPoint(o.top).expandByPoint(o.group.position);
+    }
+    const c = new THREE.Vector3();
+    defBox.getCenter(c);
+    const size = new THREE.Vector3();
+    defBox.getSize(size);
+    const r = Math.max(5, size.length() * 0.56);
+    const { tv, th } = safeFov();
+    const half = Math.atan(Math.min(tv, th));
+    // When the whole path does not fit (a phone with the card open), the view moves towards the place
+    // where the attack is stopped: the shield and its verdict are what must be seen.
+    const need = (r / Math.sin(half)) * 0.95;
+    const cap = fitRadius * 1.3;
+    const dist = Math.min(cap, need);
+    if (need > cap) c.lerp(def.stop, Math.min(0.8, (1 - cap / need) * 1.6));
+    // Look across the path, a little from the attacker's side, so that the shield shows its face.
+    const h = new THREE.Vector3(def.stop.x - def.origin.x, 0, def.stop.z - def.origin.z);
+    let dir;
+    if (h.length() > 1.5) {
+      h.normalize();
+      const perp = new THREE.Vector3(h.z, 0, -h.x);
+      if (perp.z < 0 || (perp.z === 0 && perp.x < 0)) perp.negate();
+      dir = perp.multiplyScalar(0.75).addScaledVector(h, -0.55).normalize();
+      const el = 0.38;
+      dir.multiplyScalar(Math.cos(el)).setY(Math.sin(el));
+    } else {
+      dir = camera.position.clone().sub(controls.target).normalize();
+      dir.y = Math.max(0.32, Math.min(0.62, dir.y));
+      dir.normalize();
+    }
+    flyTo(c.clone().add(dir.multiplyScalar(dist)), c, dur);
+  }
   function resetView(dur = 900) {
     readSafe(false);
     const h = homeView();
@@ -1169,13 +1586,40 @@ export function createScene(opts) {
 
   function updateParticles(dt) {
     let i = 0;
-    const put = (p, scale, color) => {
+    const put = (p, scale, color, bright = 1) => {
       if (i >= MAX_P) return;
       m4.makeScale(scale, scale, scale).setPosition(p);
       particles.setMatrixAt(i, m4);
-      particles.setColorAt(i, tmpColor.set(color));
+      particles.setColorAt(i, tmpColor.set(color).multiplyScalar(bright));
       i += 1;
     };
+    if (state.defence !== null) {
+      const ghost = def.status === 'not_built';
+      // The attack pulse: a bright core and a short tail on its path.
+      if (def.T >= T_LAUNCH && (def.hit < 0 || ghost || reducedMotion)) {
+        for (let k = 0; k < 7; k += 1) {
+          const t = def.p - k * 0.034;
+          if (t < 0) break;
+          defCurve.getPoint(t, v3);
+          put(v3, 2.3 - k * 0.26, COL.attack, 1 - k * 0.12);
+        }
+      }
+      // It breaks up on the shield.
+      if (!ghost && def.hit >= 0 && def.hit < T_BREAK) {
+        const k = def.hit / T_BREAK;
+        const e = 1 - (1 - k) * (1 - k);
+        for (let f = 0; f < FRAGS; f += 1) {
+          v3.copy(def.stop).addScaledVector(def.frags[f], 0.25 + e * (1.3 + (f % 3) * 0.55));
+          put(v3, 1.3 * (1 - k * 0.6), COL.attack, 1 - k);
+        }
+      }
+      // Holds in part: a small part gets through the gap and reaches the block.
+      if (def.status === 'partial' && def.hit >= 0) {
+        const k = reducedMotion ? 1 : Math.min(1, def.hit / 0.9);
+        v3.lerpVectors(def.gap, def.block, k).addScaledVector(def.normal, k * 0.75);
+        put(v3, k < 1 ? 1.25 : 1.15 + Math.sin(time * 5) * 0.2, COL.attack, 0.9);
+      }
+    }
     for (const [id, o] of edges) {
       const e = o.e;
       if (!o.mesh.visible || e.kind === 'never' || e.status === 'planned' || id === 'b_redacted') continue;
@@ -1225,6 +1669,38 @@ export function createScene(opts) {
     // Labels never cover the page text, the legend or the buttons (boxes from getSafeArea).
     const placed = (safe.avoid || []).map((a) => ({ ...a }));
     const hits = (r) => placed.some((p) => r.l < p.r + 2 && r.r > p.l - 2 && r.t < p.b + 1 && r.b > p.t - 1);
+    if (state.defence !== null) {
+      // The verdict at the shield first; the attacker's tag steps aside when the two would overlap.
+      let vt = -1;
+      let vb = -1;
+      let vl = 0;
+      let vr = 0;
+      for (let k = 1; k >= 0; k -= 1) {
+        const o = defTags[k];
+        proj.copy(k ? def.stop : def.origin);
+        proj.y += k ? SHIELD * 0.56 : 0.7;
+        proj.project(camera);
+        if (proj.z > 1) {
+          o.el.classList.add('off');
+          continue;
+        }
+        const x = ((proj.x + 1) / 2) * width;
+        const y = ((1 - proj.y) / 2) * height;
+        const l = Math.max(4, Math.min(width - o.w - 4, x - o.w / 2));
+        let t = Math.max(52, y - o.h);
+        if (k) {
+          vt = t;
+          vb = t + o.h;
+          vl = l;
+          vr = l + o.w;
+        } else if (vb > 0 && l < vr + 4 && l + o.w > vl - 4 && t < vb + 3 && t + o.h > vt - 3) {
+          t = t >= vt ? vb + 4 : Math.max(52, vt - o.h - 4);
+        }
+        placed.push({ l, t, r: l + o.w, b: t + o.h });
+        o.el.classList.remove('off');
+        o.el.style.transform = `translate3d(${Math.round(l)}px, ${Math.round(t)}px, 0)`;
+      }
+    }
     const items = [];
     const camPos = camera.position;
     for (const [id, o] of labels) {
@@ -1372,6 +1848,7 @@ export function createScene(opts) {
     }
     controls.update(dt);
     if (state.selected) ring.material.opacity = 0.65 + 0.3 * Math.sin(now / 260);
+    updateDefence(now, dt);
     updateParticles(dt);
     if (labelsDirty || animating()) {
       updateLabels();
@@ -1406,6 +1883,7 @@ export function createScene(opts) {
       kick();
     },
     select(id) {
+      if (id) leaveDefence();
       state.selected = id;
       if (id) {
         state.focus = null;
@@ -1425,6 +1903,7 @@ export function createScene(opts) {
       kick();
     },
     step(index) {
+      leaveDefence();
       state.step = index;
       state.selected = null;
       state.focus = null;
@@ -1440,7 +1919,42 @@ export function createScene(opts) {
       }
       kick();
     },
+    /**
+     * Defence mode: shows defence `index` of content.security.defences with its attack; null leaves
+     * the mode. `labels` are the texts of the two tags: { origin, status }.
+     */
+    defence(index, labels) {
+      if (index === null) {
+        if (state.defence === null) return;
+        leaveDefence();
+        applyState();
+        resetView();
+        opts.onAutoRotate?.(controls.autoRotate);
+        kick();
+        return;
+      }
+      if (state.defence === null) {
+        def.auto = controls.autoRotate;
+        controls.autoRotate = false;
+      }
+      state.defence = index;
+      state.step = null;
+      state.selected = null;
+      state.focus = null;
+      if (spiralCount !== SPIRAL_BASE) setSpiral(SPIRAL_BASE, false);
+      placeDefence();
+      if (labels) setDefenceLabels(labels);
+      applyState();
+      frameDefence();
+      kick();
+    },
+    defenceLabels(labels) {
+      if (state.defence === null) return;
+      setDefenceLabels(labels);
+      kick();
+    },
     focus(idsToFocus) {
+      leaveDefence();
       state.focus = idsToFocus?.length ? idsToFocus : null;
       state.selected = null;
       applyState();
@@ -1475,8 +1989,11 @@ export function createScene(opts) {
       kick();
     },
     resetView() {
+      leaveDefence();
       state.selected = null;
       state.focus = null;
+      state.step = null;
+      if (spiralCount !== SPIRAL_BASE) setSpiral(SPIRAL_BASE, false);
       applyState();
       resetView();
       kick();
@@ -1492,6 +2009,7 @@ export function createScene(opts) {
       stage.removeEventListener('pointerdown', onDown);
       stage.removeEventListener('pointerup', onUp);
       stage.removeEventListener('pointermove', onMove);
+      wheelHost.removeEventListener('wheel', onWheel, { capture: true });
       controls.dispose();
       for (const o of edges.values()) o.mesh.geometry.dispose();
       if (spiralLink) spiralLink.geometry.dispose();

@@ -16,6 +16,8 @@ export const esc = (s) =>
 
 /** Builds the render context for one language. */
 export function makeCtx({ content, strings, what, lang, brand = null, builtOn = '' }) {
+  // An unknown language is the page's default language, never a silent switch to English.
+  if (!LANGS.includes(lang)) lang = content.meta.defaultLang;
   const li = Math.max(0, LANGS.indexOf(lang));
   // One text in the current language: [en, ru, kk], falling back to English.
   const pick = (a) => (Array.isArray(a) ? a[li] || a[0] : '');
@@ -27,8 +29,44 @@ export function makeCtx({ content, strings, what, lang, brand = null, builtOn = 
       v,
     );
   const k = (key) => pick(content.ui[key] || strings[key]);
+  // A unit in the form that fits the number: the string holds the forms, separated by "|" (English
+  // one|other, Russian one|few|many, Kazakh one form).
+  const rules = new Intl.PluralRules(lang === 'en' ? 'en' : 'ru');
+  const plural = (n, key) => {
+    const forms = k(key).split('|');
+    if (forms.length === 1) return forms[0];
+    const cat = rules.select(n);
+    if (forms.length === 2) return forms[cat === 'one' ? 0 : 1];
+    return forms[cat === 'one' ? 0 : cat === 'few' ? 1 : 2];
+  };
+  // "2026-12-13" as the language writes a date: 13 December 2026 in English, 13.12.2026 otherwise.
+  const date = (iso) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return lang === 'en'
+      ? new Intl.DateTimeFormat('en-GB', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        }).format(new Date(Date.UTC(y, m - 1, d)))
+      : `${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y}`;
+  };
   const srcById = new Map(content.sources.map((s) => [s.id, s]));
-  return { C: content, S: strings, W: what, lang, li, T: pick, num, k, brand, builtOn, srcById };
+  return {
+    C: content,
+    S: strings,
+    W: what,
+    lang,
+    li,
+    T: pick,
+    num,
+    k,
+    plural,
+    date,
+    brand,
+    builtOn,
+    srcById,
+  };
 }
 
 const ids = (src) => [...new Set((src || []).map(([id]) => id))];
@@ -49,12 +87,37 @@ export function srcLabel(ctx, s) {
 }
 
 /** "Sources: ADR 0007 · Decision 1–3; VERIFY.md · Commands". */
+/**
+ * A place in the security record for a page that is not in English. The record is English, so the
+ * names of its headings stay as it writes them, in quotation marks; the words between them ("checks
+ * DL-41 to DL-47") follow the language of the page.
+ */
+function secWhere(ctx, where) {
+  return where
+    .split('; ')
+    .map((part) => {
+      const checks = /^(checks?) (.+)$/.exec(part);
+      if (checks) {
+        const word = checks[1] === 'check' ? ctx.k('secCheckRef') : ctx.k('secChecksRef');
+        return esc(word.replace('{x}', checks[2].replace(/ to /g, '–')));
+      }
+      const at = part.indexOf(': ');
+      const head = at < 0 ? part : part.slice(0, at);
+      return `«<span lang="en">${esc(head)}</span>»${esc(at < 0 ? '' : part.slice(at))}`;
+    })
+    .join('; ');
+}
+
 export function srcNote(ctx, src, cls = 'src') {
   if (!src?.length) return '';
   const parts = src.map(([id, where]) => {
     const s = ctx.srcById.get(id);
     const label = esc(srcLabel(ctx, s));
-    const w = where ? ` <span class="where">· ${esc(where)}</span>` : '';
+    // Section references are quoted as the (English) documents write them.
+    let w = where ? ` <span class="where" lang="en">· ${esc(where)}</span>` : '';
+    if (where && id === 'secCheck' && ctx.lang !== 'en') {
+      w = ` <span class="where">· ${secWhere(ctx, where)}</span>`;
+    }
     return `<a href="#src-${esc(id)}">${label}</a>${w}`;
   });
   const word = src.length > 1 ? ctx.k('sources') : ctx.k('source');
@@ -79,6 +142,20 @@ const icon = {
   out: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11l6-6M6 5h5v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   dot: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
   home: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5L8 3l5.5 4.5V13h-11z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+  // Defence: a hexagonal shield, as in the 3D model. Full = proven, with a gap and stripes = holds in
+  // part, dashed outline = not built yet; the bolt is the attack.
+  shield:
+    '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6l5.5 3.2v6.4L8 14.4l-5.5-3.2V4.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+  proven:
+    '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6l5.5 3.2v6.4L8 14.4l-5.5-3.2V4.8z" fill="currentColor" fill-opacity=".22" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.4 8.2l1.9 1.9 3.4-3.9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  partial:
+    '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.6 13.5L8 14.4l-5.5-3.2V4.8L8 1.6l2.2 1.3M13.5 7.6v3.6l-1.3.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.6 9.6l4.2-4.2M6.4 11.2l3.4-3.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  not_built:
+    '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6l5.5 3.2v6.4L8 14.4l-5.5-3.2V4.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-dasharray="2.4 2"/></svg>',
+  bolt: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.2 1.5L3.5 9h3.6l-1 5.5L12.5 7H8.6z" fill="currentColor"/></svg>',
+  info: '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 7.2v4M8 4.8v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  alert:
+    '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l6.3 11.5H1.7z" fill="currentColor"/><path d="M8 6.4v3.3M8 11.5v.1" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></svg>',
 };
 
 // A bar with a 4 px rounded data end and a square end at the baseline: a rounded rect plus a square
@@ -100,7 +177,9 @@ const swatch = (cls) =>
   `<svg class="sw" width="12" height="12" aria-hidden="true"><rect class="${cls}" width="12" height="12" rx="3"/></svg>`;
 
 function tableDetails(ctx, head, rows) {
-  const th = head.map((h) => `<th scope="col">${esc(h)}</th>`).join('');
+  const th = head
+    .map((h) => `<th scope="col">${h ? esc(h) : `<span class="vh">${esc(ctx.k('rowHead'))}</span>`}</th>`)
+    .join('');
   const body = rows
     .map(
       (r) =>
@@ -157,7 +236,7 @@ function chartSpeech(ctx, ch) {
         const v = s.values[c.id];
         const y = si * rowH + (first ? 16 : 3);
         const tip = `${T(s.label)} · ${T(c.label)}: ${val(s, v)} ${unit}`;
-        g += `<g class="mk" tabindex="0" data-tip="${esc(tip)}"><rect class="hit" x="0" y="${y - (first ? 15 : 3)}" width="100%" height="${rowH}"/>`;
+        g += `<g class="mk" data-tip="${esc(tip)}"><rect class="hit" x="0" y="${y - (first ? 15 : 3)}" width="100%" height="${rowH}"/>`;
         if (first) g += `<text class="dl" x="0" y="${y - 4}">${esc(T(s.label).split(',')[0])}</text>`;
         g += bar(0, (v / max) * 100, y, 10, `s${si + 1}`);
         g += `<text class="v" x="${pct((v / max) * 100)}" dx="6" y="${y + 9}">${esc(val(s, v))}</text></g>`;
@@ -177,7 +256,7 @@ function chartSpeech(ctx, ch) {
     ch.series.map((s) => [T(s.label), ...ch.categories.map((c) => val(s, s.values[c.id]))]),
   );
   const take = ctx.C.features.find((f) => f.id === 'stt_risk');
-  return `<figure class="chart" id="chart-speech" ${dataSrc([...ch.src, ...ch.series.flatMap((s) => s.src), ...take.src])}>${chartHead(ctx, ch)}
+  return `<figure class="chart wide narrow-plot" id="chart-speech" ${dataSrc([...ch.src, ...ch.series.flatMap((s) => s.src), ...take.src])}>${chartHead(ctx, ch)}
 <p class="take">${esc(T(take.hook))}</p>
 <ul class="legend">${legend}</ul>
 <div class="plot" role="img" aria-label="${esc(`${T(ch.title)}. ${alt}.`)}">${groups}${axis(ticks, max, (v) => num(v), esc(ctx.k('werAxis')))}</div>
@@ -187,8 +266,9 @@ ${srcNote(ctx, [...ch.series.flatMap((s) => s.src), ...ch.src])}</figure>`;
 
 function chartTime(ctx, ch) {
   const { T, num } = ctx;
-  const max = 500;
-  const ticks = [0, 100, 200, 300, 400, 500];
+  // The scale ends above the longest bar, so that its value label fits inside the plot on a phone.
+  const max = 600;
+  const ticks = [0, 200, 400, 600];
   const min = ctx.k('unitMin');
   const segs = ch.segments;
   const legend = segs
@@ -203,7 +283,7 @@ function chartTime(ctx, ch) {
       bars.forEach((b, bi) => {
         const y = bi * rowH + 16;
         const tip = `${T(g.label)} — ${T(b.label)}: ${segs.map((s) => `${T(s.label)} ${num(b.values[s.id])} ${min}`).join(', ')}; ${ctx.k('total').toLowerCase()} ${num(b.total)} ${min}`;
-        svg += `<g class="mk" tabindex="0" data-tip="${esc(tip)}"><rect class="hit" x="0" y="${y - 16}" width="100%" height="${rowH}"/><text class="dl" x="0" y="${y - 4}">${esc(T(b.label))}</text>`;
+        svg += `<g class="mk" data-tip="${esc(tip)}"><rect class="hit" x="0" y="${y - 16}" width="100%" height="${rowH}"/><text class="dl" x="0" y="${y - 4}">${esc(T(b.label))}</text>`;
         let x = 0;
         const parts = segs.filter((s) => b.values[s.id] > 0);
         parts.forEach((s, pi) => {
@@ -313,7 +393,7 @@ function chartData(ctx, ch) {
     })
     .join('');
   return `<figure class="chart wide" id="chart-data" ${dataSrc([...ch.src, ...ch.flows.flatMap((f) => f.src)])}>${chartHead(ctx, ch)}
-<div class="tbl-wrap"><table class="matrix"><caption class="vh">${esc(T(ch.title))}</caption><thead><tr><td></td>${head}</tr></thead><tbody>${rows}</tbody></table></div>
+<div class="tbl-wrap"><table class="matrix"><caption class="vh">${esc(T(ch.title))}</caption><thead><tr><th scope="col"><span class="vh">${esc(ctx.k('rowHead'))}</span></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
 <h4>${esc(ctx.k('flowsTitle'))}</h4>
 <ul class="flows">${flows}</ul>
 <p class="note">${esc(T(ch.note))}</p>
@@ -333,7 +413,7 @@ function chartQuality(ctx, ch) {
     .map((p, i) => {
       const w = (p.value / f.found) * 100;
       const tip = `${T(p.label)}: ${num(p.value)} / ${num(f.found)}`;
-      return `<g class="mk" tabindex="0" data-tip="${esc(tip)}"><rect class="seg seg-${esc(p.id)}" x="${pct(f.parts.slice(0, i).reduce((a, q) => a + (q.value / f.found) * 100, 0))}" y="0" width="${pct(w)}" height="28" rx="4"/><text class="in in-${esc(p.id)}" x="${pct(f.parts.slice(0, i).reduce((a, q) => a + (q.value / f.found) * 100, 0))}" dx="8" y="19">${num(p.value)}</text></g>`;
+      return `<g class="mk" data-tip="${esc(tip)}"><rect class="seg seg-${esc(p.id)}" x="${pct(f.parts.slice(0, i).reduce((a, q) => a + (q.value / f.found) * 100, 0))}" y="0" width="${pct(w)}" height="28" rx="4"/><text class="in in-${esc(p.id)}" x="${pct(f.parts.slice(0, i).reduce((a, q) => a + (q.value / f.found) * 100, 0))}" dx="8" y="19">${num(p.value)}</text></g>`;
     })
     .join('');
   // 2 px surface gap between the two blocks.
@@ -374,14 +454,14 @@ function chartMeter(ctx, ch) {
     const next = ch.bands[i + 1];
     const end = next ? next.from : ch.total.max;
     const w = ((end - b.from) / span) * 100;
-    bandSvg += `<g class="mk" tabindex="0" data-tip="${esc(`${T(b.label)}: ${num(b.from)}–${num(b.to)}`)}"><rect class="b${i + 1}" x="${pct(x)}" y="0" width="${pct(w)}" height="16" rx="${i === 0 || !next ? 4 : 0}"/></g>`;
+    bandSvg += `<g class="mk" data-tip="${esc(`${T(b.label)}: ${num(b.from)}–${num(b.to)}`)}"><rect class="b${i + 1}" x="${pct(x)}" y="0" width="${pct(w)}" height="16" rx="${i === 0 || !next ? 4 : 0}"/></g>`;
     if (i > 0) bandSvg += `<line class="gap" x1="${pct(x)}" x2="${pct(x)}" y1="0" y2="16"/>`;
   });
   const tickVals = [ch.total.min, ...ch.bands.slice(1).map((b) => b.from), ch.total.max];
   const bandNames = ch.bands
     .map((b, i) => {
       const end = ch.bands[i + 1] ? ch.bands[i + 1].from : ch.total.max;
-      return `<span style="width:${pct(((end - b.from) / span) * 100)}">${esc(T(b.label))}</span>`;
+      return `<span data-w="${Math.round(((end - b.from) / span) * 100)}">${esc(T(b.label))}</span>`;
     })
     .join('');
   const alt = `${T(ch.total.label)}. ${ch.bands.map((b) => `${T(b.label)} ${num(b.from)}–${num(b.to)}`).join(', ')}`;
@@ -397,6 +477,213 @@ function chartMeter(ctx, ch) {
 </div>
 <p class="note">${esc(T(ch.note))}</p>
 ${srcNote(ctx, ch.src)}</figure>`;
+}
+
+// --- Security: "How it is protected" and the Defence cards ---------------------------------------
+
+const ST_KEY = { proven: 'stProven', partial: 'stPartial', not_built: 'stNotBuilt' };
+
+/** Status of a defence as a badge: shape, word and (for what is not built) the stage it comes in. */
+export function defBadge(ctx, d) {
+  const stage = d.stage === undefined ? '' : ` · ${esc(ctx.k('stageWord'))} ${ctx.num(d.stage)}`;
+  return `<span class="dbadge db-${esc(d.status)}">${icon[d.status]}${esc(ctx.k(ST_KEY[d.status]))}${stage}</span>`;
+}
+
+/** Short status text for the label over the shield in the 3D model. */
+export function defStatusText(ctx, d) {
+  return `${ctx.k(ST_KEY[d.status])}${d.stage === undefined ? '' : ` · ${ctx.k('stageWord')} ${ctx.num(d.stage)}`}`;
+}
+
+// Attack -> what is still open (when something is) -> defence -> proof, the same in the model's card
+// and in the one-pager. The limit stands right under the attack so that it is read first: on a phone
+// the card over the model shows only its first rows without scrolling.
+function defFlow(ctx, d, h) {
+  const { T } = ctx;
+  const row = (cls, ic, key, text) =>
+    `<div class="df ${cls}"><span class="df-k">${ic}${esc(ctx.k(key))}</span><p>${esc(text)}</p></div>`;
+  return `<${h} class="df-threat" id="${h === 'h2' ? 'dc-title' : `def-${esc(d.id)}-h`}" tabindex="-1"><span class="df-k">${icon.bolt}${esc(ctx.k('secThreat'))}</span>${esc(T(d.threat))}</${h}>
+${d.limit ? row('df-l', icon.warn, 'secLimit', T(d.limit)) : ''}
+${row('df-d', icon.shield, 'secDefence', T(d.defence))}
+${row('df-p', icon.check, 'secProof', T(d.proof))}`;
+}
+
+/** The fixed line of the Defence card: every status in it comes from an internal check. */
+export function renderDefenceNote(ctx) {
+  return esc(ctx.T(ctx.C.security.cardNote.text));
+}
+
+/** The body of the Defence card over the model (and over the flat diagram without WebGL). */
+export function renderDefence(ctx, index) {
+  const d = ctx.C.security.defences[index];
+  if (!d) return '';
+  return `<div class="dc-in" ${dataSrc(d.src)}><div class="dc-st">${defBadge(ctx, d)}</div>
+${defFlow(ctx, d, 'h2')}
+${srcNote(ctx, d.src)}</div>`;
+}
+
+// Which numbers of content.security.numbers stand together: the first is the headline of its tile.
+const NUM_TILES = [
+  [
+    'checks_run',
+    'checks_passed',
+    'checks_partial',
+    'checks_failed',
+    'checks_not_built',
+    'checks_not_applicable',
+  ],
+  ['findings_total', 'findings_high', 'findings_medium', 'findings_low', 'findings_info'],
+  ['packages_audited', 'advisories_found'],
+  ['tamper_attempts_tried', 'tamper_attempts_detected'],
+  ['security_tests_run', 'security_tests_passed'],
+];
+
+// Results of a check, in the order of the stacked bars. Colour is never alone: stripes, a cross-hatch,
+// a dashed ghost and a dotted outline repeat it, and every row carries its numbers as text.
+const RESULTS = [
+  ['pass', 'resPass', ''],
+  ['partial', 'resPartial', ' fill="url(#rs-stripe)"'],
+  ['fail', 'resFail', ' fill="url(#rs-cross)"'],
+  ['notBuilt', 'resNotBuilt', ''],
+  ['notApplicable', 'resNotApplicable', ''],
+];
+const RS_DEFS =
+  '<svg class="defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><pattern id="rs-stripe" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="rp-partial" width="6" height="6"/><rect class="rp-ink" width="2" height="6"/></pattern><pattern id="rs-cross" width="5" height="5" patternUnits="userSpaceOnUse"><rect class="rp-fail" width="5" height="5"/><path class="rp-x" d="M0 0L5 5M5 0L0 5"/></pattern></defs></svg>';
+
+function chartSecurity(ctx) {
+  const { T, num, C } = ctx;
+  const areas = C.security.areas;
+  const total = (a) => RESULTS.reduce((n, [id]) => n + a[id], 0);
+  const max = Math.max(...areas.map(total));
+  const H = 16;
+  const rows = areas
+    .map((a) => {
+      const sum = total(a);
+      const parts = RESULTS.filter(([id]) => a[id] > 0);
+      let x = 0;
+      let svg = '';
+      parts.forEach(([id, key, fill], pi) => {
+        const w = (a[id] / max) * 100;
+        const last = pi === parts.length - 1;
+        const tip = `${T(a.label)} · ${ctx.k(key)}: ${num(a[id])} ${ctx.k('of')} ${num(sum)}`;
+        const cls = `rs rs-${id}`;
+        svg += `<g class="mk" data-tip="${esc(tip)}"><rect class="hit" x="${pct(x)}" y="0" width="${pct(w)}" height="${H + 8}"/>`;
+        // Outlined results (not built, not applicable) are one rounded ghost; filled ones get a rounded
+        // data end only where the bar ends.
+        const ghost = id === 'notBuilt' || id === 'notApplicable';
+        svg += ghost
+          ? `<rect class="${cls}" x="${pct(x)}" y="5" width="${pct(w)}" height="${H - 2}" rx="4"/>`
+          : last
+            ? `<rect class="${cls}"${fill} x="${pct(x)}" y="4" width="${pct(w)}" height="${H}" rx="4"/><rect class="${cls}"${fill} x="${pct(x)}" y="4" width="${pct(w / 2)}" height="${H}"/>`
+            : `<rect class="${cls}"${fill} x="${pct(x)}" y="4" width="${pct(w)}" height="${H}"/>`;
+        svg += '</g>';
+        x += w;
+        // 2 px surface gap between segments.
+        if (!last) svg += `<line class="gap" x1="${pct(x)}" x2="${pct(x)}" y1="4" y2="${H + 4}"/>`;
+      });
+      const key = parts
+        .map(
+          ([id, k]) =>
+            `<li><span class="rsw rsw-${id}" aria-hidden="true"></span><b>${num(a[id])}</b> ${esc(ctx.k(k))}</li>`,
+        )
+        .join('');
+      return `<div class="grp sgrp" ${dataSrc(a.src)}><div class="grp-l"><span>${esc(T(a.label))}</span><span class="sg-t">${num(sum)} ${esc(ctx.plural(sum, 'unitChecks'))}</span></div><svg class="bars sbar" width="100%" height="${H + 8}" aria-hidden="true">${svg}</svg><ul class="skey">${key}</ul></div>`;
+    })
+    .join('');
+  const alt = areas
+    .map(
+      (a) =>
+        `${T(a.label)}: ${num(total(a))} — ${RESULTS.filter(([id]) => a[id] > 0)
+          .map(([id, k]) => `${ctx.k(k)} ${num(a[id])}`)
+          .join(', ')}`,
+    )
+    .join('; ');
+  const table = tableDetails(
+    ctx,
+    [ctx.k('areaWord'), ...RESULTS.map(([, k]) => ctx.k(k)), ctx.k('total')],
+    areas.map((a) => [T(a.label), ...RESULTS.map(([id]) => num(a[id])), num(total(a))]),
+  );
+  const src = areas[0].src;
+  return `<figure class="chart wide" id="chart-security" ${dataSrc(src)}><figcaption class="ch-head"><div class="badges">${tagChip(ctx, 'measured')}</div><h3>${esc(ctx.k('secChartTitle'))}</h3><p class="ch-sub">${esc(ctx.k('secChartSub'))}</p></figcaption>
+${RS_DEFS}
+<div class="plot" role="img" aria-label="${esc(`${ctx.k('secChartTitle')}. ${alt}.`)}">${rows}</div>${table}
+${srcNote(ctx, src)}</figure>`;
+}
+
+const SEV = {
+  high: ['sevHigh', 'alert'],
+  medium: ['sevMedium', 'warn'],
+  low: ['sevLow', 'dot'],
+  info: ['sevInfo', 'info'],
+};
+
+function sectionSecurity(ctx) {
+  const { T, C, num } = ctx;
+  const S = C.security;
+  const byId = new Map(S.numbers.map((n) => [n.id, n]));
+  const tiles = NUM_TILES.map((ids) => {
+    const [main, ...parts] = ids.map((id) => byId.get(id));
+    const li = parts
+      .map(
+        (n) =>
+          `<li><b data-num="${esc(n.id)}">${num(n.value)}</b><span class="vh"> ${esc(ctx.plural(n.value, n.unit))}</span> <span>${esc(T(n.label))}</span></li>`,
+      )
+      .join('');
+    const src = [main, ...parts].flatMap((n) => n.src);
+    const uniq = src.filter((p, i) => src.findIndex((q) => q[0] === p[0] && q[1] === p[1]) === i);
+    return `<div class="snum" role="listitem" ${dataSrc(uniq)}><p class="sn-v"><b data-num="${esc(main.id)}">${num(main.value)}</b> <small>${esc(ctx.plural(main.value, main.unit))}</small></p><div class="sn-b"><p class="sn-l">${esc(T(main.label))}</p><ul class="sn-parts">${li}</ul>${srcNote(ctx, uniq, 'src src-s')}</div></div>`;
+  }).join('');
+  const count = (st) => S.defences.filter((d) => d.status === st).length;
+  const tally = ['proven', 'partial', 'not_built']
+    .map(
+      (st) =>
+        `<li><span class="dbadge db-${st}">${icon[st]}${esc(ctx.k(ST_KEY[st]))}</span> <b>${num(count(st))}</b></li>`,
+    )
+    .join('');
+  const label = (id) => T(C.nodes.find((n) => n.id === id).label);
+  const cards = S.defences
+    .map(
+      (d, i) =>
+        `<article class="dcard dcard-${esc(d.status)}" id="def-${esc(d.id)}" aria-labelledby="def-${esc(d.id)}-h" ${dataSrc(d.src)}><div class="dc-st"><span class="dc-n" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span>${defBadge(ctx, d)}</div>
+${defFlow(ctx, d, 'h4')}
+<p class="dc-blocks"><span class="df-k">${esc(ctx.k('secBlocks'))}</span> ${d.nodeIds.map((id) => `<a href="#node-${esc(id)}">${esc(label(id))}</a>`).join(', ')}</p>
+<div class="feat-foot">${srcNote(ctx, d.src, 'src src-s')}<button type="button" class="link-btn" data-defence="${i}" hidden>${esc(ctx.k('showOnModel'))}</button></div></article>`,
+    )
+    .join('');
+  const opens = S.openItems
+    .map((o) => {
+      const [key, ic] = SEV[o.severity];
+      return `<li class="op op-${esc(o.severity)}" ${dataSrc(o.src)}><span class="sev sev-${esc(o.severity)}"><span class="vh">${esc(ctx.k('severityWord'))}: </span>${icon[ic]}${esc(ctx.k(key))}</span><div><p>${esc(T(o.text))}</p><p class="op-when"><b>${esc(ctx.k('secWhen'))}:</b> ${esc(T(o.when))}</p>${srcNote(ctx, o.src, 'src src-s')}</div></li>`;
+    })
+    .join('');
+  const rec = ctx.srcById.get('secCheck');
+  return `<section class="sec" id="security" aria-labelledby="security-h" ${dataSrc(S.summary.src)}><div class="wrap">
+<h2 id="security-h">${esc(ctx.k('secTitle'))}</h2>
+<p class="sec-warn" ${dataSrc(S.disclaimer.src)}>${icon.info}<span>${esc(T(S.disclaimer.text))}</span></p>
+<p class="lede sec-sum">${esc(T(S.summary.text))}</p>
+<p class="sec-meta">${esc(ctx.k('secCheckedOn'))}: ${esc(ctx.date(S.checkedOn))} · ${esc(ctx.k('secTree'))}: ${esc(ctx.k('commit'))} <code>${esc(S.commit)}</code> · ${esc(ctx.k('secRecord'))}: <a href="#src-secCheck"><code>${esc(rec.path)}</code></a></p>
+<h3 class="sec-h3">${esc(ctx.k('secNumbers'))}</h3>
+<div class="snums" role="list">${tiles}</div>
+<div class="charts">${chartSecurity(ctx)}</div>
+<h3 class="sec-h3">${esc(ctx.k('secDefencesTitle'))}</h3><p class="sec-sub">${esc(ctx.k('secDefencesSub'))}</p>
+<ul class="dtally">${tally}</ul>
+<div class="dcards">${cards}</div>
+<h3 class="sec-h3">${esc(ctx.k('secOpenTitle'))}</h3><p class="sec-sub">${esc(ctx.k('secOpenSub'))}</p>
+<ul class="opens">${opens}</ul>
+${srcNote(ctx, [...S.summary.src, ...S.disclaimer.src])}
+</div></section>`;
+}
+
+/** Widths of the band names of the Tema-meter chart, as CSS (build.mjs adds it to the stylesheet). */
+export function bandCss(content) {
+  const ch = content.charts.find((c) => c.id === 'meter');
+  const span = ch.total.max - ch.total.min;
+  const widths = new Set(
+    ch.bands.map((b, i) => {
+      const end = ch.bands[i + 1] ? ch.bands[i + 1].from : ch.total.max;
+      return Math.round(((end - b.from) / span) * 100);
+    }),
+  );
+  return [...widths].map((w) => `.band-names span[data-w='${w}']{width:${w}%}`).join('\n');
 }
 
 const CHARTS = {
@@ -438,9 +725,9 @@ function sectionFeatures(ctx) {
       (f, i) =>
         `<article class="feat" id="feat-${esc(f.id)}" ${dataSrc(f.src)}><div class="feat-top"><span class="feat-n" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span>${statusChip(ctx, f.status)}</div>
 <h3>${esc(T(f.title))}</h3><p class="hook">${esc(T(f.hook))}</p>
-<div class="proof"><span class="lbl">${esc(ctx.k('proof'))}</span><p>${esc(T(f.proof))}</p></div>
+<div class="proof"><span class="df-k">${esc(ctx.k('proof'))}</span><p>${esc(T(f.proof))}</p></div>
 <details class="more"><summary>${esc(ctx.k('details'))}</summary><p>${esc(T(f.text))}</p></details>
-<div class="limit"><span class="lbl">${esc(ctx.k('limit'))}</span><p>${esc(T(f.limit))}</p></div>
+<div class="limit"><span class="df-k">${esc(ctx.k('limit'))}</span><p>${esc(T(f.limit))}</p></div>
 <div class="feat-foot">${srcNote(ctx, f.src, 'src src-s')}<button type="button" class="link-btn" data-feature="${esc(f.id)}" hidden>${esc(ctx.k('showOnModel'))}</button></div></article>`,
     )
     .join('');
@@ -499,9 +786,21 @@ function sectionText(ctx) {
       return `<div class="tl"><h3>${esc(T(l.label))}<span>${esc(T(l.sub))}</span></h3><ul class="nodes">${nodes}</ul></div>`;
     })
     .join('');
+  // The Defence mode of the model as text: each attack, its status and the blocks it concerns.
+  const label = (id) => T(C.nodes.find((n) => n.id === id).label);
+  const defs = C.security.defences
+    .map(
+      (d, i) =>
+        `<li ${dataSrc(d.src)}><details><summary><span class="nd-l">${esc(T(d.threat))}</span>${defBadge(ctx, d)}</summary>
+<p class="nd-role">${esc(T(d.defence))}</p>
+<p class="nd-meta">${esc(ctx.k('secBlocks'))}: ${d.nodeIds.map((id) => `<a href="#node-${esc(id)}">${esc(label(id))}</a>`).join(', ')} · <a href="#def-${esc(d.id)}">${esc(ctx.k('secProof'))}</a></p>
+<div class="js-foot">${srcNote(ctx, d.src, 'src src-s')}<button type="button" class="link-btn" data-defence="${i}" hidden>${esc(ctx.k('showOnModel'))}</button></div></details></li>`,
+    )
+    .join('');
+  const defence = `<div class="tl tl-def"><h3>${esc(ctx.k('secTextTitle'))}<span>${esc(ctx.k('secTextSub'))}</span></h3><ul class="nodes">${defs}</ul></div>`;
   return `<section class="sec" id="text-version" aria-labelledby="text-h"><div class="wrap">
 <h2 id="text-h">${esc(ctx.k('textVersion'))}</h2><p class="sec-sub">${esc(ctx.k('textVersionSub'))}</p>
-<div class="tlayers" aria-label="${esc(ctx.k('ariaNodeList'))}">${layers}</div></div></section>`;
+<div class="tlayers" aria-label="${esc(ctx.k('ariaNodeList'))}">${layers}${defence}</div></div></section>`;
 }
 
 function sectionSources(ctx) {
@@ -513,7 +812,9 @@ function sectionSources(ctx) {
           ? `<code>${esc(ctx.k('commit'))} ${esc(s.commit)}</code>`
           : `<code>${esc(s.path)}</code>`;
       const via = s.via ? ` · ${esc(ctx.k('via'))} <code>${esc(s.via)}</code>` : '';
-      return `<li id="src-${esc(s.id)}"><b>${esc(s.title)}</b><span>${where} · ${esc(s.date)}${via}</span></li>`;
+      const m = /^(checked )?(\d{4}-\d{2}-\d{2})$/.exec(s.date);
+      const when = m ? `${m[1] ? `${ctx.k('checked')} ` : ''}${ctx.date(m[2])}` : s.date;
+      return `<li id="src-${esc(s.id)}"><b lang="en">${esc(s.title)}</b><span>${where} · ${esc(when)}${via}</span></li>`;
     })
     .join('');
   return `<section class="sec" id="sources" aria-labelledby="sources-h" data-meta><div class="wrap">
@@ -542,6 +843,7 @@ export function renderMain(ctx) {
   return [
     sectionWhat(ctx),
     sectionFeatures(ctx),
+    sectionSecurity(ctx),
     sectionJourney(ctx),
     sectionCharts(ctx),
     sectionPrinciples(ctx),
@@ -649,7 +951,7 @@ export function renderLegend(ctx) {
   ]
     .map(([kind, key]) => `<li><span class="ln ln-${kind}" aria-hidden="true"></span>${esc(ctx.k(key))}</li>`)
     .join('');
-  return `<div class="lg-sec" data-src="roadmap"><h3>${esc(ctx.k('legendStatus'))}</h3><ul>${st}</ul></div><div class="lg-sec"><h3>${esc(ctx.k('legendEdges'))}</h3><ul>${ek}</ul></div><p class="lg-note">${esc(ctx.k('zoneNote'))}</p>`;
+  return `<div class="lg-sec" data-src="roadmap"><h2 class="lg-h">${esc(ctx.k('legendStatus'))}</h2><ul>${st}</ul></div><div class="lg-sec"><h2 class="lg-h">${esc(ctx.k('legendEdges'))}</h2><ul>${ek}</ul></div><p class="lg-note">${esc(ctx.k('zoneNote'))}</p>`;
 }
 
 export function renderHero(ctx) {
@@ -673,8 +975,10 @@ export function renderHero(ctx) {
 <div class="legend-box"><div id="legend">${renderLegend(ctx)}</div><p class="hint" id="hint">${dk(ctx, 'dragHint')}</p></div>
 <div class="journey-card" id="jcard" hidden aria-live="polite"><div class="jc-top"><span class="jc-step" id="jc-step"></span><button type="button" class="icon-btn" id="jc-close" data-ka="exitJourney" aria-label="${esc(ctx.k('exitJourney'))}">${icon.cross}</button></div><h2 class="jc-title" id="jc-title"></h2><p class="jc-cap" id="jc-cap"></p><div class="jc-src" id="jc-src"></div>
 <div class="jc-ctrl" role="group" aria-label="${esc(ctx.k('ariaJourney'))}" data-ka="ariaJourney"><button type="button" class="icon-btn" id="jc-prev" data-ka="prev" aria-label="${esc(ctx.k('prev'))}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="icon-btn" id="jc-play" data-ka="pause" aria-label="${esc(ctx.k('pause'))}"></button><button type="button" class="icon-btn" id="jc-next" data-ka="next" aria-label="${esc(ctx.k('next'))}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="jc-dots" id="jc-dots" aria-hidden="true"></div></div></div>
-<div class="controls" id="controls"><button type="button" class="btn-play" id="play"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3l8 5-8 5z" fill="currentColor"/></svg>${dk(ctx, 'play')}</button><button type="button" class="btn-ghost" id="view-btn" aria-expanded="false" aria-controls="view-panel"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5l6-3 6 3-6 3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>${dk(ctx, 'view')}</button><button type="button" class="icon-btn btn-ghost" id="reset" data-ka="resetView" aria-label="${esc(ctx.k('resetView'))}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
-<div class="view-panel" id="view-panel" hidden><div class="vp-sec"><h3 data-k="layers">${esc(ctx.k('layers'))}</h3><div class="chips" id="layer-chips"></div></div><div class="vp-sec"><h3 data-k="filterStatus">${esc(ctx.k('filterStatus'))}</h3><div class="chips" id="status-chips"></div></div><div class="vp-sec"><div class="chips" id="toggle-chips"></div></div></div>
+<div class="journey-card defence-card" id="dcard" hidden><div class="jc-top"><div class="dc-head"><span class="jc-step" id="dc-step" aria-live="polite"></span><p class="dc-note" id="dc-note" ${dataSrc(ctx.C.security.cardNote.src)}>${renderDefenceNote(ctx)}</p></div><button type="button" class="icon-btn" id="dc-close" data-ka="exitDefence" aria-label="${esc(ctx.k('exitDefence'))}">${icon.cross}</button></div><div class="dc-scroll"><div class="dc-body" id="dc-body" aria-live="polite"></div><button type="button" class="dc-more" id="dc-more" hidden>${dk(ctx, 'moreBelow')}<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<div class="jc-ctrl" role="group" aria-label="${esc(ctx.k('ariaDefence'))}" data-ka="ariaDefence"><button type="button" class="icon-btn" id="dc-prev" data-ka="prevDefence" aria-label="${esc(ctx.k('prevDefence'))}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="icon-btn" id="dc-play" data-ka="playDefence" aria-label="${esc(ctx.k('playDefence'))}"></button><button type="button" class="icon-btn" id="dc-next" data-ka="nextDefence" aria-label="${esc(ctx.k('nextDefence'))}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="jc-dots dc-dots" id="dc-dots" aria-hidden="true"></div></div></div>
+<div class="controls" id="controls"><button type="button" class="btn-play" id="play"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3l8 5-8 5z" fill="currentColor"/></svg><span class="lb-long" data-k="play">${esc(ctx.k('play'))}</span><span class="lb-short" data-k="playShort" aria-hidden="true">${esc(ctx.k('playShort'))}</span></button><button type="button" class="btn-ghost btn-defence" id="defence-btn">${icon.shield}${dk(ctx, 'defence')}</button><button type="button" class="btn-ghost" id="view-btn" data-ka="view" aria-label="${esc(ctx.k('view'))}" aria-expanded="false" aria-controls="view-panel"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5l6-3 6 3-6 3zM2 8.5l6 3 6-3M2 11.5l6 3 6-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span class="lb-view" data-k="view">${esc(ctx.k('view'))}</span></button><button type="button" class="icon-btn btn-ghost" id="reset" data-ka="resetView" aria-label="${esc(ctx.k('resetView'))}"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+<div class="view-panel" id="view-panel" hidden><div class="vp-sec"><h2 class="lg-h" data-k="layers">${esc(ctx.k('layers'))}</h2><div class="chips" id="layer-chips"></div></div><div class="vp-sec"><h2 class="lg-h" data-k="filterStatus">${esc(ctx.k('filterStatus'))}</h2><div class="chips" id="status-chips"></div></div><div class="vp-sec"><div class="chips" id="toggle-chips"></div></div></div>
 <a class="cue" href="#what"><span data-k="scrollCue">${esc(ctx.k('scrollCue'))}</span><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
 </div>
 <aside class="sheet" id="sheet" role="dialog" aria-modal="false" aria-labelledby="sheet-title" hidden><button type="button" class="icon-btn sh-close" id="sheet-close" data-ka="close" aria-label="${esc(ctx.k('close'))}">${icon.cross}</button><div id="sheet-body"></div></aside>

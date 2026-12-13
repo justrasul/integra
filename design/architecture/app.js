@@ -1,28 +1,40 @@
-// Browser entry of the architecture page: language switch, the 3D model, the journey, the node sheet,
-// the view panel, chart tooltips and the links from the one-pager to the model. The page is fully
+// Browser entry of the architecture page: language switch, the 3D model, the journey, the Defence
+// mode, the node sheet, the view panel, chart tooltips and the links from the one-pager to the model. The page is fully
 // rendered by build.mjs (Russian by default); this file re-renders it with the same functions from
 // page.js when the reader picks another language.
 
 import * as content from './content.js';
-import { makeCtx, renderFallback, renderLegend, renderMain, renderSheet, srcNote } from './page.js';
+import {
+  defStatusText,
+  makeCtx,
+  renderDefence,
+  renderDefenceNote,
+  renderFallback,
+  renderLegend,
+  renderMain,
+  renderSheet,
+  srcNote,
+} from './page.js';
 import { strings, what } from './strings.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const LANG_KEY = 'tema.lang';
-const LANG_TAG = { en: 'en', ru: 'ru', kk: 'kk' };
+const C = content;
+const DEFS = C.security.defences;
+// Only the languages of the page, as own values of a list: a crafted ?lang=constructor is not one.
+const isLang = (v) => typeof v === 'string' && C.meta.langs.includes(v);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const builtOn = document.documentElement.dataset.built || '';
-const C = content;
 
 // --- Language --------------------------------------------------------------------------------------
 
 function storedLang() {
   const q = new URLSearchParams(window.location.search).get('lang');
-  if (q && LANG_TAG[q]) return q;
+  if (isLang(q)) return q;
   try {
     const s = window.localStorage.getItem(LANG_KEY);
-    if (s && LANG_TAG[s]) return s;
+    if (isLang(s)) return s;
   } catch {
     // Storage can be blocked; the page then opens in Russian.
   }
@@ -37,6 +49,8 @@ const main = $('#main');
 const sheet = $('#sheet');
 const sheetBody = $('#sheet-body');
 const jcard = $('#jcard');
+const dcard = $('#dcard');
+const kkNote = $('#kk-note');
 const viewBtn = $('#view-btn');
 const viewPanel = $('#view-panel');
 const hint = $('#hint');
@@ -47,7 +61,7 @@ let heroVisible = true;
 
 /** On phones the hero text and the legend step aside while a card or the sheet is open. */
 function syncBusy() {
-  hero.classList.toggle('busy', !sheet.hidden || !jcard.hidden);
+  hero.classList.toggle('busy', !sheet.hidden || !jcard.hidden || !dcard.hidden);
 }
 
 /**
@@ -64,7 +78,7 @@ function safeArea() {
   const controls = box($('#controls'));
   const legend = box($('#legend'));
   const hintBox = box(hint);
-  const card = box(jcard);
+  const card = box(jcard) || box(dcard);
   const sh = box(sheet);
   const busy = hero.classList.contains('busy');
   let x0 = 0.02 * W;
@@ -105,13 +119,14 @@ function applyLanguage(next, { rerender = true } = {}) {
   lang = next;
   ctx = makeCtx({ content: C, strings, what, lang, builtOn });
   const html = document.documentElement;
-  html.lang = LANG_TAG[lang];
+  html.lang = lang;
   html.dir = 'ltr';
   document.title = ctx.k('docTitle');
   for (const el of $$('[data-k]')) el.textContent = ctx.k(el.dataset.k);
   for (const el of $$('[data-ka]')) el.setAttribute('aria-label', ctx.k(el.dataset.ka));
   for (const b of $$('.langs [data-lang]')) b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
-  $('#kk-note').hidden = lang !== 'kk';
+  kkNote.hidden = lang !== 'kk';
+  syncNote();
   if (rerender) {
     $('#legend').innerHTML = renderLegend(ctx);
     // The co-brand lockup in the footer is not part of the re-rendered text: keep the built node.
@@ -126,6 +141,7 @@ function applyLanguage(next, { rerender = true } = {}) {
   if (selected) openSheet(selected, { focus: false });
   if (journey.index !== null) showStep(journey.index, { move: false });
   else if (focusFeature) showFeature(focusFeature, { move: false });
+  if (defence.index !== null) showDefence(defence.index, { move: false });
   if (scene) {
     scene.setLanguage({
       nodeText: (id) => ctx.T(C.nodes.find((n) => n.id === id).label),
@@ -138,8 +154,14 @@ function applyLanguage(next, { rerender = true } = {}) {
   }
 }
 
+/** The Kazakh draft note can take two lines on a phone: the text over the model starts below it. */
+function syncNote() {
+  hero.style.setProperty('--kk-h', kkNote.hidden ? '0px' : `${kkNote.offsetHeight + 4}px`);
+}
+window.addEventListener('resize', syncNote);
+
 function setLanguage(next) {
-  if (!LANG_TAG[next] || next === lang) return;
+  if (!isLang(next) || next === lang) return;
   try {
     window.localStorage.setItem(LANG_KEY, next);
   } catch {
@@ -226,29 +248,51 @@ viewPanel.addEventListener('click', (ev) => {
 function setViewPanel(open) {
   viewPanel.hidden = !open;
   viewBtn.setAttribute('aria-expanded', String(open));
-  if (open) closeJourney();
+  if (open) {
+    closeJourney();
+    closeDefence();
+  }
 }
 
-viewBtn.addEventListener('click', () => setViewPanel(viewPanel.hidden));
+viewBtn.addEventListener('click', () => {
+  if (scene) setViewPanel(viewPanel.hidden);
+});
+
+/**
+ * Gives the focus back to what opened a panel. A control of the model gets it without scrolling; a
+ * link in the one-pager gets it (and the page returns to it) only when the panel was closed from the
+ * keyboard, so that a reader who taps "close" stays at the model.
+ */
+function restoreFocus(el, keyboard) {
+  if (!el?.isConnected || el === document.body) return;
+  if (hero.contains(el)) el.focus({ preventScroll: true });
+  else if (keyboard) el.focus();
+}
 
 // --- Node sheet -----------------------------------------------------------------------------------
 
+let sheetOpener = null;
+
 function openSheet(id, { focus = true } = {}) {
+  if (sheet.hidden && !sheet.contains(document.activeElement)) sheetOpener = document.activeElement;
   selected = id;
   sheetBody.innerHTML = renderSheet(ctx, id);
   sheet.hidden = false;
   hero.classList.add('sheet-open');
   syncBusy();
-  if (focus) $('#sheet-title')?.focus({ preventScroll: true });
+  // After the frame: on a touch screen the click that follows the tap would take the focus back.
+  if (focus) requestAnimationFrame(() => $('#sheet-title')?.focus({ preventScroll: true }));
 }
 
-function closeSheet() {
+function closeSheet({ keyboard = false } = {}) {
   if (!selected && sheet.hidden) return;
   selected = null;
   sheet.hidden = true;
   hero.classList.remove('sheet-open');
   syncBusy();
   scene?.select(null);
+  restoreFocus(sheetOpener, keyboard);
+  sheetOpener = null;
 }
 
 function selectNode(id) {
@@ -257,6 +301,7 @@ function selectNode(id) {
     return;
   }
   stopJourneyUi();
+  stopDefenceUi();
   setViewPanel(false);
   openSheet(id);
   scene?.select(id);
@@ -325,10 +370,15 @@ function showStep(i, { move = true } = {}) {
 }
 
 function startJourney(i = 0, play = !reducedMotion) {
+  if (!scene) return;
+  const fromButton = document.activeElement === $('#play');
   closeSheet();
   setViewPanel(false);
+  stopDefenceUi();
   journey.playing = play;
   showStep(i);
+  // From the keyboard the focus moves to the pause button, so that Space pauses and does not restart.
+  if (fromButton) $('#jc-play').focus({ preventScroll: true });
 }
 
 /** Hides the journey card without moving the camera (a block was picked meanwhile). */
@@ -389,11 +439,181 @@ function showFeature(id, { move = true } = {}) {
   if (move) scene?.focus(f.nodes);
 }
 
+// --- Defence mode: one attack and what stops it at a time -------------------------------------------
+// With the 3D model the attack is animated there (scene.js); without WebGL the same cards stand over
+// the flat diagram and the blocks are highlighted in it.
+
+const defence = { index: null, playing: false, timer: 0 };
+const DEF_MS = 12000;
+const defenceBtn = $('#defence-btn');
+let defenceOpener = null;
+
+const defenceLabels = (d) => ({
+  origin: ctx.k(d.from === 'outside' ? 'attacker' : 'insider'),
+  status: defStatusText(ctx, d),
+});
+
+function syncDefenceButtons() {
+  const b = $('#dc-play');
+  b.innerHTML = defence.playing ? pauseIcon : playIcon;
+  b.dataset.ka = defence.playing ? 'pauseDefence' : 'playDefence';
+  b.setAttribute('aria-label', ctx.k(b.dataset.ka));
+  const n = $('#dc-next');
+  n.dataset.ka = defence.index === DEFS.length - 1 ? 'restart' : 'nextDefence';
+  n.setAttribute('aria-label', ctx.k(n.dataset.ka));
+}
+
+function scheduleDefence() {
+  clearTimeout(defence.timer);
+  if (!defence.playing || document.hidden) return;
+  defence.timer = setTimeout(() => {
+    if (defence.index < DEFS.length - 1) showDefence(defence.index + 1);
+    else {
+      defence.playing = false;
+      syncDefenceButtons();
+    }
+  }, DEF_MS);
+}
+
+const dcBody = $('#dc-body');
+const dcMore = $('#dc-more');
+
+/** The "more below" cue stands while the text of the card continues under its lower edge. */
+function syncMore() {
+  const more = !dcard.hidden && dcBody.scrollTop + dcBody.clientHeight < dcBody.scrollHeight - 8;
+  // The cue is about to go: a keyboard user who stood on it moves on to the next control.
+  if (!more && document.activeElement === dcMore) $('#dc-prev').focus({ preventScroll: true });
+  dcMore.hidden = !more;
+}
+
+dcBody.addEventListener('scroll', syncMore, { passive: true });
+window.addEventListener('resize', syncMore);
+dcMore.addEventListener('click', () => {
+  dcBody.scrollBy({ top: dcBody.clientHeight - 56, behavior: reducedMotion ? 'auto' : 'smooth' });
+});
+
+/**
+ * Without the 3D model: marks the blocks of a defence in the flat diagram and brings the block where
+ * the attack is stopped into the free part of the screen: above the card, which is fixed to the bottom
+ * of the screen in this mode, or anywhere on the screen when the block stands beside the card.
+ */
+function markFallback(d) {
+  const svg = $('#fallback-svg svg');
+  if (!svg) return;
+  svg.dataset.defence = d ? d.status : '';
+  let target = null;
+  for (const a of $$('a[data-node]', svg)) {
+    const id = a.dataset.node;
+    a.classList.toggle('fb-hit', !!d && d.nodeIds.includes(id));
+    a.classList.toggle('fb-at', !!d && d.at === id);
+    a.classList.toggle('fb-from', !!d && d.from === id);
+    if (d && d.at === id) target = a;
+  }
+  if (!target) return;
+  const r = target.getBoundingClientRect();
+  const card = dcard.getBoundingClientRect();
+  const beside = r.left >= card.right + 8 || r.right <= card.left - 8;
+  const top = 12;
+  const floor = (beside ? window.innerHeight : card.top) - 12;
+  if (r.top < top || r.bottom > floor) {
+    const centre = (top + floor) / 2;
+    window.scrollBy({ top: r.top + r.height / 2 - centre, behavior: reducedMotion ? 'auto' : 'smooth' });
+  }
+}
+
+function showDefence(i, { move = true } = {}) {
+  const d = DEFS[i];
+  defence.index = i;
+  dcard.hidden = false;
+  dcard.dataset.status = d.status;
+  hero.classList.add('defending');
+  defenceBtn.setAttribute('aria-pressed', 'true');
+  syncBusy();
+  $('#dc-step').textContent =
+    `${ctx.k('defenceWord')} ${ctx.num(i + 1)} ${ctx.k('of')} ${ctx.num(DEFS.length)}`;
+  $('#dc-note').innerHTML = renderDefenceNote(ctx);
+  dcBody.innerHTML = renderDefence(ctx, i);
+  dcBody.scrollTop = 0;
+  syncMore();
+  $('#dc-dots').replaceChildren(
+    ...DEFS.map((x, k) => {
+      const dot = document.createElement('span');
+      dot.className = `d-${x.status}${k === i ? ' on' : ''}`;
+      return dot;
+    }),
+  );
+  syncDefenceButtons();
+  if (scene) {
+    if (move) scene.defence(i, defenceLabels(d));
+    else scene.defenceLabels(defenceLabels(d));
+  } else if (move) markFallback(d);
+  scheduleDefence();
+}
+
+function startDefence(i = 0) {
+  const fromButton = document.activeElement === defenceBtn;
+  if (defence.index === null) defenceOpener = document.activeElement;
+  closeSheet();
+  setViewPanel(false);
+  stopJourneyUi();
+  defence.playing = false;
+  showDefence(i);
+  // From the keyboard the focus moves into the card: Space plays or pauses, the arrows step.
+  if (fromButton) $('#dc-play').focus({ preventScroll: true });
+}
+
+/** Hides the defence card without moving the camera (another mode takes over). */
+function stopDefenceUi() {
+  if (defence.index === null) return;
+  clearTimeout(defence.timer);
+  defence.index = null;
+  defence.playing = false;
+  dcard.hidden = true;
+  hero.classList.remove('defending');
+  delete dcard.dataset.phase;
+  dcMore.hidden = true;
+  defenceBtn.setAttribute('aria-pressed', 'false');
+  markFallback(null);
+  syncBusy();
+}
+
+function closeDefence({ keyboard = false } = {}) {
+  if (defence.index === null) return;
+  stopDefenceUi();
+  scene?.defence(null);
+  restoreFocus(defenceOpener, keyboard);
+  defenceOpener = null;
+}
+
+defenceBtn.addEventListener('click', () => {
+  if (defence.index === null) startDefence(0);
+  else closeDefence();
+});
+$('#dc-close').addEventListener('click', () => closeDefence());
+$('#dc-prev').addEventListener('click', () => {
+  if (defence.index > 0) showDefence(defence.index - 1);
+});
+$('#dc-next').addEventListener('click', () => {
+  if (defence.index === null) return;
+  showDefence(defence.index < DEFS.length - 1 ? defence.index + 1 : 0);
+});
+$('#dc-play').addEventListener('click', () => {
+  if (defence.index === null) return;
+  defence.playing = !defence.playing;
+  if (defence.playing && defence.index === DEFS.length - 1) {
+    showDefence(0);
+    return;
+  }
+  syncDefenceButtons();
+  scheduleDefence();
+});
+document.addEventListener('visibilitychange', scheduleDefence);
+
 // --- Links from the one-pager to the model --------------------------------------------------------
 
 function revealModelLinks() {
-  if (!scene) return;
-  for (const b of $$('.link-btn[hidden]')) b.hidden = false;
+  // The Defence cards also work over the flat diagram; the other links need the 3D model.
+  for (const b of $$('.link-btn[hidden]')) if (scene || b.dataset.defence !== undefined) b.hidden = false;
 }
 
 function toModel() {
@@ -407,7 +627,14 @@ document.addEventListener('click', (ev) => {
     return;
   }
   const b = ev.target.closest('.link-btn');
-  if (!b || !scene) return;
+  if (!b) return;
+  if (b.dataset.defence !== undefined) {
+    toModel();
+    b.focus({ preventScroll: true });
+    startDefence(Number(b.dataset.defence));
+    return;
+  }
+  if (!scene) return;
   if (b.dataset.node) {
     if (!hero.contains(b)) toModel();
     selectNode(b.dataset.node);
@@ -422,9 +649,11 @@ document.addEventListener('click', (ev) => {
   }
 });
 
+// Reset leaves every mode: the card goes, the model returns to its full state and the home view.
 $('#reset').addEventListener('click', () => {
   closeSheet();
   stopJourneyUi();
+  stopDefenceUi();
   scene?.resetView();
 });
 
@@ -435,21 +664,26 @@ document.addEventListener('keydown', (ev) => {
   const t = ev.target;
   if (t.closest?.('input, textarea, select, [contenteditable="true"]')) return;
   if (ev.key === 'Escape') {
-    if (!sheet.hidden) closeSheet();
-    else if (!viewPanel.hidden) setViewPanel(false);
+    if (!sheet.hidden) closeSheet({ keyboard: true });
+    else if (!viewPanel.hidden) {
+      setViewPanel(false);
+      viewBtn.focus({ preventScroll: true });
+    } else if (defence.index !== null) closeDefence({ keyboard: true });
     else closeJourney();
     return;
   }
-  if (journey.index === null || !heroVisible) return;
+  // The journey and the Defence mode share the keys: arrows step, Space plays or pauses.
+  const mode = journey.index !== null ? 'jc' : defence.index !== null ? 'dc' : null;
+  if (!mode || !heroVisible) return;
   if (ev.key === 'ArrowRight') {
     ev.preventDefault();
-    $('#jc-next').click();
+    $(`#${mode}-next`).click();
   } else if (ev.key === 'ArrowLeft') {
     ev.preventDefault();
-    $('#jc-prev').click();
+    $(`#${mode}-prev`).click();
   } else if (ev.key === ' ' && !t.closest?.('button, a, summary')) {
     ev.preventDefault();
-    $('#jc-play').click();
+    $(`#${mode}-play`).click();
   }
 });
 
@@ -509,11 +743,19 @@ function webglAvailable() {
   }
 }
 
+/**
+ * No WebGL: the flat diagram stands in the normal flow of the page under the hero text. Of the
+ * controls only "Defence" stays, because its cards work over the diagram; the rest needs the model.
+ */
 function showFallback() {
   $('#fallback-svg').innerHTML = renderFallback(ctx);
   $('#fallback').hidden = false;
   $('#stage').hidden = true;
-  for (const id of ['legend', 'controls', 'hint', 'view-panel', 'jcard']) $(`#${id}`).hidden = true;
+  hero.classList.add('no-3d');
+  for (const sel of ['.legend-box', '.cue', '#view-panel', '#jcard', '#play', '#view-btn', '#reset']) {
+    $(sel).hidden = true;
+  }
+  revealModelLinks();
 }
 
 async function startScene() {
@@ -531,6 +773,10 @@ async function startScene() {
       reducedMotion,
       getSafeArea: safeArea,
       onSelect: selectNode,
+      // The card marks the row the animation is at; no row is ever dimmed.
+      onDefencePhase: (phase) => {
+        dcard.dataset.phase = String(phase);
+      },
       onAutoRotate: (on) => {
         view.toggles.rotate = on;
         const b = $('#toggle-chips [data-toggle="rotate"]');
@@ -567,6 +813,9 @@ async function startScene() {
 
 new IntersectionObserver((entries) => {
   heroVisible = entries[0].isIntersecting;
+  // Without the 3D model the Defence card is fixed to the screen: it steps aside while the reader is
+  // below the diagram, in the one-pager.
+  hero.classList.toggle('away', !heroVisible);
 }).observe(hero);
 
 if (reducedMotion) {

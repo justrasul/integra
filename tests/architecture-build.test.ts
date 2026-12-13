@@ -25,6 +25,10 @@ import { EXAMPLE_BRAND, makePng, writePack } from './helpers/cobrand-pack';
 // - it is not indexed (meta tag and X-Robots-Tag header);
 // - every number on the page sits under a source from content.mjs, or is page metadata (dates, the
 //   commit, the source list); every source points into the repository;
+// - the Defence mode and the section "How it is protected" say only what the security check recorded:
+//   every defence has a source and one of three statuses, a partial one states its limit, the numbers
+//   shown are the numbers of content.mjs, and all of it is in the page without JavaScript;
+// - the response headers allow no inline style and switch off camera, microphone, geolocation and payment;
 // - no home paths, bidi controls or the private brand name end up in the output, and the co-brand
 //   lockup appears only with a pack (fictional "Example Holding" here, CLAUDE.md rule 6).
 
@@ -107,13 +111,63 @@ interface Tagged {
   tag: string | null;
   src: SrcRef[];
 }
+type Text3 = [string, string, string];
+interface Defence {
+  id: string;
+  status: string;
+  stage?: number;
+  from: string;
+  at: string;
+  nodeIds: string[];
+  checkIds: string[];
+  threat: Text3;
+  defence: Text3;
+  proof: Text3;
+  limit: Text3 | null;
+  src: SrcRef[];
+}
+interface Security {
+  checkedOn: string;
+  commit: string;
+  summary: { text: Text3; src: SrcRef[] };
+  disclaimer: { text: Text3; src: SrcRef[] };
+  numbers: { id: string; value: number; unit: string; label: Text3; src: SrcRef[] }[];
+  areas: {
+    id: string;
+    label: Text3;
+    pass: number;
+    partial: number;
+    fail: number;
+    notBuilt: number;
+    notApplicable: number;
+    src: SrcRef[];
+  }[];
+  defences: Defence[];
+  openItems: { id: string; severity: string; text: Text3; when: Text3; src: SrcRef[] }[];
+}
 interface Content {
-  meta: { defaultLang: string; asOf: string };
+  meta: { defaultLang: string; asOf: string; langs: string[] };
   sources: Source[];
+  nodes: { id: string }[];
   charts: Tagged[];
   kpis: Tagged[];
   ui: Record<string, string[]>;
+  security: Security;
 }
+interface PageModule {
+  makeCtx: (o: { content: Content; strings: unknown; what: unknown; lang: string }) => { lang: string };
+}
+
+const isText3 = (v: unknown): boolean =>
+  Array.isArray(v) && v.length === 3 && v.every((t) => typeof t === 'string' && t.trim() !== '');
+
+/** Text of the page with the character references of page.mjs `esc` resolved. */
+const plainText = (t: string) =>
+  t
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 
 const importModule = async <T>(file: string): Promise<T> =>
   (await import(pathToFileURL(path.join(ARCH, file)).href)) as T;
@@ -229,6 +283,35 @@ describe('plain build (no brand pack)', () => {
     };
     const all = vercel.headers.find((h) => h.source === '/(.*)')?.headers ?? [];
     expect(all.find((h) => h.key === 'X-Robots-Tag')?.value).toMatch(/noindex/);
+  });
+
+  it('sends headers that allow no inline style and switch off the device features it never uses', () => {
+    const vercel = JSON.parse(read(out, 'vercel.json')) as {
+      headers: { source: string; headers: { key: string; value: string }[] }[];
+    };
+    const all = new Map(
+      (vercel.headers.find((h) => h.source === '/(.*)')?.headers ?? []).map((h) => [h.key, h.value]),
+    );
+    const csp = all.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("style-src 'self';");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain('unsafe-inline');
+    expect(csp).not.toContain('unsafe-eval');
+    // The policy holds only if the page has no style attribute and no style element.
+    expect(html).not.toMatch(/\sstyle="/);
+    expect(html).not.toMatch(/<style\b/);
+    for (const file of ['app.js', 'page.js', 'scene.js']) {
+      expect(read(out, file), file).not.toMatch(/style="|setAttribute\(\s*['"]style['"]|cssText/);
+    }
+    const policy = all.get('Permissions-Policy') ?? '';
+    for (const feature of ['camera', 'microphone', 'geolocation', 'payment']) {
+      expect(policy, feature).toMatch(new RegExp(`(?:^|, )${feature}=\\(\\)`));
+    }
+    expect(all.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(all.get('Referrer-Policy')).toBe('no-referrer');
+    expect(all.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
+    expect(all.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
   });
 
   it('allows only its own import map as inline script, by hash', () => {
@@ -401,14 +484,215 @@ describe('plain build (no brand pack)', () => {
 
   it('has every interface text in English, Russian and Kazakh', async () => {
     const { strings } = await importModule<{ strings: Record<string, string[]> }>('strings.mjs');
+    const all: Record<string, string[]> = { ...content.ui, ...strings };
     const empty: string[] = [];
-    for (const [key, v] of Object.entries({ ...content.ui, ...strings })) {
+    for (const [key, v] of Object.entries(all)) {
       // kkDraft is a note shown only in Kazakh.
       const need = key === 'kkDraft' ? [2] : [0, 1, 2];
       if (!Array.isArray(v) || v.length !== 3 || need.some((i) => !String(v[i] ?? '').trim()))
         empty.push(key);
     }
     expect(empty).toEqual([]);
+    // Every key the markup and the scripts ask for exists, the Defence mode and the security section included.
+    const asked = new Set([
+      ...[...html.matchAll(/\sdata-ka?="([A-Za-z]\w*)"/g)].map((m) => m[1] ?? ''),
+      ...['app.js', 'page.js'].flatMap((file) =>
+        [...read(out, file).matchAll(/\bctx\.k\('(\w+)'\)/g)].map((m) => m[1] ?? ''),
+      ),
+      ...[...read(out, 'page.js').matchAll(/\b(?:st|res|sev|unit)[A-Z]\w*/g)].map((m) => m[0]),
+    ]);
+    expect(asked.size).toBeGreaterThan(60);
+    for (const key of ['defence', 'stProven', 'stPartial', 'stNotBuilt', 'secTitle', 'unitChecks']) {
+      expect(asked.has(key), key).toBe(true);
+    }
+    expect([...asked].filter((key) => !key.startsWith('brand') && all[key] === undefined)).toEqual([]);
+    // Units come in plural forms, "|"-separated: English one|other, Russian one|few|many, Kazakh one form.
+    const units = Object.entries(strings).filter(([key]) => /^unit[A-Z]/.test(key));
+    expect(units.length).toBeGreaterThan(0);
+    for (const [key, v] of units) {
+      expect(
+        v.map((t) => t.split('|').length),
+        key,
+      ).toEqual([2, 3, 1]);
+    }
+  });
+
+  it('treats a ?lang= value as a language only when it is exactly one of the three', async () => {
+    const page = await importModule<PageModule>('page.mjs');
+    const { strings, what } = await importModule<{ strings: unknown; what: unknown }>('strings.mjs');
+    expect(content.meta.langs).toEqual(['en', 'ru', 'kk']);
+    for (const lang of content.meta.langs) {
+      expect(page.makeCtx({ content, strings, what, lang }).lang).toBe(lang);
+    }
+    // Names every object has (constructor, __proto__, toString) are not languages.
+    for (const lang of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'RU', 'ru ', '', 'de']) {
+      expect(page.makeCtx({ content, strings, what, lang }).lang, lang).toBe(content.meta.defaultLang);
+    }
+    const app = read(out, 'app.js');
+    expect(app).toMatch(/C\.meta\.langs\.includes\(/);
+    expect(app).not.toMatch(/LANG_TAG/);
+  });
+
+  // --- Defence mode and "How it is protected" ---------------------------------------------------------
+
+  it('gives every defence a source, a valid status and blocks that exist in the model', () => {
+    const S = content.security;
+    const nodes = new Set(content.nodes.map((n) => n.id));
+    const known = new Set(content.sources.map((s) => s.id));
+    const record = content.sources.find((s) => s.id === 'secCheck');
+    expect(record?.path).toBe('docs/security/stage-0-check.md');
+    const problems: string[] = [];
+    const cited = (src: SrcRef[], who: string) => {
+      if (!Array.isArray(src) || src.length === 0) problems.push(`${who}: no source`);
+      for (const [id, where] of src ?? []) {
+        if (!known.has(id)) problems.push(`${who}: unknown source ${id}`);
+        if (!where?.trim()) problems.push(`${who}: source without a place in it`);
+      }
+      if (!(src ?? []).some(([id]) => id === 'secCheck'))
+        problems.push(`${who}: does not cite the security check`);
+    };
+    expect(S.defences.length).toBeGreaterThan(0);
+    expect(new Set(S.defences.map((d) => d.id)).size).toBe(S.defences.length);
+    for (const d of S.defences) {
+      cited(d.src, d.id);
+      if (!['proven', 'partial', 'not_built'].includes(d.status))
+        problems.push(`${d.id}: status ${d.status}`);
+      if (d.nodeIds.length === 0) problems.push(`${d.id}: no blocks`);
+      for (const id of d.nodeIds) if (!nodes.has(id)) problems.push(`${d.id}: unknown block ${id}`);
+      if (!d.nodeIds.includes(d.at)) problems.push(`${d.id}: stops at a block that is not one of its blocks`);
+      if (d.from !== 'outside' && !nodes.has(d.from)) problems.push(`${d.id}: unknown origin ${d.from}`);
+      for (const key of ['threat', 'defence', 'proof'] as const) {
+        if (!isText3(d[key])) problems.push(`${d.id}: ${key} is not in three languages`);
+      }
+      // What holds in part, or is not built, says what is still open; what is not built names its stage.
+      if (d.status !== 'proven' && !isText3(d.limit)) problems.push(`${d.id}: ${d.status} without a limit`);
+      if (d.limit !== null && !isText3(d.limit)) problems.push(`${d.id}: limit is not in three languages`);
+      if ((d.status === 'not_built') !== (typeof d.stage === 'number')) problems.push(`${d.id}: stage`);
+      if (d.status !== 'not_built' && d.checkIds.length === 0) problems.push(`${d.id}: no check behind it`);
+    }
+    expect(new Set(S.openItems.map((o) => o.id)).size).toBe(S.openItems.length);
+    for (const o of S.openItems) {
+      cited(o.src, o.id);
+      if (!['high', 'medium', 'low', 'info'].includes(o.severity)) problems.push(`${o.id}: severity`);
+      if (!isText3(o.text) || !isText3(o.when)) problems.push(`${o.id}: text or when`);
+    }
+    for (const n of S.numbers) {
+      cited(n.src, n.id);
+      if (!Number.isInteger(n.value) || n.value < 0) problems.push(`${n.id}: value`);
+      if (!isText3(n.label)) problems.push(`${n.id}: label`);
+    }
+    for (const a of S.areas) cited(a.src, a.id);
+    cited(S.summary.src, 'summary');
+    cited(S.disclaimer.src, 'disclaimer');
+    expect(problems).toEqual([]);
+    expect(isText3(S.summary.text) && isText3(S.disclaimer.text)).toBe(true);
+    expect(S.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(S.commit).toMatch(/^[0-9a-f]{7,40}$/);
+  });
+
+  it('keeps the numbers of the security check consistent with each other', () => {
+    const S = content.security;
+    const n = (id: string) => {
+      const found = S.numbers.find((x) => x.id === id);
+      expect(found, id).toBeDefined();
+      return found?.value ?? Number.NaN;
+    };
+    const sum = (key: 'pass' | 'partial' | 'fail' | 'notBuilt' | 'notApplicable') =>
+      S.areas.reduce((t, a) => t + a[key], 0);
+    // The chart by area adds up to the totals in the tiles.
+    expect(sum('pass')).toBe(n('checks_passed'));
+    expect(sum('partial')).toBe(n('checks_partial'));
+    expect(sum('fail')).toBe(n('checks_failed'));
+    expect(sum('notBuilt')).toBe(n('checks_not_built'));
+    expect(sum('notApplicable')).toBe(n('checks_not_applicable'));
+    expect(sum('pass') + sum('partial') + sum('fail') + sum('notBuilt') + sum('notApplicable')).toBe(
+      n('checks_run'),
+    );
+    expect(n('findings_high') + n('findings_medium') + n('findings_low') + n('findings_info')).toBe(
+      n('findings_total'),
+    );
+    expect(n('tamper_attempts_detected')).toBeLessThanOrEqual(n('tamper_attempts_tried'));
+    expect(n('security_tests_passed')).toBeLessThanOrEqual(n('security_tests_run'));
+  });
+
+  it('shows the numbers of the security check exactly as content.mjs has them', () => {
+    const S = content.security;
+    const digits = (t: string) => t.replace(/[^\d]/g, '');
+    const shown = [...html.matchAll(/<b data-num="([\w-]+)">([^<]*)<\/b>/g)].map((m) => [
+      m[1],
+      digits(m[2] ?? ''),
+    ]);
+    expect(shown.map(([id]) => id).sort()).toEqual(S.numbers.map((x) => x.id).sort());
+    expect(Object.fromEntries(shown)).toEqual(
+      Object.fromEntries(S.numbers.map((x) => [x.id, String(x.value)])),
+    );
+    // The chart: one row per area with its total and its parts, in the page's language (Russian).
+    const chart = /<figure class="chart wide" id="chart-security"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? '';
+    for (const a of S.areas) {
+      const total = a.pass + a.partial + a.fail + a.notBuilt + a.notApplicable;
+      const row = new RegExp(
+        `<span>${a.label[1]}</span><span class="sg-t">${total} [^<]+</span></div><svg[\\s\\S]*?</svg><ul class="skey">(.*?)</ul>`,
+      ).exec(chart)?.[1];
+      expect(row, a.id).toBeDefined();
+      const parts = [...(row ?? '').matchAll(/<b>(\d+)<\/b>/g)].map((m) => Number(m[1]));
+      expect(parts, a.id).toEqual(
+        [a.pass, a.partial, a.fail, a.notBuilt, a.notApplicable].filter((v) => v > 0),
+      );
+    }
+    // The count of defences by status, next to the cards.
+    for (const status of ['proven', 'partial', 'not_built']) {
+      const count = S.defences.filter((d) => d.status === status).length;
+      expect(html, status).toMatch(
+        new RegExp(`<li><span class="dbadge db-${status}">.*?</span> <b>${count}</b></li>`),
+      );
+    }
+  });
+
+  it('carries the whole security section as text, without JavaScript', () => {
+    const S = content.security;
+    const text = plainText(html);
+    const section = text.slice(
+      text.indexOf('<section class="sec" id="security"'),
+      text.indexOf('id="journey"'),
+    );
+    expect(section.length).toBeGreaterThan(1000);
+    // It says what the check is: internal, by automated probes, not a penetration test, not a certificate.
+    expect(S.disclaimer.text[0]).toMatch(/internal check/i);
+    expect(S.disclaimer.text[0]).toMatch(/not an external penetration test and not a certificate/i);
+    expect(section).toContain(S.disclaimer.text[1]);
+    expect(section).toContain(S.summary.text[1]);
+    expect(section).toContain(S.commit);
+    expect(section).toContain('docs/security/stage-0-check.md');
+    S.defences.forEach((d, i) => {
+      for (const t of [d.threat, d.defence, d.proof, ...(d.limit ? [d.limit] : [])]) {
+        expect(section, d.id).toContain(t[1]);
+      }
+      expect(section, d.id).toContain(`<article class="dcard dcard-${d.status}" id="def-${d.id}"`);
+      expect(section, d.id).toContain(`data-defence="${i}" hidden`);
+    });
+    for (const o of S.openItems) {
+      expect(section, o.id).toContain(o.text[1]);
+      expect(section, o.id).toContain(o.when[1]);
+      expect(section, o.id).toContain(`class="sev sev-${o.severity}"`);
+    }
+    // The Defence mode is also in the text version of the model.
+    const list = text.slice(text.indexOf('class="tl tl-def"'), text.indexOf('id="sources"'));
+    for (const d of S.defences) expect(list, d.id).toContain(d.threat[1]);
+    // Without JavaScript nothing that needs it is shown, and a hidden element stays hidden.
+    const css = read(out, 'style.css');
+    expect(css).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important/);
+    expect(css).toMatch(/@media\s*\(scripting:\s*none\)/);
+  });
+
+  it('opens the Defence mode from the hero, next to the journey', () => {
+    expect(html).toMatch(
+      /<button type="button" class="btn-play" id="play">[\s\S]*?<\/button><button type="button" class="btn-ghost btn-defence" id="defence-btn">/,
+    );
+    expect(html).toMatch(/<div class="journey-card defence-card" id="dcard" hidden>/);
+    const app = read(out, 'app.js');
+    for (const id of ['#defence-btn', '#dc-prev', '#dc-next', '#dc-play', '#dc-close']) {
+      expect(app, id).toContain(`$('${id}')`);
+    }
   });
 
   it('has no home paths, bidi controls or byte-order marks in its own files', () => {

@@ -1228,7 +1228,7 @@ The rules are checked in this order.
 **Audit entries written by the worker.** Today `audit.append` checks the actor only when `tema.actor_id()` is set (`db/migrations/20261212150000_audit_scope.sql`), so a session without an actor could write an entry naming any person. For `tema_worker` this is closed:
 
 - New rule in `audit.append`: when `session_user = 'tema_worker'`, the entry must have `actor_id` null and `actor_role = 'system'`. Anything else is refused.
-  - The test uses `session_user`, not `current_user`: inside a SECURITY DEFINER function `current_user` is the function's owner. Checked on the local PostgreSQL 18 during this revision (§M).
+  - The test uses `session_user`, not `current_user`: inside a SECURITY DEFINER function `current_user` is the function's owner. Checked on the local PostgreSQL 18.7 on 2026-12-13 (§M, "Checked locally").
 - This changes behaviour, not format. The ten body keys, the hash formula and the verifier are untouched.
 - It still follows the `audit-log` skill's procedure for an audit migration: additive, a note in ADR 0007, a second reviewer, and `pnpm audit:verify` green against a checkpoint taken before the migration.
 - Tests (DB; run here): a worker entry naming a person is refused; a worker entry with a role other than `system` is refused; a system entry is accepted and verifies; the existing `tema_app` and `tema_auth` paths behave as before.
@@ -1501,9 +1501,9 @@ The read-lane names used elsewhere in this plan (`topic.viewed` and so on) are r
   4. `docker compose --env-file .env.compose.local down -v`.
 - **Compose health check for `app`.** An exec-form check that runs the image's Node binary with an inline `fetch` of the health route (no shell needed). The binary's path in the distroless image is to verify in this slice; until then the runner-side poll is the check.
 - **Triggers.** `push`, `pull_request` and, new, `schedule` (nightly).
-  - Scheduled workflows run only on the default branch, on its latest commit (GitHub documentation, checked during this revision; §M). A nightly run therefore says nothing about an open pull request. The heavy jobs of a pull request are covered by the path filters, and by "run everything" when in doubt.
-- **Path filters with an explicit base.** The checkout is shallow (`git fetch --depth=1 origin $GITHUB_SHA`), so the base commit is fetched by its SHA and the two trees are compared: `git fetch --depth=1 origin <base>` then `git diff --name-only <base> $GITHUB_SHA`. A two-commit shallow diff works without history (checked in a scratch repository during this revision; §M).
-  - `push`: `<base>` is `github.event.before` (documented: the SHA of the most recent commit on the ref before the push).
+  - Scheduled workflows are expected to run only on the default branch, on its latest commit *(to verify at the GitHub documentation; research 11 does not record it; §M)*. The plan assumes it, which is the cautious reading: a nightly run then says nothing about an open pull request. The heavy jobs of a pull request are covered by the path filters, and by "run everything" when in doubt.
+- **Path filters with an explicit base.** The checkout is shallow (`git fetch --depth=1 origin $GITHUB_SHA`), so the base commit is fetched by its SHA and the two trees are compared: `git fetch --depth=1 origin <base>` then `git diff --name-only <base> $GITHUB_SHA`. A two-commit shallow diff works without history: checked on 2026-12-13 in a scratch repository with git 2.43.0 and a local remote (§M). That GitHub serves a base commit fetched by its SHA is *to verify* in the first run.
+  - `push`: `<base>` is `github.event.before`, expected to be the SHA of the most recent commit on the ref before the push *(to verify in the first run; §M)*.
   - `pull_request`: `<base>` is `github.event.pull_request.base.sha` (to verify in the first run; the documented alternative is to fetch the merge commit with depth 2 and diff against its first parent, also to verify).
   - **Unknown base means run everything.** If the base is empty, all zeros (a new branch), not fetchable (a force push), or the event is `schedule`, every heavy job runs.
 - **Last step of every job:** fail on any skipped test (§F.0).
@@ -2741,7 +2741,7 @@ The language chip uses the stored language of the original and its source (`dete
 
 ### F.16 CI time budget (estimate)
 
-CI uses no `uses:` actions; every job is plain shell, as today. Heavy jobs are path-filtered with a `git diff --name-only` step against the base branch, and run in full nightly by `schedule`.
+CI uses no `uses:` actions; every job is plain shell, as today. Heavy jobs are path-filtered by comparing the pushed commit with an explicitly fetched base commit, and every heavy job runs when the base is unknown (slice 1.1, "Path filters with an explicit base"). They also run in full nightly by `schedule`, which is expected to cover the default branch only (to verify; §M). The evals guard does not depend on any of this: it compares committed hashes (§G.5).
 
 | Job | Runs on |
 |---|---|
@@ -2983,21 +2983,35 @@ evals/
 
 | Gate | Implementation | Test |
 |---|---|---|
-| Consent at first submission | Personal-data consent from redemption is required; a missing or withdrawn consent blocks `submission.create`. The first submission shows the AI notice and the optional AI-processing tick (consent v3, versioned text, locale, channel `web`). | `tests/consent-v3.test.ts`; `e2e/consent-v3.spec.ts` |
-| AI notice | Catalog text shown on the first submission, on the card review ("AI drafted this card; check it") and on the author result page ("A person made this decision"). | e2e text assertions |
-| Cross-border tick-box | Built, but hidden while the effective approved settings have `ai.foreignPath.enabled = false`. The line "Nothing is sent abroad" is shown in its place. When the foreign path is enabled, the tick is optional and unticked. | e2e (hidden by default); unit test of the visibility rule |
+| Consent before content | A personal-data consent at the **current** text version is required before `submission.create`. It is checked in the server action and again by `tema.submissions_consent_guard`. A missing, withdrawn or older-version consent blocks the submission; a person on an older version re-accepts first (slice 1.2). | Consent DB tests of slices 1.2 and 1.3; `e2e/consent-v3.spec.ts` (the seeded old-version author) |
+| One AI choice | "With AI / without AI" is asked once, on the consent screen, with neither option preselected, and stored as an `ai_processing` consent row. The submission form shows the current value with a link to change it. There is no second tick. | `e2e/consent-v3.spec.ts` |
+| Live consent at every model call | The gateway and every sandbox model task recompute the route from `tema.live_consents` and `tema.ai_switches()` at the moment of the call. The snapshot on the submission is evidence only. A withdrawal before a call ends in "Not AI-assessed" (`consent_withdrawn`) and no call is made. | `tests/ai-route.test.ts`; the withdrawal tests of slices 1.6, 1.7 and 1.11 |
+| AI notice | Catalog text shown on the consent screen, on the card review ("AI drafted this card; check it") and on the author result page ("A person made this decision"). | e2e text assertions |
+| Legal texts reviewed by people | The consent-version file carries a review record per locale for the consent and AI-notice texts. Production start-up refuses while any offered locale is a machine draft, while the English wording is not approved by the lawyers, or while placeholders remain. No text has been reviewed in Stage 1: this is a pilot blocker (§N). | Unit test of `startup-checks` |
+| Cross-border tick-box | Built, but hidden while the holding-wide approved settings have `ai.foreignPath.enabled = false`. The line "Nothing is sent abroad" is shown in its place, and the database refuses a `cross_border_transfer` consent row. When the foreign path is enabled, the tick is optional and unticked. | e2e (hidden by default); unit test of the visibility rule; the consent DB test of slice 1.2 |
 | One AI-route function | `decideAiRoute` for every model task; "without AI" turns them all off. | `tests/ai-route.test.ts` (full table) |
-| Redaction gateway | In-country rule-based `Redactor`. Only `TextSegment` enters (type-level); only the gate module imports the foreign provider. | `llm-gateway-types`, `llm-import-boundary`, redaction tables |
-| Write-ahead transfer ledger | The row is committed before the request; a database guard checks consent, level C1 and approved settings; outcomes are recorded and reconciled; redaction counts are in the ledger only. | Ledger guard refusals; the crash-after-ledger test |
+| AI switches are holding-wide only | `ai.enabled`, `ai.foreignPath.enabled`, `ai.evals.liveEnabled` and `languages.machineTranslation.enabled` are read only through `tema.ai_switches()`, from the highest approved settings version with `company_id IS NULL`. A company-level version cannot switch any of them on. A stored v1 settings row gives the safe defaults: everything off. | `tests/settings-v1-guards.test.ts`; the company-level refusals in the slice 1.1 DB tests and in `tests/ledger-guard.test.ts` |
+| Redaction gateway | In-country rule-based `Redactor`. Only `TextSegment` enters (type-level); only the gateway module imports the foreign provider. | `llm-gateway-types`, `llm-import-boundary`, `text-segment-mint`, redaction tables |
+| Write-ahead transfer ledger | The row is committed before the request. `tema.transfer_ledger_guard` does not trust the caller. It reads the holding-wide switches itself; it resolves `tema.effective_settings(<topic company>)` and requires that version to be approved and to be the one the row names; it checks the live cross-border consent at the current text version, and level C1. Outcomes are recorded and reconciled. Redaction counts are in the ledger only. | `tests/ledger-guard.test.ts`: a stale approved version, a company-level version with the flag on, a draft version, and a flag flipped off between enqueue and call are all refused; the crash-after-ledger test |
+| Eval calls are ledger rows too | A live eval call goes through `evalRun` and writes a ledger row of kind `eval` before the call: no author, no consent, a case ID and a payload hash. The database accepts the row only when the hash is in `tema.eval_payload_hashes` (the loaded copy of the committed manifest of fictional cases) and while `ai.evals.liveEnabled` is on. `evalRun` is importable only from `src/cli/evals-run.ts` and refuses in production. No live eval run exists in Stage 1 (§N). | The kind-`eval` ledger tests of slice 1.6; `tests/evals-manifest.test.ts`; `llm-import-boundary` |
+| Production gate for a foreign model | §G.5: a committed live report with every gate passed and none "not measured"; a match key over provider, model, prompts, rubric, schemas, settings, cases and gates; an audited acceptance (`eval.accept_report`). It is checked at start-up and at run time. Stage 1 ends with no live run, so the gate cannot open. | The eval-gate tests of slice 1.7 |
+| No payload copy | No model payload is stored. An `llm_calls` row keeps the ordered references and the prompt, schema, hygiene and redactor versions, from which the payload is rebuilt. | `tests/llm-payload-reproducible.test.ts` |
+| No free model text | The scorer returns anchor codes, references and quotes only. The reason text shown to a decider comes from the message catalog. A quote is kept only when it verifies against a source segment or a confirmed card field. | Schema strictness; the quote-verification tests of slice 1.7 |
+| A rejection is visible to the author | `tema.decisions_guard` accepts a `reject` only with a reason that is `active` and `visible_to_author`, and with a non-empty comment. `tema.author_topic_decisions` always returns the reason and the comment of a decision made. The reason dictionary is a draft — to be approved (§L item 20). | The decision-guard DB tests of slice 1.4 (a hidden reason is refused); `e2e/human-funnel.spec.ts` (the author sees reason and comment) |
+| The score advises and never blocks | The only transitions the worker may write are `assess` and `reassess`, as `system` (its policy on `stage_transitions`, §E.1); routing and decisions need a person. A failed scoring ends in "Not AI-assessed — AI was unavailable" and the topic still reaches the routing queue. A redelivered job inserts no second score. | `tests/worker-policies.test.ts`; `tests/scoring-never-blocks.test.ts`; `tests/job-redelivery.test.ts` |
+| Conflict declaration | `tema.decisions_guard` requires the decider's own "no conflict" declaration for the same topic and revision, and refuses anyone who ever declared a conflict on the topic. The parties are shown at the declaration step as a logged read with its own permission (working default; §L item 6). | Slice 1.4 DB tests; `tests/read-events.test.ts`; `e2e/human-funnel.spec.ts` |
 | C1, C2, C3 | C3 is refused at the form, with no table row possible. C2 is refused unless `intake.acceptHigherLevelsManualOnly` (default off), and then manual-only. C1 is the default. AI applies only to C1. | DB CHECK; `ai-route` table; e2e C3 refusal |
 | Voice retention | The audio bucket has a separate key per recording. `delete_after` comes from `retention.audioDays`; null means keep and warn, and it is a pilot blocker. The sweep deletes and crypto-shreds. | Retention-sweep tests; crypto-shred test |
-| Derived personal data | Settings for transcripts, derived text, LLM payloads and translations; null means keep and warn (lawyer question). | Sweep with test settings |
+| Derived personal data | Settings for transcripts, derived text and abandoned submissions; null means keep and warn (lawyer question, §L item 4). A clarification answer has one store and one retention path: deleting the segment removes its translations. No model payload is stored, so none needs a retention rule. | Sweep with test settings |
 | What never leaves Kazakhstan | Raw audio, original files, page images, unredacted text, anything C2 or C3, embeddings, author identity, and the redaction map. | Type test (gateway input); import boundary; `ObjectStore.residency` start-up check; review in `THREAT_MODEL.md` |
-| Data-subject requests | Register with kinds withdrawal, access, objection and explanation; due date from `dataSubjectRequests.responseDays` (null → warning, pilot blocker). The legal basis of "explanation" is to verify. | `tests/dsr.test.ts` |
+| Data-subject requests | Register with kinds withdrawal, access, objection and explanation; due date from `dataSubjectRequests.responseDays` (null → warning, pilot blocker). A request from a person without an author membership lands on the chain named in §B.1. The legal basis of "explanation" is to verify. | `tests/dsr.test.ts` |
 | Third-party personal data | Data-minimisation notice on the form ("Do not include personal details of other people unless needed"); the redaction categories cover them on the foreign path. | e2e text; redaction tables |
 | No content in logs | pino redaction; canary test. | `tests/no-content-in-logs.test.ts` |
+| Audit format unchanged | `audit.append` keeps its ten body keys; the hash formula and the independent verifier are untouched. The body field names of every new action pass the guard. An entry from `tema_worker` that names a person is refused. | `tests/audit-bodies.test.ts`; `tests/audit-bodies-db.test.ts`; the worker-rule DB test of slice 1.1 |
+| Logged reads | Every screen that shows a topic, a card, a segment or a file writes its read event before the content is returned (§F.0.2). | `tests/read-events.test.ts` |
 | Boundary alerts | `security.boundary_violation` audit entry plus a `fatal`-level log line with a stable message ID, routed by OPERATIONS. Audit-verify mismatches also raise an alert line and a banner for the auditor. | Ledger-refusal test asserts both; verify-mismatch test |
-| Re-scan | On a ClamAV signature-database version change, `attachments.rescan` covers recent attachments; `infected_after_release` blocks downloads and quarantines. | Job test |
+| Antivirus limits | A committed `ops/clamav/clamd.conf` sets the limits above the upload ceiling and turns alert-on-exceed on. `clean` is returned only for `stream: OK`; a limit-exceeded reply is `error`, which blocks parsing and download as `infected` does. The option names and reply strings of the packaged version are to verify (§M). | `ClamdScanner` unit tests; the over-limit and nested-archive tests, here and in `media-integration` |
+| Re-scan | On a ClamAV signature-database version change, `attachments.rescan` covers the files that `attachments.rescanWindowDays` selects (null: every clean, undeleted file; draft — to be approved). `infected_after_release` blocks downloads and quarantines. | Job test |
 | KEK management | KEK file separate from backups; `keyring rotate-kek` rewraps DEKs; `destroy` crypto-shreds; procedure in OPERATIONS. | Keyring tests |
 | Production refusal | `startup-checks.ts` (§D.2). | One test per refusal |
 
@@ -3005,26 +3019,32 @@ evals/
 
 ## I. Internationalisation of user content
 
-- **Storage.** Free text (title, summary, ask, counterparty, what the author brings, timeline text, decision comments, clarification answers, data-subject request responses) is stored in `tema.content_texts`:
+- **Storage.** Free text of cards, decisions, conflict notes and data-subject request responses (title, summary, ask, counterparty, what the author brings, timeline text, comments, response bodies) is stored in `tema.content_texts`:
   - one `is_original` row in the author's language;
-  - one `is_canonical` English row per source hash.
+  - at most one `is_canonical` English row per source hash.
 
   Structured fields (amount, currency, dates, company and line IDs) are language-neutral and formatted by `src/modules/i18n/format.ts`.
-- **Language detection** (`content/detect.ts`): the declared input locale, plus a script heuristic (Kazakh-specific letters Ә Ғ Қ Ң Ө Ұ Ү Һ І). Mixed text is stored as `kk` or `ru` by majority, with a `mixed` flag. There is no external call.
+- **Clarification answers have one source of truth.** The answer lives in `content_segments` (a `clarification` segment) and nowhere else, because a quote must be able to point to it. `content_texts` holds only its translations (owner type `segment`), and the database refuses an original there. There is one retention path: deleting the segment removes its translations (§B.1; slice 1.10).
+- **No display text outside the catalogs.** The database, SQL functions and server modules return codes, IDs and ordinals: the attachment's ordinal and extension, the queue code, the role code and company ID, the anchor code, the language code and the label code. The catalog turns them into text. The web app manifest is built per locale from the catalog. `tests/no-display-text.test.ts` scans SQL functions and views and the server modules, because the existing lint looks at JSX only (slice 1.3).
+- **Language of the original** (`content/detect.ts`). A script and stop-word heuristic over the offered content locales proposes a language. There is no external call.
+  - The result is only a proposal: Kazakh and Kyrgyz, and Russian text with Kazakh names, are known confusions (`i18n-workflow` skill).
+  - The card review shows it as an editable chip, "Detected language — change it if wrong". The author's value wins.
+  - The language is stored with `language_source` (`detected` or `author`). A mixed text gets the language of its largest part as the proposal.
 - **Canonical English.**
   - If the original is English, it is canonical.
-  - If machine translation is enabled and allowed (`decideAiRoute(task 'translation')` is not off), `content.translate` writes `engine 'machine'`, `is_canonical`.
-  - Otherwise the protocol office writes the English title and summary at routing (`engine 'human'`). This is required when `languages.requireHumanCanonicalSummary` is on, which is draft and needs the owner's acceptance (§L).
+  - If machine translation is enabled and allowed (`decideAiRoute(task 'translation')` is not off, which needs the holding-wide switch), `content.translate` writes `engine 'machine'`, `is_canonical`.
+  - Otherwise the protocol office writes the English **title and summary** at routing (`engine 'human'`). This is required when `languages.requireHumanCanonicalSummary` is on, which is draft and needs the owner's acceptance (§L item 9).
+  - **The limit.** While machine translation is off, ask, counterparty, author contribution, timeline and decision comments have no canonical English unless the author (on their own topic) or the protocol office adds it (`topic.write_canonical`). That step is offered, never required. Without it the field is marked "Original only" (§A.2; §L item 29).
 - **Translation cache.** Keyed by (owner, field, `source_sha256`, target locale, engine). A changed original produces a new hash and new translations; old rows stay.
-- **Reader view** (`content/view.ts`). Order of preference:
+- **Reader view** (`content/view.ts`; the full table is in slice 1.14). Per field:
   1. the original, if it is in the reader's locale;
-  2. a translation into the reader's locale (machine, labelled);
-  3. canonical English (human or machine, labelled);
-  4. the original.
+  2. else a text in the reader's locale (human, machine or sample), with its label and "Show original";
+  3. else **the original first, with its language chip, then canonical English** with its label. The original is what the author wrote; English is a help, not a replacement;
+  4. else the original with its language chip, marked "Original only".
 
   "Show original" and "Show translation" toggle in place.
 - **Labels and layout.**
-  - Machine-translated text always carries "Machine translation". Human canonical text carries "English summary by the protocol office".
+  - Machine-translated text always carries "Machine translation". Human canonical text carries "English summary by the protocol office". A team-written sample translation carries "Sample translation — written by the team, not produced by a model" and can never be stored or shown as machine translation (database guard, §B.1).
   - User text renders with `dir="auto"` inside bidi isolation; pseudo-locales en-XA and ar-XB are covered by e2e.
 - **Authors** read decisions in their own language: the reason is a dictionary `name_i18n` and is always localised. A comment is shown in the original, with a translation toggle when one exists. The curator form shows the author's preferred locale as a hint.
 
@@ -3034,56 +3054,73 @@ evals/
 
 ### J.1 Seed v2
 
-All data is fictional. It is seeded through services, with the replay provider and the fake STT and sandbox runners. Backdated history is described by a single `system.seeded` audit entry.
+All data is fictional.
 
+- **The seed grows slice by slice** (§F.0). Each slice adds the rows its own demo and e2e need, through its own services, and raises `SEED_VERSION`. So `pnpm db:seed` and `pnpm e2e:prepare` always give a database on which every screen built so far has data. Slice 1.15 does not write the seed: it makes names and amounts consistent and describes the backdated history with a single `system.seeded` audit entry.
+- **Nothing in the seed was produced by a model.** AI-shaped rows come from the replay provider with team-written cassettes and carry the sample label. No audio is seeded: seeded "voice" submissions carry a fictional transcript with engine `fixed`, and their audio attachment is a generated tone (slice 1.11).
 - **Holding and companies:** the existing fictional holding and companies (`demo-construction`, `demo-roads`, `demo-mining-metals`, `demo-gold`, `demo-energy`) and accounts (`docs/ru/demo/accounts.md`).
 - **Settings:** v2 proposed by the protocol office and approved by the top executive.
   - Demo deployment: `ai.enabled = true`, provider `replay`, foreign path off.
   - A holiday calendar version is approved.
-- **Topics (about 12):**
-  - one per band;
-  - two manual-only ("Not AI-assessed");
-  - one with an injection-flagged document and a paired score;
-  - a Kazakh and Russian duplicate pair;
-  - one returned for rework;
-  - one rejected with reason and comment;
-  - one escalated;
-  - two overdue against draft SLAs;
-  - one Russian topic with a human canonical English summary;
-  - one Kazakh topic with replayed machine translation (test deployment only).
-- **Fixtures:** a generated fictional deck (`e2e/fixtures/demo-deck.pptx`), a fictional PDF and a fictional XLSX with a hidden sheet, generated by `scripts/fixtures/` and committed with a README.
+
+| Slice | What it adds to the seed |
+|---|---|
+| 1.2 | one author whose consents name the older text version (for re-acceptance); one open and one answered data-subject request |
+| 1.3 | topics in three languages at stages `new` and `scored` |
+| 1.4 | topics routed, taken, returned for rework, rejected with reason and comment, escalated; one with a declared conflict |
+| 1.5 | enough topics per stage, some overdue against the draft SLA values, for the funnel and the overdue list |
+| 1.6 | a submission whose clarifying questions come from a team-written cassette; no ledger row |
+| 1.7 | a score in each band; one topic with flags and a paired score; one "Not AI-assessed" by the author's choice; one "AI was unavailable" |
+| 1.8 | a generated deck and a generated PDF attached to seeded submissions; one attachment in each scan state |
+| 1.9 | the deck and the PDF parsed, so seeded cards have slide and page sources |
+| 1.10 | a generated XLSX with a hidden sheet; a generated three-page scanned PDF |
+| 1.11 | "voice" submissions as described above |
+| 1.12 | the voice-plus-deck submission of the demo, drafted from its team-written cassette, with sources on every field |
+| 1.13 | a Kazakh and Russian duplicate pair, a same-language pair, and one manual-only topic without a vector |
+| 1.14 | topics with only originals; with a human canonical title and summary; with English added for one further field; in the test deployment, one sample translation |
+
+- **Fixtures:** a generated fictional deck (`e2e/fixtures/demo-deck.pptx`), a fictional PDF, a fictional scanned PDF and a fictional XLSX with a hidden sheet, generated by `scripts/fixtures/` and committed with a README.
 
 ### J.2 Outline of the Russian demo script (`docs/ru/demo/stage-1.md`; written in Russian, outline here)
 
-0. What is provisional: transcription, OCR, scoring rules, recorded AI output, "Nothing is sent abroad".
-1. The protocol office shows the approved settings v2: AI on in demo, recorded output, foreign path off.
-2. An author joins with a code: consent and AI notice, no cross-border tick.
-3. The author records a voice note in mixed Kazakh and Russian, live:
-   - the provisional transcript appears, with low-confidence parts highlighted.
+Each slice appends its own lines (§F.0); slice 1.15 joins them into one story.
+
+0. What is provisional, said first:
+   - transcription, with "Kazakh and mixed speech: quality not measured";
+   - OCR and the scoring rules;
+   - **every AI-shaped result on screen is sample output written by the team; no model produced it, and no model has passed a live evaluation**;
+   - "Nothing is sent abroad".
+1. The protocol office shows the approved settings v2: AI on in the demo with the replay provider, foreign path off, "No model has passed a live evaluation — the foreign path cannot be switched on".
+2. An author joins with a code: consent and AI notice, the AI choice with neither option preselected, no cross-border tick.
+3. The presenter records a voice note in mixed Kazakh and Russian, **live, in their own voice**:
+   - the provisional transcript appears, with low-confidence parts highlighted;
+   - if the transcript is poor, the presenter corrects the card by hand, which is the product's own answer.
 4. The author attaches the fictional deck:
    - the check shows clean;
    - slide references appear.
 5. The card review:
    - fields with source chips;
+   - the language chip, which the author may change;
    - read-back of amount and company;
    - one clarifying question.
 
    The author confirms and gets the topic ID.
-   - Live voice has no recorded AI output, so the card is rule-drafted and the topic is "Not AI-assessed". This is said honestly.
-   - Once the owner approves a demo-audio source, a fixture clip with recorded outputs shows the full AI path (§L).
+   - A live recording has no matching cassette. The card is then drafted by rules, and the topic arrives as "Not AI-assessed — AI was unavailable" (§G.4). This is said honestly.
+   - The AI-shaped path is shown on the seeded voice-plus-deck submission, under the sample label.
+   - A recorded clip with matching output needs a speech source the owner approves (§L item 10).
 6. The protocol office:
    - sees the routing proposal and a possible duplicate;
-   - writes the English summary;
+   - writes the English title and summary;
    - confirms routing.
 7. The curator, in English locale:
-   - sees the card in English with "Show original";
-   - sees the Tema-meter on a seeded topic: reasons linked to slides, flags, the score without flagged content, confidence;
-   - declares no conflict;
+   - sees the title and summary in English with "Show original", and the other fields marked "Original only";
+   - sees the Tema-meter on a seeded topic, labelled as draft rules and sample output: anchor reasons with verified quotes linked to slides, flags, the score without flagged content, confidence;
+   - opens the conflict step, sees the parties ("Shown for the conflict check — this view is logged") and declares no conflict;
    - rejects with reason and comment, after checking the author preview.
-8. The author's cabinet shows the decision and reason in Russian.
+8. The author's cabinet shows the decision, the reason in Russian and the comment.
 9. The top executive's Today screen shows the funnel, the queue (one escalation, taken) and the overdue list.
-10. The auditor shows the topic's audit extract, chain status and `pnpm audit:verify`, and the transfer ledger: empty.
-11. What comes next: Stage 2, and the open owner and lawyer questions.
+10. The auditor shows the topic's log extract, the read event of the conflict step, chain status and `pnpm audit:verify`, and the transfer ledger: empty.
+11. What comes next: Stage 2; the pilot blockers (human review of the legal texts, a live evaluation, audio retention, the cloud provider); the open owner and lawyer questions.
 
 ---
 
@@ -3091,51 +3128,75 @@ All data is fictional. It is seeded through services, with the replay provider a
 
 | ROADMAP Stage 1 criterion | Slices | Tests (planned files) |
 |---|---|---|
-| AC1 Web form (PWA): consent, in-browser audio recording, file upload, text input | 1.2, 1.3, 1.8, 1.11 | `tests/consent-v3.test.ts`, `e2e/consent-v3.spec.ts`, `e2e/submit-text.spec.ts`, `e2e/upload.spec.ts`, `e2e/voice.spec.ts`, `tests/upload-route.test.ts` |
-| AC2 Transcription through `SttEngine` (provisional default) | 1.11 | `tests/stt-pipeline.test.ts` (lavfi and fake), `sandbox/tests/test_stt.py` (nightly), `e2e/voice.spec.ts` (provisional label) |
-| AC3 Document text extraction with page, slide and sheet references; antivirus; sandboxed parsing | 1.8, 1.9, 1.10 | `tests/antivirus.test.ts`, `media-integration` (EICAR), `sandbox/tests/test_network_denied.py`, `sandbox/tests/test_locators.py`, `tests/sandbox-contract.test.ts`, `e2e/deck-sources.spec.ts`, `e2e/xlsx-hidden.spec.ts` |
+| AC1 Web form (PWA): consent, in-browser audio recording, file upload, text input | 1.2, 1.3, 1.8, 1.11 | `tests/consent-v3.test.ts`, `e2e/consent-v3.spec.ts`, `e2e/submit-text.spec.ts`, `e2e/upload.spec.ts`, `e2e/voice.spec.ts`, `tests/upload-route.test.ts`, `tests/upload-limits.test.ts` |
+| AC2 Transcription through `SttEngine` (provisional default). **Limit:** quality on Kazakh and mixed speech is not measured | 1.11 | `tests/stt-pipeline.test.ts` (generated tones; fake and fixed engines), CI job `sandbox` (the task starts in the image), `sandbox/tests/test_stt.py` (nightly smoke on public read-speech clips), `e2e/voice.spec.ts` (both labels) |
+| AC3 Document text extraction with page, slide and sheet references; antivirus; sandboxed parsing | 1.8, 1.9, 1.10 | `tests/antivirus.test.ts`, `media-integration` (EICAR, over-limit and nested archives), `sandbox/tests/test_network_denied.py`, `sandbox/tests/test_locators.py`, `tests/sandbox-contract.test.ts`, `tests/sandbox-spool-permissions.test.ts`, the scanned-PDF fixture test of 1.10, `e2e/deck-sources.spec.ts`, `e2e/xlsx-hidden.spec.ts` |
 | AC4 Topic card, at most three clarifying questions, author confirmation, topic ID | 1.3, 1.6, 1.12 | `tests/intake-prefill.test.ts`, `tests/clarifying-limit.test.ts`, `tests/topic-id.test.ts`, `tests/card-draft.test.ts`, `e2e/submit-text.spec.ts`, `e2e/stage1-demo.spec.ts` |
-| AC5 Tema-meter (criterion scores, code-computed total, reasons with quotes or pages, flags, confidence); evals with at least 25 fictional cases in three languages incl. injection; eval run in CI | 1.6, 1.7 | `tests/scoring-arithmetic-parity.test.ts`, `tests/scores-db-check.test.ts`, `tests/quotes.test.ts`, `tests/confidence.test.ts`, `tests/evals-coverage.test.ts`, `tests/evals-guard.test.ts`, CI `evals`, `e2e/tema-meter.spec.ts` |
+| AC5 Tema-meter (criterion scores, code-computed total, reasons with quotes or pages, flags, confidence); evals with at least 25 fictional cases in three languages incl. injection; eval run in CI. **Limit:** the CI run replays team-written cassettes, so every model-dependent gate is "not measured" | 1.6, 1.7 | `tests/scoring-arithmetic-parity.test.ts`, `tests/scores-db-check.test.ts`, `tests/quotes.test.ts`, `tests/confidence.test.ts`, `tests/scoring-never-blocks.test.ts`, `tests/job-redelivery.test.ts`, `tests/canonical-input.test.ts`, `tests/evals-coverage.test.ts`, `tests/evals-guard.test.ts`, `tests/evals-manifest.test.ts`, CI `evals`, `e2e/tema-meter.spec.ts`, `e2e/ai-sample-labels.spec.ts` |
 | AC6 Duplicate search across past topics | 1.13 | `tests/duplicates.test.ts`, `tests/duplicates-rls.test.ts`, e2e duplicates step |
 | AC7 Manual routing by the protocol office with a system proposal | 1.4 | `tests/routing-rules.test.ts`, `tests/routing-db.test.ts`, `e2e/human-funnel.spec.ts` |
-| AC8 Curator actions (take, rework, reject with reason, escalate); conflict declaration before deciding | 1.4 | `tests/decisions-guard.test.ts`, `tests/pipeline-state-parity.test.ts`, `e2e/human-funnel.spec.ts` |
+| AC8 Curator actions (take, rework, reject with reason, escalate); conflict declaration before deciding | 1.4 | `tests/decisions-guard.test.ts`, `tests/pipeline-state-parity.test.ts`, `tests/read-events.test.ts`, `e2e/human-funnel.spec.ts` |
 | AC9 Author cabinet: own topics, stage, decision, reason | 1.3, 1.4 | `tests/author-decisions-fn.test.ts`, `e2e/submit-text.spec.ts`, `e2e/human-funnel.spec.ts` |
 | AC10 Basic executive dashboard: funnel, decision queue, overdue list | 1.5 | `tests/dashboard.test.ts`, `tests/overdue.test.ts`, `e2e/today.spec.ts` |
-| AC11 Original plus canonical English stored; card in the reader's language with "show original" | 1.4, 1.14 | `tests/content-view.test.ts`, `tests/content-texts-db.test.ts`, `e2e/content-languages.spec.ts` |
+| AC11 Original plus canonical English stored; card in the reader's language with "show original". **Partly met while machine translation is off:** canonical English for the title and the summary only; the other fields are shown in the original | 1.4, 1.14 | `tests/content-view.test.ts`, `tests/content-texts-db.test.ts`, `tests/no-display-text.test.ts`, `e2e/content-languages.spec.ts` |
 | Demo: voice note in mixed Kazakh-Russian, deck, confirm card, decide as curator, see result as author | 1.12, 1.15 | `e2e/stage1-demo.spec.ts` |
-| DoD 1 — criteria met on seed data | 1.15 | `tests/seed.test.ts` (v2), `e2e/stage1-demo.spec.ts` |
-| DoD 2 — tests in CI | all | CI `check`, `e2e`, `evals`, `sandbox`, `media-integration`, `compose-smoke` |
-| DoD 3 — catalogs and i18n lint | all | `pnpm i18n:lint` |
-| DoD 4 — audit chain verifies | all, 1.15 | `tests/audit-same-tx` harness per action, `pnpm audit:verify` on the seed, `tests/topic-extract.test.ts` |
+| DoD 1 — criteria met on seed data | every slice (seed), 1.15 | `tests/seed.test.ts` (v2), `e2e/stage1-demo.spec.ts` |
+| DoD 2 — tests in CI | all | CI `check`, `e2e`, `evals`, `sandbox`, `media-integration`, `compose-smoke`, each with the no-skipped-test step |
+| DoD 3 — catalogs and i18n lint | all | `pnpm i18n:lint`, `tests/no-display-text.test.ts`, `tests/plan-labels.test.ts` |
+| DoD 4 — audit chain verifies | all, 1.15 | `tests/audit-same-tx` harness per action, `tests/audit-bodies.test.ts`, `pnpm audit:verify` on the seed, `tests/topic-extract.test.ts` |
 | DoD 5 — OBZOR, ARCHITECTURE and DATA_MODEL updated | per slice, 1.15 | `tests/data-model-doc.test.ts` (existing, extended), `tests/module-deps.test.ts` |
 | DoD 6 — Russian demo script in `docs/ru/demo/` | per slice, 1.15 | `docs/ru/demo/stage-1.md`; `tests/traceability.test.ts` |
-| Stage 0 open item: container run | 1.1 | CI `compose-smoke` |
+| Stage 0 open item: container run | 1.1 (first acceptance check) | CI `compose-smoke` |
+
+**Criteria met with a stated limit.** The evidence table in `docs/ROADMAP.md` repeats these limits next to the criterion; none is reported as fully met.
+
+- **AC2.** Real speech reaches the engine only in the bench and in the nightly smoke, on public read-speech clips. Those give sanity figures. Quality on real voice notes in Kazakh and on mixed speech is not measured (§N).
+- **AC5.** The eval run in CI is a replay of team-written cassettes. Code-class gates can pass; every model-class gate, injection pairs included, is `not_measured`. No model has been evaluated (§G.5, §N).
+- **AC11.** Partly met while machine translation is off, as the row says (slice 1.14; §L item 29).
+- **Demo.** The voice step is a live recording by the presenter. A card from a live recording is rule-drafted; AI-shaped output is shown on seeded topics under the sample label (§J.2).
+- **Every container check** (`compose-smoke`, `sandbox`, `media-integration`) is first proven on GitHub, because the build container has no Docker daemon. None is reported done before its job has been green there once (§F.0).
 
 ---
 
 ## L. Decisions needed from the owner or the lawyers (none blocks Stage 1)
 
+Each row names the default Stage 1 runs on and the setting, policy or label that carries it. Items 20 to 31 were raised by this plan's own defaults. All open items are mirrored in `docs/OWNER_DECISIONS.md` in slice 1.1 and checked again at close-out; `docs/ru/OBZOR.md` is updated at both points.
+
 | # | Question | Who | Conservative default meanwhile | Where it is set |
 |---|---|---|---|---|
-| 1 | May redacted C1 text go to a foreign model API, and is consent workable for third persons named in proposals? | Lawyers | Foreign path off; replay in demo; production refuses to start with it on and no approved setting | `ai.foreignPath.enabled` |
-| 2 | Consent wording v3 and the AI notice | Lawyers | Draft wording with placeholders; production start-up refuses placeholders | `src/modules/access/consent-versions/` |
+| 1 | May redacted C1 text go to a foreign model API, and is consent workable for third persons named in proposals? | Lawyers | Foreign path off; replay with team-written cassettes in the demo; production cannot switch it on without a holding-wide approved setting and an accepted live eval report | `ai.foreignPath.enabled` (holding-only) |
+| 2 | Consent wording v3 and the AI notice | Lawyers | Draft wording with placeholders; production start-up refuses placeholders and unapproved wording | `src/modules/access/consent-versions/` |
 | 3 | Audio retention period after confirmation | Lawyers | `null`: keep, warn, pilot blocker | `retention.audioDays` |
-| 4 | Retention of transcripts, derived text, LLM payloads, translations and abandoned submissions | Lawyers | `null`: keep, warn | `retention.*` |
+| 4 | Retention of transcripts, derived text, translations and abandoned submissions. No model payload is stored | Lawyers | `null`: keep, warn. The settings draft has no separate key for translations (§N) | `retention.transcriptDays`, `retention.derivedTextDays`, `retention.abandonedSubmissionDays` |
 | 5 | Response deadline and legal basis for data-subject requests, including "explanation" | Lawyers | Register works; due date "not set", pilot blocker | `dataSubjectRequests.responseDays` |
-| 6 | Do curators see the author's identity? | Owner | No: role and company label only; protocol office and auditor see it | Policy `topic.read_author_identity` |
+| 6 | Who sees the author's identity, and when? | Owner | Working default: hidden on the curator's topic view (role and company only). Shown, with the sponsor, to the decider at the conflict-declaration step, as a logged read with its own permission. Protocol office and auditor see it, also logged. The alternative: never shown, and the declaration covers the counterparty and the initiative only, with wording that says so | Policies `topic.read_parties_for_conflict` and `topic.read_author_identity`; label `conflict.identity.logged` |
 | 7 | Do authors see their Tema-meter score? | Owner | No: decision and reason only; explanation by request | Policy `score.read` |
 | 8 | Track-record weight "small and visible" instead of equal weights | Owner (already open) | Equal weights (draft); the criterion uses a neutral value for everyone | `temaMeter.weights`, `temaMeter.trackRecordNeutralLevel` |
-| 9 | Is the human English summary by the protocol office acceptable for AC11 while machine translation is off? | Owner | Yes, recorded as pending acceptance | `languages.requireHumanCanonicalSummary` |
-| 10 | A licence-checked text-to-speech source, or a consenting speaker, for fictional demo audio with recorded AI output | Owner | Live recording by the presenter; rule-drafted card; Tema-meter shown on seeded topics | `docs/ru/demo/stage-1.md` |
+| 9 | Is the human English title and summary by the protocol office acceptable for AC11 while machine translation is off? | Owner | Yes, recorded as pending acceptance | `languages.requireHumanCanonicalSummary` |
+| 10 | A speech source for fictional demo audio with matching AI-shaped output: a licence-checked text-to-speech engine, or a consenting speaker | Owner | Live recording by the presenter; rule-drafted card; "Not AI-assessed — AI was unavailable"; Tema-meter shown on seeded topics as sample output | `docs/ru/demo/stage-1.md` |
 | 11 | Accept C2 proposals as manual-only before self-hosted AI exists? | Owner | No | `intake.acceptHigherLevelsManualOnly` |
 | 12 | Rubric anchors and criterion wording | Owner and top executive | Draft rubric v1, labelled | `src/modules/scoring/rubrics/v1.json` |
 | 13 | Must the protocol office declare conflicts before routing? | Owner | No (deciders only) | Policy and routing service |
-| 14 | Upload size and volume limits per author | Owner | Draft values from the 1.8 bench | `intake.maxFileBytes`, `limits.*` |
+| 14 | Upload size and volume limits per author | Owner | Draft values proposed from the 1.8 upload bench. The size limit can never exceed the ADR 0005 cap or the antivirus stream limit | `intake.maxFileBytes`, `intake.maxFilesPerSubmission`, `limits.*` |
 | 15 | Zero-retention agreement with the model vendor | Owner | Not needed while the foreign path is off | ADR 0004 follow-up |
 | 16 | Holiday calendar source | Owner or protocol office | Draft from an official source, approved by two persons | `config_versions` kind `calendar` |
 | 17 | Duplicate weights and display threshold | Owner | Drafts tuned on fixtures | `duplicates.*` |
 | 18 | Confidence formula weights | Owner | Drafts | `temaMeter.confidence.*` |
 | 19 | GPL code in the sandbox image delivered to the holding. faster-whisper's PyAV wheel loads FFmpeg with the GPL libx264 and libx265 in-process; ffmpeg (GPL-3.0-or-later) and ClamAV (GPL-2.0) run as separate programs or containers (research 11 §4, §7). | Lawyers | Separate programs and containers are recorded as exceptions. In-process PyAV is not shipped until answered: whisper.cpp (MIT) is used if the bench is acceptable | `licences.allow.json`, `sandbox/pyproject.toml` |
+| 20 | May a rejection reason ever be hidden from the author? | Owner | No. Stage 1 accepts only reasons that are active and visible to the author, and the author always sees reason and comment. The reason dictionary is a draft — to be approved | `tema.decisions_guard`; `rejection_reasons.visible_to_author`; the draft label on the reason picker |
+| 21 | Does AI review need a consent, or only a notice? | Lawyers | Kept as a consent, the stricter of the two, with neither option preselected | Consent purpose `ai_processing`; the consent screen |
+| 22 | Is team-written sample output acceptable in the demo, under its label? | Owner | Yes, always labelled "Sample output — written by the team, not produced by a model" (and "Sample translation — …"). It is never shown as recorded or machine output | Catalog keys `ai.sample.label` and `content.label.sample`; `llm_calls.output_origin` |
+| 23 | May fictional eval cases be sent to a foreign model API before item 1 is answered? Who provides the key and the place for a live run? | Owner; lawyers for the first part | No. The switch is off, no key exists and no live run is made. When allowed, every call is a ledger row of kind `eval`, and only payloads of the committed case manifest pass | `ai.evals.liveEnabled` (holding-only) |
+| 24 | Who accepts a live eval report? | Owner | The protocol office, at holding scope, as an audited action | Policy `eval.accept_report` |
+| 25 | A manual-only topic has no embedding, so it is outside the cross-language duplicate check (amends ADR 0004 D6). Acceptable? | Owner | Yes. Text match still runs; the topic and the registry show "Cross-language duplicate check not run" | `decideAiRoute` (task `embedding`); label `duplicates.vectorNotRun` |
+| 26 | Which real speech may be used to test transcription? | Owner; the research track proposes | In order: public read-speech clips fetched at run time and never committed, under a recorded licence exception; offline text-to-speech; a fictional text read by a consenting team member, kept outside the repository. Quality on Kazakh and mixed speech stays "not measured" | `evals/speech/manifest.json`; label `intake.transcript.unmeasured` |
+| 27 | Who reviews the Russian and Kazakh consent and AI-notice texts, and when? | Owner (names a native reviewer); lawyers (the wording) | Machine drafts, labelled "Draft translation — awaiting human review"; production refuses to start | Review records in `src/modules/access/consent-versions/` |
+| 28 | When the consent wording changes, is the earlier AI choice carried over? After a withdrawal, what happens to data already derived? | Lawyers | Not carried over: the person re-accepts and chooses again, and no model task runs on their work until then. Derived data (transcripts, extracted text, an existing score) is kept; all further model processing stops | `tema.live_consents`; the re-acceptance screen |
+| 29 | Is "canonical English for the title and the summary only" acceptable for AC11 while machine translation is off? | Owner | Yes, recorded as partly met. The other fields are shown in the original, marked "Original only", unless the author or the protocol office adds English. A reader without the language sees the original first, then English | `languages.machineTranslation.enabled` (holding-only); label `content.label.originalOnly` |
+| 30 | Limits that look technical but are the owner's to approve: upload size, upload-token lifetime, orphan-sweep grace, re-scan window, OCR text threshold, minimum valid runs | Owner | All draft — to be approved, on the settings screen. Re-scan window null (every clean file); orphan grace null (the sweep deletes nothing and warns); OCR threshold 1 character per page; minimum valid runs equal to the number of runs; upload size and token lifetime proposed in slice 1.8 | `intake.maxFileBytes`, `intake.uploadTokenMinutes`, `storage.orphanGraceHours`, `attachments.rescanWindowDays`, `documents.ocrMinCharsPerPage`, `temaMeter.minValidRuns` |
+| 31 | Which in-country object store and cloud provider? | Owner | None chosen. File-system store in development and demo; production refuses to start without `OBJECT_STORE_IN_COUNTRY=attested` | ADR 0008; the object-store environment variables |
+
+- **None blocks Stage 1.** Items 2, 3, 5, 27 and 31 sit behind production start-up refusals (§D.2), so they block a pilot. Items 1 and 23 decide whether the foreign path can ever open.
 
 ---
 
@@ -3143,12 +3204,14 @@ All data is fictional. It is seeded through services, with the replay provider a
 
 External facts were checked at official sources on 2026-12-12. Research 11 (`docs/research/11-stage-1-stack.md`) records what was checked, the finding, the URL and the date. It covers the earlier list's items 1–15 and 17 (except where noted below), and item 22. Earlier in this run: `pg_trgm` is a trusted extension on PostgreSQL 18 (local `pg_trgm.control`).
 
+A fact that research 11 does not record is not treated as settled in this plan. It is marked *to verify* where it is used and listed below.
+
 **Findings that changed this plan**
 1. `@anthropic-ai/sdk` is Apache-2.0, not MIT. Pin 1.17.0. Its transitive `fast-sha256` 1.3.0 is Unlicense and needs a per-package exception (slice 1.6).
-2. Docling without torch runs only its native pipeline: page text, no layout, headings or tables. The `lite` path becomes the default (ADR 0005 amendment); the 1.2 spike measures what CPU torch adds.
+2. Docling without torch runs only its native pipeline: page text, no layout, headings or tables. The `lite` path becomes the default (ADR 0005 amendment); the research track measures what CPU torch adds.
 3. faster-whisper (no release in 12 months) loads PyAV. PyAV's wheel bundles FFmpeg plus the GPL libx264 and libx265 in-process. whisper.cpp (MIT) joins the STT bench, and section L gains item 19 for the lawyers.
 4. Python packages outside the allowlist: numpy, Pillow (MIT-CMU), pypdfium2, tqdm (MPL-2.0), typing_extensions (PSF-2.0), and av. The `sandbox` CI job gets a Python licence check, and `uv.lock` honours the 7-day release age.
-5. LibreOffice's patched floor is 26.8.3, met by Debian trixie-security 26.8.3.1; the local Ubuntu 24.04 package (24.2) is below it. The macro and link settings are named.
+5. LibreOffice's patched floor is 26.8.3, met by Debian trixie-security 26.8.3.1; the local Ubuntu 24.04 package (24.2) is below it. The macro and link settings are named. So the floor is enforced in the sandbox image and in production; in development and test it is a logged warning, and the local runner converts only generated fictional fixtures (§E.3).
 6. pgvector stays on 0.8.7 (`pgvector/pgvector:0.8.7-pg18-trixie` by digest; local PGDG pin `0.8.7-2`). Distance-filtered queries are written as a `MATERIALIZED` CTE ahead of 1.0.
 7. Object store and antivirus images: SeaweedFS 4.56 (4.57 is too young until 2026-12-14). ClamAV `1.5.5_base` by digest, because the tag that includes databases is re-pushed.
 8. Uploads: `@aws-sdk/lib-storage` is added for streams of unknown length. No `proxy.ts` may match the upload route (silent truncation beyond 10 MB). The byte count is compared with the declared size.
@@ -3158,19 +3221,65 @@ External facts were checked at official sources on 2026-12-12. Research 11 (`doc
 12. CI: runners have a 14 GB disk, so only the small Whisper model runs in CI. BuildKit's `gha` cache needs a third-party action.
 13. Spike results move to `docs/research/12-stage-1-spikes.md`, because number 11 is taken.
 14. Eligible versions on 2026-12-12 differ from `docs/DEPENDENCIES.md`, which lists `@anthropic-ai/sdk` 1.20.0 and `openai` 7.73.0. Neither is eligible yet; the plan uses 1.17.0 (and needs no `openai` client in Stage 1).
+15. A speech sample for the bench: FLEURS is CC-BY-4.0, which is outside the allowlist. It is usable only uncommitted, with attribution, under a recorded exception; other corpora were not checked (research 11 §7). It is the first candidate of the research track.
+16. Two of clamd's defaults sit exactly on the 100 MB upload cap: `StreamMaxLength` 100M and `MaxFileSize` 100M. The others are `MaxScanSize` 400M, `MaxRecursion` 17 and `MaxFiles` 10000 (research 11 §4). So the limits are set in a committed `clamd.conf` instead of inherited (slice 1.8).
 
-**Still to verify** (not checkable at an official source in this run, or needing a bench)
+**Checked locally, not external facts**
+1. Inside a `SECURITY DEFINER` function `current_user` is the function's owner and `session_user` stays the login role. Checked on the local PostgreSQL 18.7 on 2026-12-13 with a temporary function in a rolled-back transaction. The `audit.append` worker rule therefore tests `session_user` (§E.1).
+2. A two-commit shallow diff needs no history. Checked on 2026-12-13 in a scratch repository with git 2.43.0 and a local remote: two `git fetch --depth=1 origin <sha>` calls, then `git diff --name-only <base> <head>`, printed the one changed file. Whether GitHub serves the base commit the same way is in the list below.
+3. `setpriv` and `unshare` are present in the build container (`which`, 2026-12-13). Whether `unshare -n` works on a GitHub-hosted runner is in the list below.
+
+**Still to verify** (not checkable at an official source in this run, not recorded in research 11, or needing a bench)
 1. Kazakhstan public holidays and transferred working days for the coming year (official source). Owner or protocol office; slice 1.1.
 2. IIN and BIN structure and checksum algorithm (official description). Slice 1.6.
 3. Kazakhstan personal-data and AI law, for the lawyers: consent content, cross-border transfer conditions, data-subject response deadlines, and the right to an explanation of automated processing. The current knowledge is in the `kz-data-compliance` skill and `docs/research/03-kazakhstan-law-and-hosting.md`, to be re-checked at the source.
 4. Whether GPL code is acceptable in the delivered sandbox image: in-process PyAV, and ffmpeg and ClamAV as separate programs. Lawyers; section L, item 19.
-5. `unshare -n` on a GitHub-hosted runner. Passwordless sudo is verified; the command itself is not. Slice 1.1.
-6. The Compose `driver_opts` spelling for the tmpfs spool volume; a BuildKit local cache with `actions/cache`. Slices 1.1 and 1.9.
-7. STT speed, memory and Kazakh accuracy on CPU for faster-whisper and whisper.cpp (small, turbo, large-v3), and the tool requirements for converting turbo to CTranslate2 ourselves. 1.2 spike.
-8. Docling with CPU torch: installed size, speed and table quality. 1.2 spike.
+5. `unshare -n` on a GitHub-hosted runner, and running the process-runner test files under `sudo` there. Passwordless sudo is verified; the commands themselves are not. Slices 1.1 and 1.1a.
+6. The Compose `driver_opts` spelling for the tmpfs spool volume, including the `mode` option; a BuildKit local cache with `actions/cache`. Slices 1.1 and 1.9.
+7. STT speed, memory and Kazakh accuracy on CPU for faster-whisper and whisper.cpp (small, turbo, large-v3), and the tool requirements for converting turbo to CTranslate2 ourselves. Research track.
+8. Docling with CPU torch: installed size, speed and table quality. Research track.
 9. Embedding quality on fictional Kazakh, Russian and English duplicate pairs, and int8 ONNX speed on the target CPU. Slice 1.13.
 10. That the LibreOffice settings, delivered through the per-job profile, actually stop a macro document (a test). Slice 1.9.
 11. EICAR detection and the signature download size with `clamav/clamav:1.5.5_base` plus freshclam. Slice 1.8.
 12. The contents of pypdfium2's `BUILD_LICENSES`, read file by file. Slice 1.9.
 13. Firefox MediaRecorder formats; the Playwright microphone permission. Slice 1.11.
 14. Image digests on the day of pinning, since tags move. Re-read them in each slice.
+15. GitHub Actions behaviour the CI design relies on. None of it is in research 11:
+    - scheduled workflows run only on the default branch;
+    - `github.event.before` on a push, and `github.event.pull_request.base.sha` on a pull request, name the base commit;
+    - GitHub serves a base commit fetched by its SHA with depth 1.
+
+    Read the GitHub documentation, record it in `docs/research/12-stage-1-spikes.md`, and confirm in the first CI run of slice 1.1. Until then the rule "unknown base means run everything" keeps the path filters safe.
+16. clamd option names and reply strings for the packaged 1.5.5: alert-on-exceed, the scan-time limit, the macro and encrypted-file alerts, and the reply that reports an exceeded limit. Research 05 names the options; research 11 §4 records only the five defaults above. Slice 1.8.
+17. The speech source for the bench and the nightly smoke: the FLEURS licence and the exact file revisions re-read at the source before use; whether an offline text-to-speech engine with an acceptable licence has usable Russian and Kazakh voices. Research track; §L item 26.
+18. The Node binary's path in the distroless `app` image (for the Compose health check), and `docker compose up --wait` with a one-shot service. Slice 1.1.
+19. Time per page to rasterise and recognise a scanned PDF page with the provisional OCR engine, to propose the draft for `documents.ocrMinCharsPerPage`. Research track; slice 1.10.
+20. The three S3 client settings of `docs/DEPENDENCIES.md` §9 against the pinned S3-compatible store. Slice 1.8, CI job `media-integration`.
+
+---
+
+## N. Open issues
+
+What this plan cannot close by itself: each needs a key, real data, a person, or a run on infrastructure the build container does not have. Nothing here is hidden behind a green check: the interface labels of §A.2, the limits of §K and `docs/ru/OBZOR.md` say the same.
+
+| # | Open issue | Why the plan cannot close it | What Stage 1 does meanwhile | What closes it |
+|---|---|---|---|---|
+| 1 | **No live eval run.** No model has been evaluated | There is no API key in the build container or in CI, and the lawyers have not answered §L item 1 | `tema.eval_runs` stays empty, so the production gate cannot open. Every model-class gate reports `not_measured`. The settings screen says so | The owner's answer to §L item 23, a key, a live run with a reviewed report, and an audited acceptance (§G.5) |
+| 2 | **Team-written cassettes.** They prove the code around the model, not a model | No model produced any output in Stage 1 | Every such output is labelled as sample output. Only code-class gates can pass | The first live run records real cassettes (`authored: false`) |
+| 3 | **Cassette upkeep.** Any change to a prompt, a schema, a model pin, hygiene, redaction, the label order or a case text invalidates the affected cassettes | It is the price of keying by the full canonical input | `pnpm evals:rekey` reports the stale ones and re-keys team-written cassettes for review; the evals guard blocks a merge without a fresh report | Nothing: a standing cost. A recorded cassette can be replaced only by a live run |
+| 4 | **The Anthropic adapter is unproven against the real service** | No key | Type checks and a contract test against a local fake HTTP server | The first live run |
+| 5 | **Speech quality on Kazakh and on mixed Kazakh-Russian speech is not measured** | No cleared real audio exists (ROADMAP Stage −1); agents cannot record speech | The engine runs on public read-speech clips in the bench and in the nightly smoke, for sanity figures only. The label "Kazakh and mixed speech: quality not measured" stays. The speech source itself is still to verify (§M) | Cleared real voice notes and the STT bake-off |
+| 6 | **The voice demo depends on the presenter.** A live recording has no matching cassette | No recorded speech of any person is stored | Rule-drafted card and "Not AI-assessed — AI was unavailable" for the live note; the AI-shaped path on seeded topics | The owner's answer to §L item 10 |
+| 7 | **OCR quality on real scans is unknown.** A text layer with a few stray characters over a scan is the known weak case of the page threshold | Fixtures are rendered text, not photographs of paper; no sample documents (ROADMAP Stage −1) | Provisional label; "No text recognised on page N"; the threshold is a draft setting | Sample documents and the OCR bake-off |
+| 8 | **Container checks are first proven on GitHub.** This includes the still-open Stage 0 container run | The build container has no Docker daemon | `compose-smoke` is the first acceptance check of slice 1.1. No container check is reported done before its job is green once. The local package versions differ from the image (LibreOffice 24.2, Tesseract 5.3.4), so the run in the image is the one that counts | The first green runs of `compose-smoke`, `sandbox` and `media-integration` |
+| 9 | **Process-runner tests in CI.** They need root and `unshare -n`, which a GitHub runner may not give | To verify on the runner (§M) | They run in the build container. If CI cannot run them, they go on the here-only list, and until the sandbox image exists in 1.9 the walking skeleton is proven in the build container only | The first CI run of slice 1.1a; `sandbox-smoke` from 1.9 |
+| 10 | **CI jobs that depend on outside hosts:** freshclam's signature download, the model host and the clip host of the nightly smoke | The network is outside our control | A failed download fails the job loudly. Nothing scans with an empty database and nothing is skipped | A mirror or a cache, if the failures become frequent (a decision for OPERATIONS) |
+| 11 | **GitHub Actions behaviour is assumed, not recorded** (schedule on the default branch, base SHA of a push and of a pull request) | Not in research 11 (§M) | Unknown base means every heavy job runs; the evals guard uses committed hashes and needs none of it | Reading the documentation and the first CI run of slice 1.1 |
+| 12 | **Legal texts are not reviewed by people.** The Russian and Kazakh consent and AI-notice texts are machine drafts; the English wording awaits the lawyers | It needs the lawyers and a native reviewer (§L items 2 and 27) | Draft labels on the screens; production refuses to start; a pilot blocker in `docs/ROADMAP.md` | The reviews, recorded per locale in the consent-version file |
+| 13 | **A request in flight when a switch is turned off, or a consent withdrawn, completes** | The ledger guard runs when the row is written, immediately before the request; a request already sent cannot be recalled | The window is one call timeout. The outcome is recorded in the ledger as usual | Nothing in Stage 1. It is written into `docs/security/THREAT_MODEL.md` at close-out |
+| 14 | **The no-actor path of `audit.append` for `tema_app` and `tema_auth`** stays as in Stage 0: when no session actor is set, the function does not check the actor the caller passes | Sign-in and the audit jobs need it. Stage 1 closes the path for `tema_worker` only | Listed for the `security-review` at the end of slice 1.1 | That review's finding, as its own change under the `audit-log` skill's procedure |
+| 15 | **AC11 is partly met** while machine translation is off: English for the title and the summary only | Machine translation waits for the lawyers; nobody has accepted writing the other fields by hand | "Original only"; the original first, then English; optional "Add English" | §L items 1, 9 and 29 |
+| 16 | **Manual-only topics are outside the cross-language duplicate check** | "Without AI" turns off embeddings too | Text match still runs; "Cross-language duplicate check not run" on the topic and in the registry | §L item 25 |
+| 17 | **The track-record criterion has no low or high eval case** | The rule gives every author the neutral value until Stage 4 | Its rule is unit-tested; the panel says "Neutral: no history yet" | Stage 4 |
+| 18 | **No retention key for translations.** The settings draft has keys for transcripts, derived text and abandoned submissions | Whether translations fall under derived text is part of the lawyers' question (§L item 4) | Null settings keep everything and warn. Translations of a clarification answer go with their segment | The lawyers' answer; then one more key or one stated rule |
+| 19 | **Owner and lawyer decisions** | They are not ours to make | Conservative defaults, each carried by a setting, a policy or a label | §L |
