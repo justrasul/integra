@@ -12,3 +12,15 @@ test-results
 design
 docs/private
 *.tsbuildinfo
+# Tests and test tooling: no image runs them. They must stay out because `next build` type-checks every
+# file tsconfig.json includes, and tests/prototype-build.test.ts imports from design/, which is left
+# out above (found when the image build was first reproduced, 2026-12-13).
+tests
+e2e
+playwright.config.ts
+vitest.config.ts
+# Registry tokens and key files never go into an image (security check SEC-F05).
+**/.npmrc
+**/*.pem
+**/*.key
+**/*.p12

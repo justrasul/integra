@@ -126,6 +126,16 @@ exists with a password that differs from its URL (for example a new `.env` again
 volume), it stops with "role tema_… exists with a different password than its configured URL";
 change the password as the administrator (`ALTER ROLE … PASSWORD …`) or reset the development volume.
 
+### Health route
+
+`GET /api/health` answers **200** when the database answers and the newest migration of the running build
+is applied, and **503** otherwise (database down or refusing, migration missing, invalid environment, or no
+answer within 3 s). It needs no sign-in and returns no body and no version; why it is not ready goes to
+the log (`component: health`, `problem`). The expected migration is fixed into the build from
+`db/migrations` by `next.config.ts`; a database that is ahead of the build still counts as ready, since
+migrations run before a new web process starts. CI's `compose-smoke` job waits on this route after
+`./scripts/dev-up.sh -d`.
+
 ### Rollback
 
 Migrations are forward-only (skill `db-migrations`). Every migration since `20261212150000` has a down

@@ -12,9 +12,15 @@ node_modules/
 .next/
 next-env.d.ts
 *.tsbuildinfo
-.env
-.env.local
-.env.*.local
+# Every env file name, including the ones Next.js loads by itself; only the example is tracked
+# (security check SEC-F05).
+.env*
+!.env.example
+# Registry tokens and key files
+.npmrc
+*.pem
+*.key
+*.p12
 .data/
 test-results/
 playwright-report/

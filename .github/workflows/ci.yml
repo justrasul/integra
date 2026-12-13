@@ -64,7 +64,10 @@ jobs:
         run: |
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          # Only the raw token is masked by the runner; mask its encoded form too (SC-F13).
+          basic="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          auth="AUTHORIZATION: basic $basic"
           git -c http.extraheader="$auth" fetch -q --depth=1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
 
@@ -160,7 +163,10 @@ jobs:
         run: |
           git init -q .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          # Only the raw token is masked by the runner; mask its encoded form too (SC-F13).
+          basic="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          auth="AUTHORIZATION: basic $basic"
           git -c http.extraheader="$auth" fetch -q --depth=1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
 
@@ -209,3 +215,71 @@ jobs:
         if: failure()
         run: |
           find test-results/e2e -name 'error-context.md' -print -exec cat {} \; 2>/dev/null || true
+
+  # The Stage 0 one-command container run (docs/ROADMAP.md, Stage 0; docs/plans/stage-1.md, slice 1.1,
+  # first acceptance check): ./scripts/dev-up.sh builds the images and starts the database, the one-off
+  # setup job (roles, migrations, fictional seed), the web app and the worker. The job waits for the
+  # health route, verifies the audit log inside the worker container (the app image is distroless and
+  # has no shell or pnpm) and removes the stack with its volumes. Docker and Compose are the runner's
+  # own; no third-party action. Secrets are the random ones dev-up.sh writes to .env.compose.local.
+  compose-smoke:
+    name: container run (compose smoke)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMPOSE_ENV_FILE: .env.compose.local
+      # Upper bound for the wait on /api/health after `up -d` has returned.
+      HEALTH_WAIT_SECONDS: "300"
+    steps:
+      - name: Check out the commit (plain git, read-only token)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          # Only the raw token is masked by the runner; mask its encoded form too (SC-F13).
+          basic="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          auth="AUTHORIZATION: basic $basic"
+          git -c http.extraheader="$auth" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Docker and Compose versions
+        run: |
+          docker version --format 'Docker client {{.Client.Version}}, server {{.Server.Version}}'
+          docker compose version
+
+      # Detached: the script forwards its arguments to `docker compose up --build`. Compose returns once
+      # the setup job has completed and the app and worker have started, or fails if setup fails.
+      - name: Build and start the stack (./scripts/dev-up.sh -d)
+        run: ./scripts/dev-up.sh -d
+
+      - name: Wait for GET /api/health to answer 200
+        run: |
+          deadline=$(( $(date +%s) + HEALTH_WAIT_SECONDS ))
+          until [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/api/health)" = 200 ]; do
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::/api/health did not answer 200 within ${HEALTH_WAIT_SECONDS} s"
+              docker compose --env-file "$COMPOSE_ENV_FILE" ps -a
+              docker compose --env-file "$COMPOSE_ENV_FILE" logs --no-color --timestamps
+              exit 1
+            fi
+            sleep 3
+          done
+          echo "GET /api/health: 200"
+
+      - name: Verify the audit log inside the worker container (tools image)
+        run: docker compose --env-file "$COMPOSE_ENV_FILE" exec -T worker pnpm audit:verify
+
+      - name: Container state and logs (on failure)
+        if: failure()
+        run: |
+          [ -f "$COMPOSE_ENV_FILE" ] || { echo "no $COMPOSE_ENV_FILE: dev-up.sh did not get that far"; exit 0; }
+          docker compose --env-file "$COMPOSE_ENV_FILE" ps -a
+          docker compose --env-file "$COMPOSE_ENV_FILE" logs --no-color --timestamps
+
+      - name: Remove the stack and its volumes
+        if: always()
+        run: |
+          [ -f "$COMPOSE_ENV_FILE" ] || exit 0
+          docker compose --env-file "$COMPOSE_ENV_FILE" down -v

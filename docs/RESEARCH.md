@@ -118,6 +118,8 @@ Decision: [`adr/0004-llm-and-data-policy.md`](adr/0004-llm-and-data-policy.md).
 
 ## 11. Stage 1 stack — [`research/11-stage-1-stack.md`](research/11-stage-1-stack.md): versions, licences, release age and behaviour of every Stage 1 dependency, model, image and API (checked 2026-12-12), with pass or fail per dependency.
 
+## 12. Stage 1 spikes — [`research/12-stage-1-spikes.md`](research/12-stage-1-spikes.md): facts the Stage 1 plan marked *to verify*, checked while building, with method and date (from 2026-12-13).
+
 ## Bake-offs still to run (need material from the owner)
 
 | Bake-off | Material needed | Decides |

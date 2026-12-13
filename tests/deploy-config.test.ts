@@ -32,6 +32,60 @@ describe('Dockerfile', () => {
   });
 });
 
+describe('Docker build context (.dockerignore)', () => {
+  // `next build` in the build stage type-checks every file tsconfig.json includes. A kept file that
+  // imports from a left-out directory breaks the image build, which only the container run in CI
+  // (job compose-smoke) would otherwise show: tests/prototype-build.test.ts importing design/ did so
+  // when the build was first reproduced on 2026-12-13.
+  const ignored = readFileSync(path.join(root, '.dockerignore'), 'utf8')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#') && !l.startsWith('!'));
+  const leftOut = (rel: string) =>
+    ignored.some(
+      (p) => rel === p || rel.startsWith(`${p}/`) || (p.startsWith('**/*') && rel.endsWith(p.slice(4))),
+    );
+
+  /** Source files the image build receives: tracked or new, not git-ignored (so not generated). */
+  function keptSources(): string[] {
+    const r = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout.split('\0').filter((f) => /\.(ts|tsx|mts|mjs)$/.test(f) && !leftOut(f));
+  }
+
+  it('leaves out tests, end-to-end tests, test tooling, design and secrets', () => {
+    for (const p of [
+      'tests',
+      'e2e',
+      'playwright.config.ts',
+      'vitest.config.ts',
+      'design',
+      'docs/private',
+      '.env',
+    ]) {
+      expect(ignored, p).toContain(p);
+    }
+  });
+
+  it('keeps no source file that imports from a left-out path', () => {
+    const files = keptSources();
+    expect(files).toContain('src/app/api/health/route.ts');
+    expect(files).toContain('next.config.ts');
+    const bad: string[] = [];
+    for (const file of files) {
+      const text = readFileSync(path.join(root, file), 'utf8');
+      for (const m of text.matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
+        const target = path.relative(root, path.resolve(root, path.dirname(file), m[1] ?? ''));
+        if (leftOut(target.split(path.sep).join('/'))) bad.push(`${file} -> ${m[1]}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
 function composeConfig(): Record<string, unknown> | null {
   const dir = mkdtempSync(path.join(tmpdir(), 'tema-compose-'));
   const envFile = path.join(dir, 'compose.env');

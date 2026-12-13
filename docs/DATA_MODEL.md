@@ -200,7 +200,7 @@ and `audit` schemas must be named here, and every one of them has row-level secu
 | Role | Used by | Can do |
 |---|---|---|
 | `tema_owner` | Migrations, seed (`DATABASE_OWNER_URL`, setup container only) | Owns the schema and the `SECURITY DEFINER` functions |
-| `tema_app` | Web application and worker | Reads and writes business tables under row-level security; appends to the audit log only through functions |
+| `tema_app` | Web application and worker | Reads and writes business tables under row-level security; appends to the audit log only through functions; reads the migration versions (health route) |
 | `tema_auth` | The authentication library | Its own `auth_*` tables and `tema.users`; nothing else |
 | `tema_auditor` | Verifier, auditor screens | Reads `audit.*`, the dictionaries and their history, configuration, memberships, access codes (without `code_hash`) and redemptions; writes nothing |
 
@@ -219,6 +219,7 @@ All four roles are created by `db/bootstrap.sql` (`pnpm db:bootstrap`) as `NOSUP
 | `20261212170000_account_audit` | Triggers for ended sessions, backup-code changes and passkey renames |
 | `20261212180000_data_guards` | One open membership per scope, insert-only configuration and history, consent guard, revision-matches-row trigger, foreign-key indexes |
 | `20261212190000_access_attempt_audit` | Failed access-code guesses written to the log |
+| `20261213100000_health_version_read` | `tema_app` may read the `version` column of dbmate's `public.schema_migrations`, so `GET /api/health` can tell whether the build's newest migration is applied |
 
 **Row-level security is enabled, not forced**, on every table below. Forcing would also bind the table
 owner; it is not needed because the owner role is used only by migrations, and the `SECURITY DEFINER`
