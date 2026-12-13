@@ -57,6 +57,7 @@ jobs:
       DATABASE_APP_URL: postgres://tema_app:app-ci@localhost:5433/tema?sslmode=disable
       DATABASE_AUTH_URL: postgres://tema_auth:auth-ci@localhost:5433/tema?sslmode=disable
       DATABASE_AUDITOR_URL: postgres://tema_auditor:auditor-ci@localhost:5433/tema?sslmode=disable
+      DATABASE_WORKER_URL: postgres://tema_worker:worker-ci@localhost:5433/tema?sslmode=disable
       APP_BASE_URL: http://localhost:3000
       TEMA_DEPLOYMENT: test
       TEMA_DEMO: "1"
@@ -161,6 +162,7 @@ jobs:
       DATABASE_APP_URL: postgres://tema_app:app-ci@localhost:5433/tema?sslmode=disable
       DATABASE_AUTH_URL: postgres://tema_auth:auth-ci@localhost:5433/tema?sslmode=disable
       DATABASE_AUDITOR_URL: postgres://tema_auditor:auditor-ci@localhost:5433/tema?sslmode=disable
+      DATABASE_WORKER_URL: postgres://tema_worker:worker-ci@localhost:5433/tema?sslmode=disable
       APP_BASE_URL: http://localhost:3100
       TEMA_DEPLOYMENT: test
       TEMA_DEMO: "1"

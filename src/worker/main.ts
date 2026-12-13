@@ -1,11 +1,14 @@
-// Background worker (ARCHITECTURE §3, docs/OPERATIONS.md): runs the scheduled jobs through pg-boss.
+// Background worker (ARCHITECTURE §3, docs/OPERATIONS.md): runs the scheduled jobs through pg-boss and
+// hands outbox jobs to it. Two database handles (docs/plans/stage-1.md §E.1): DATABASE_APP_URL for the
+// queue, the dispatcher and the audit jobs; DATABASE_WORKER_URL (tema_worker) for the pipeline handlers.
+// It reads only its own variables (workerEnv: no session secret, no authentication role).
 //   pnpm worker              run until SIGTERM or SIGINT
 //   pnpm worker --run-now    also run every job once right after start (checkpoint, then verify)
 // Logs are JSON lines (pino). Exit code 0 after a clean stop, 1 when the worker cannot start or
 // crashes, 2 on bad arguments.
 
 import { parseArgs } from 'node:util';
-import { env, loadDotEnv } from '@/platform/env';
+import { loadDotEnv, workerEnv } from '@/platform/env';
 import { logger } from '@/platform/logger';
 import { type RunningWorker, startWorker } from './worker';
 
@@ -68,14 +71,12 @@ async function main(): Promise<number> {
   process.on('SIGINT', onSignal);
 
   try {
-    const config = env();
+    const config = workerEnv();
     log = logger.child({ component: 'worker' }, { level: config.LOG_LEVEL });
-    if (!config.DATABASE_AUDITOR_URL) {
-      throw new Error('DATABASE_AUDITOR_URL is not set: the nightly verification needs the auditor role');
-    }
     log.info({ deployment: config.TEMA_DEPLOYMENT, pid: process.pid }, 'worker starting');
     worker = await startWorker({
       appUrl: config.DATABASE_APP_URL,
+      workerUrl: config.DATABASE_WORKER_URL,
       auditorUrl: config.DATABASE_AUDITOR_URL,
       witnessDir: config.AUDIT_WITNESS_DIR,
       log,

@@ -25,6 +25,7 @@ export function testUrls(): { admin: string; roles: RoleUrls } {
       app: need('DATABASE_APP_URL'),
       auth: need('DATABASE_AUTH_URL'),
       auditor: need('DATABASE_AUDITOR_URL'),
+      worker: need('DATABASE_WORKER_URL'),
     },
   };
 }
@@ -40,6 +41,8 @@ export interface TestDatabase {
   auditor: Db;
   /** Authentication role. */
   auth: Db;
+  /** Worker role (pipeline handlers): sees rows only through policies written TO tema_worker. */
+  worker: Db;
   close(): Promise<void>;
 }
 
@@ -81,11 +84,13 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     app: withDatabase(roles.app, name),
     auth: withDatabase(roles.auth, name),
     auditor: withDatabase(roles.auditor, name),
+    worker: withDatabase(roles.worker, name),
   };
   const app = createDb(urls.app, { max: 4 });
   const owner = createDb(urls.owner, { max: 2 });
   const auditor = createDb(urls.auditor, { max: 2 });
   const auth = createDb(urls.auth, { max: 2 });
+  const worker = createDb(urls.worker, { max: 2 });
   return {
     name,
     urls,
@@ -93,8 +98,9 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     owner,
     auditor,
     auth,
+    worker,
     async close() {
-      await Promise.all([app.destroy(), owner.destroy(), auditor.destroy(), auth.destroy()]);
+      await Promise.all([app.destroy(), owner.destroy(), auditor.destroy(), auth.destroy(), worker.destroy()]);
       // Let the closing connections (these pools', and any a test opened itself) go first; a session
       // still connected after the wait is ended by the forced drop, as before.
       await waitUntilDisconnected(admin, name);

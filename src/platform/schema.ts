@@ -139,7 +139,7 @@ export interface AccessCodeRedemptionsTable {
 
 export interface ConfigVersionsTable {
   id: Generated<string>;
-  kind: 'settings';
+  kind: 'settings' | 'calendar';
   company_id: string | null;
   version: number;
   content: Json<Record<string, unknown>>;
@@ -254,6 +254,18 @@ export interface AuditReadBatchesTable {
   sealed_at: Defaulted<Timestamp>;
 }
 
+/** Pipeline jobs waiting for the dispatcher (src/platform/jobs.ts; migration 20261213110000). */
+export interface JobOutboxTable {
+  id: Identity;
+  queue: string;
+  singleton_key: string;
+  payload: Json<Record<string, unknown>>;
+  start_after: Timestamp | null;
+  created_at: CreatedAt;
+  /** Set once, by the dispatcher; the database writes the time. */
+  dispatched_at: ColumnType<Date | null, never, Date | string>;
+}
+
 export interface AuditAnchorsTable {
   id: Identity;
   created_at: Defaulted<Timestamp>;
@@ -279,6 +291,7 @@ export interface Database {
   'tema.slas': SlasTable;
   'tema.rejection_reasons': RejectionReasonsTable;
   'tema.dictionary_revisions': DictionaryRevisionsTable;
+  'tema.job_outbox': JobOutboxTable;
   'audit.entries': AuditEntriesTable;
   'audit.read_events': AuditReadEventsTable;
   'audit.read_batches': AuditReadBatchesTable;

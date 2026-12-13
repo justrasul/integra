@@ -1,5 +1,6 @@
 // Creates database roles and the application database for local development and CI.
-//   pnpm db:bootstrap            create roles and database if missing
+//   pnpm db:bootstrap            create the five roles and the database if missing, and let every
+//                                login role connect to it (also to a database made before the role)
 //   pnpm db:bootstrap --reset    drop and recreate the database, and empty the development witness
 //                                directory (refused unless TEMA_DEPLOYMENT is development, test or demo)
 import {
@@ -9,15 +10,16 @@ import {
   databaseNameOf,
   dropDatabase,
   ensureRoles,
+  grantConnect,
   resetRefusal,
 } from '../platform/dbadmin';
 import { loadDotEnv } from '../platform/env';
 
 loadDotEnv();
 
-function need(name: string): string {
+function need(name: string, why = ''): string {
   const v = process.env[name];
-  if (!v) throw new Error(`${name} is not set (see .env.example)`);
+  if (!v) throw new Error(`${name} is not set (see .env.example)${why}`);
   return v;
 }
 
@@ -27,6 +29,12 @@ const roles = {
   app: need('DATABASE_APP_URL'),
   auth: need('DATABASE_AUTH_URL'),
   auditor: need('DATABASE_AUDITOR_URL'),
+  // The pipeline role has its own URL and password; it never falls back to the application role
+  // (docs/plans/stage-1.md §E.1).
+  worker: need(
+    'DATABASE_WORKER_URL',
+    ': the worker role tema_worker needs its own URL and password; it never uses the application role',
+  ),
 };
 const name = databaseNameOf(roles.owner);
 
@@ -44,6 +52,7 @@ if (process.argv.includes('--reset')) {
 }
 await ensureRoles(admin, roles);
 if (await databaseExists(admin, name)) {
+  await grantConnect(admin, name);
   console.log(`database ${name} already exists`);
 } else {
   await createDatabase(admin, name);

@@ -51,7 +51,12 @@ export interface RoleUrls {
   app: string;
   auth: string;
   auditor: string;
+  /** The pipeline handlers' role (docs/plans/stage-1.md §E.1); never falls back to `app`. */
+  worker: string;
 }
+
+/** Login roles the application uses, besides the owner (who owns the database). */
+export const LOGIN_ROLES = ['tema_app', 'tema_auth', 'tema_auditor', 'tema_worker'] as const;
 
 function passwordOf(url: string): string {
   return decodeURIComponent(new URL(url).password);
@@ -67,7 +72,12 @@ export function withDatabase(url: string, database: string): string {
   return u.toString();
 }
 
-/** Creates the four roles if missing (db/bootstrap.sql semantics) without changing existing ones. */
+/**
+ * Creates the five roles if missing (db/bootstrap.sql semantics) without changing their passwords.
+ * Their attributes are set on every run. tema_worker (the pipeline role) is also NOINHERIT and must be
+ * a member of no other role: a membership would hand it another role's privileges, so finding one is
+ * an error to resolve by hand, not something this tool undoes silently.
+ */
 export async function ensureRoles(adminUrl: string, roles: RoleUrls): Promise<void> {
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
@@ -77,6 +87,7 @@ export async function ensureRoles(adminUrl: string, roles: RoleUrls): Promise<vo
       ['tema_app', passwordOf(roles.app)],
       ['tema_auth', passwordOf(roles.auth)],
       ['tema_auditor', passwordOf(roles.auditor)],
+      ['tema_worker', passwordOf(roles.worker)],
     ];
     for (const [name, password] of wanted) {
       const exists = await client.query('select 1 from pg_roles where rolname = $1', [name]);
@@ -90,6 +101,20 @@ export async function ensureRoles(adminUrl: string, roles: RoleUrls): Promise<vo
     await client.query('alter role tema_auth nosuperuser nocreatedb nocreaterole nobypassrls');
     await client.query('alter role tema_auditor nosuperuser nocreatedb nocreaterole nobypassrls');
     await client.query('alter role tema_owner nosuperuser nocreaterole nobypassrls');
+    await client.query(
+      'alter role tema_worker nosuperuser nocreatedb nocreaterole nobypassrls noinherit noreplication',
+    );
+    const memberOf = await client.query<{ role: string }>(
+      `select r.rolname as role
+         from pg_auth_members m join pg_roles r on r.oid = m.roleid
+        where m.member = (select oid from pg_roles where rolname = 'tema_worker')
+        order by 1`,
+    );
+    if (memberOf.rows.length > 0) {
+      throw new Error(
+        `role tema_worker is a member of ${memberOf.rows.map((r) => r.role).join(', ')}: it must be a member of no role (REVOKE the membership as the administrator)`,
+      );
+    }
   } finally {
     await client.end();
   }
@@ -97,6 +122,20 @@ export async function ensureRoles(adminUrl: string, roles: RoleUrls): Promise<vo
   // regenerated .env file against an old volume), say so now instead of failing later in migrate.
   for (const [name, url] of Object.entries(roles)) {
     await checkRoleLogin(`tema_${name}`, url);
+  }
+}
+
+/**
+ * Lets every login role connect to an existing database. A database created before a role existed
+ * (a machine that ran Stage 0 has no tema_worker) gets the grant here, so bootstrap is enough.
+ */
+export async function grantConnect(adminUrl: string, name: string): Promise<void> {
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    await client.query(`grant connect on database ${client.escapeIdentifier(name)} to ${LOGIN_ROLES.join(', ')}`);
+  } finally {
+    await client.end();
   }
 }
 
@@ -129,7 +168,7 @@ export async function createDatabase(
     const template = opts.template ? ` template ${client.escapeIdentifier(opts.template)}` : '';
     await client.query(`create database ${id} owner tema_owner${template}`);
     await client.query(`revoke all on database ${id} from public`);
-    await client.query(`grant connect on database ${id} to tema_app, tema_auth, tema_auditor`);
+    await client.query(`grant connect on database ${id} to ${LOGIN_ROLES.join(', ')}`);
   } finally {
     await client.end();
   }

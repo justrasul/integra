@@ -6,7 +6,24 @@ import type { Logger } from 'pino';
 import { FilesystemWitness, type Witness } from '@/modules/audit';
 import { type Clock, systemClock } from '@/platform/clock';
 import { createDb, type Db, sql } from '@/platform/db';
-import { isJobData, JOBS, type JobData, type JobDefinition, type JobName } from './jobs';
+import { JOB_PAYLOADS, OutboxJobQueue, QUEUE_NAMES } from '@/platform/jobs';
+import { type Dispatcher, startDispatcher } from './dispatcher';
+import {
+  isJobData,
+  JOBS,
+  type JobData,
+  type JobDefinition,
+  type JobName,
+  PIPELINE_JOBS,
+  type PipelineJobContext,
+  type PipelineJobDefinition,
+} from './jobs';
+import {
+  DISPATCH_POLL_MS,
+  deadLetterQueue,
+  PIPELINE_POOL_MAX,
+  PIPELINE_QUEUE_OPTIONS,
+} from './jobs/pipeline-settings';
 import { APP_POOL_MAX, BOSS_POOL_MAX, SHUTDOWN_TIMEOUT_MS } from './jobs/settings';
 import {
   type ResolvedSchedules,
@@ -19,8 +36,10 @@ import {
 export const PGBOSS_SCHEMA = 'pgboss';
 
 export interface WorkerOptions {
-  /** DATABASE_APP_URL: runs pg-boss and the job handlers as tema_app. */
+  /** DATABASE_APP_URL, the queue handle: pg-boss, the outbox dispatcher and the audit jobs, as tema_app. */
   appUrl: string;
+  /** DATABASE_WORKER_URL, the pipeline handle: every pipeline handler, as tema_worker (§E.1). */
+  workerUrl: string;
   /** DATABASE_AUDITOR_URL: the verifier's read-only connection. */
   auditorUrl: string;
   /** AUDIT_WITNESS_DIR: where checkpoints are written and what verification compares with. */
@@ -32,6 +51,8 @@ export interface WorkerOptions {
   boss?: Partial<ConstructorOptions>;
   /** Seconds between polls of each queue; pg-boss default 2. */
   pollingIntervalSeconds?: number;
+  /** Milliseconds between polls of the outbox when no notification arrives. */
+  dispatchPollMs?: number;
 }
 
 export interface RunNowResult {
@@ -44,7 +65,11 @@ export interface RunNowResult {
 
 export interface RunningWorker {
   boss: PgBoss;
+  /** Queue handle (tema_app). */
   db: Db;
+  /** Pipeline handle (tema_worker). */
+  pipelineDb: Db;
+  dispatcher: Dispatcher;
   schedules: ResolvedSchedules;
   /** Queues every job now, one after the other, each waiting for the previous one to finish. */
   runNow(opts?: { signal?: AbortSignal; timeoutMs?: number }): Promise<RunNowResult[]>;
@@ -62,7 +87,9 @@ export class WorkerStartError extends Error {
 
 /**
  * Starts the background worker: checks its prerequisites, starts pg-boss in the `pgboss` schema as
- * tema_app, creates the queues, applies the schedules and starts a handler per queue.
+ * tema_app, creates the queues, applies the schedules, starts a handler per queue and the outbox
+ * dispatcher. Two database handles (§E.1): the queue handle as tema_app, the pipeline handle as
+ * tema_worker.
  */
 export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
   const log = opts.log;
@@ -70,10 +97,13 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
   const witnessDir = path.resolve(opts.witnessDir);
   const witnesses: Witness[] = [new FilesystemWitness(witnessDir)];
   const db = createDb(opts.appUrl, { max: APP_POOL_MAX });
+  const pipelineDb = createDb(opts.workerUrl, { max: PIPELINE_POOL_MAX });
   let boss: PgBoss | null = null;
+  let dispatcher: Dispatcher | null = null;
 
   try {
     await preflight(db, witnessDir);
+    await preflightPipeline(db, pipelineDb);
     const schedules = await resolveSchedules(db, opts.schedules ?? WORKER_SCHEDULES);
 
     const started = new PgBoss({
@@ -92,6 +122,15 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
     await started.start();
 
     for (const job of JOBS) await started.createQueue(job.name, job.queue);
+    // Every pipeline queue exists from the start, with its dead-letter queue, so the dispatcher can
+    // hand any outbox row over; a queue without a handler yet keeps its jobs until one is deployed.
+    for (const queue of QUEUE_NAMES) {
+      await started.createQueue(deadLetterQueue(queue), PIPELINE_QUEUE_OPTIONS[queue]);
+      await started.createQueue(queue, {
+        ...PIPELINE_QUEUE_OPTIONS[queue],
+        deadLetter: deadLetterQueue(queue),
+      });
+    }
     for (const s of schedules.schedules) {
       const data: JobData = { trigger: 'schedule' };
       await started.schedule(s.name, s.cron, data, { tz: s.timeZone, missed: s.missed });
@@ -128,29 +167,120 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
         },
       );
     }
-    log.info({ queues: JOBS.map((j) => j.name), schema: PGBOSS_SCHEMA, witnessDir }, 'worker started');
+    const jobs = new OutboxJobQueue();
+    for (const job of PIPELINE_JOBS) {
+      await started.work(
+        job.name,
+        { batchSize: 1, pollingIntervalSeconds: opts.pollingIntervalSeconds ?? 2 },
+        async ([j]) => {
+          if (!j) return {};
+          return runPipelineJob(job, j.id, j.data, j.retryCount, j.signal, {
+            db: pipelineDb,
+            jobs,
+            clock,
+            log,
+          });
+        },
+      );
+    }
+
+    dispatcher = startDispatcher({
+      db,
+      boss: started,
+      log,
+      listenUrl: opts.appUrl,
+      pollMs: opts.dispatchPollMs ?? DISPATCH_POLL_MS,
+    });
+    log.info(
+      {
+        queues: JOBS.map((j) => j.name),
+        pipelineQueues: QUEUE_NAMES,
+        pipelineHandlers: PIPELINE_JOBS.map((j) => j.name),
+        schema: PGBOSS_SCHEMA,
+        witnessDir,
+      },
+      'worker started',
+    );
 
     let stopping: Promise<void> | null = null;
+    const runningDispatcher = dispatcher;
     return {
       boss: started,
       db,
+      pipelineDb,
+      dispatcher: runningDispatcher,
       schedules,
       runNow: (o = {}) => runNow(started, log, o),
       stop() {
         stopping ??= (async () => {
           try {
+            await runningDispatcher.stop();
             await started.stop({ graceful: true, timeout: SHUTDOWN_TIMEOUT_MS });
           } finally {
-            await db.destroy();
+            await Promise.all([db.destroy(), pipelineDb.destroy()]);
           }
         })();
         return stopping;
       },
     };
   } catch (error) {
+    await dispatcher?.stop().catch(() => undefined);
     await boss?.stop({ graceful: false, timeout: 1000 }).catch(() => undefined);
-    await db.destroy().catch(() => undefined);
+    await Promise.all([db.destroy().catch(() => undefined), pipelineDb.destroy().catch(() => undefined)]);
     throw error;
+  }
+}
+
+async function runPipelineJob(
+  job: PipelineJobDefinition,
+  jobId: string,
+  data: unknown,
+  retryCount: number,
+  signal: AbortSignal,
+  deps: Omit<PipelineJobContext, 'jobId' | 'signal'>,
+): Promise<object> {
+  const log = deps.log.child({ job: job.name, jobId, retryCount });
+  // The outbox CHECK admitted this payload; it is parsed again because the handler trusts its type.
+  const parsed = JOB_PAYLOADS[job.name].safeParse(data);
+  if (!parsed.success) {
+    log.error('pipeline job payload refused');
+    throw new Error(`job ${jobId} of ${job.name} has a payload of the wrong shape`);
+  }
+  const startedAt = performance.now();
+  log.info({ trigger: parsed.data.trigger }, 'job started');
+  try {
+    const output = await job.run(parsed.data as never, { ...deps, log, jobId, signal });
+    log.info({ durationMs: Math.round(performance.now() - startedAt) }, 'job completed');
+    return output;
+  } catch (err) {
+    log.error({ err, durationMs: Math.round(performance.now() - startedAt) }, 'job failed');
+    throw err;
+  }
+}
+
+/**
+ * The pipeline handle must be the worker role, a role other than the queue handle's: a pipeline
+ * handler never runs as tema_app (§E.1).
+ */
+async function preflightPipeline(db: Db, pipelineDb: Db): Promise<void> {
+  let role: string | undefined;
+  try {
+    const r = await sql<{ role: string }>`select session_user::text as role`.execute(pipelineDb);
+    role = r.rows[0]?.role;
+  } catch (error) {
+    throw new WorkerStartError(
+      `cannot connect as the worker role (DATABASE_WORKER_URL): ${(error as Error).message}`,
+      { cause: error },
+    );
+  }
+  if (role !== 'tema_worker') {
+    throw new WorkerStartError(
+      `DATABASE_WORKER_URL connects as ${role ?? 'nobody'}, not tema_worker: run pnpm db:bootstrap and set the worker's own URL`,
+    );
+  }
+  const app = await sql<{ role: string }>`select session_user::text as role`.execute(db);
+  if (app.rows[0]?.role === role) {
+    throw new WorkerStartError('DATABASE_APP_URL and DATABASE_WORKER_URL must name different roles');
   }
 }
 

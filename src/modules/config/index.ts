@@ -36,5 +36,13 @@ export {
   registerSettingsDefaultLocale,
   type SettingsVersion,
 } from './settings';
+export {
+  AI_TASK_CODES,
+  type AiTaskCode,
+  HOLDING_ONLY_SWITCHES,
+  SETTING_KEYS,
+  type SettingKey,
+  type SettingKind,
+} from './settings-keys';
 export { DRAFT_SETTINGS_V1, type Settings, settingsSchema } from './settings-schema';
 export { ConfigValidationError, type FieldIssue } from './validation';

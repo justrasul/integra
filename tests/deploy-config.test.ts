@@ -86,32 +86,47 @@ describe('Docker build context (.dockerignore)', () => {
   });
 });
 
-function composeConfig(): Record<string, unknown> | null {
+/** The secrets scripts/dev-up.sh generates, with placeholder values. */
+const COMPOSE_SECRETS: Record<string, string> = {
+  POSTGRES_PASSWORD: 'p',
+  TEMA_OWNER_PASSWORD: 'p',
+  TEMA_APP_PASSWORD: 'p',
+  TEMA_AUTH_PASSWORD: 'p',
+  TEMA_AUDITOR_PASSWORD: 'p',
+  TEMA_WORKER_PASSWORD: 'w',
+  AUTH_SECRET: 's',
+  NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: 'k',
+};
+
+/** Runs `docker compose config` with only `vars` in the env file; null when the docker CLI is missing. */
+function composeConfig(
+  vars: Record<string, string>,
+): { status: number | null; stdout: string; stderr: string } | null {
   const dir = mkdtempSync(path.join(tmpdir(), 'tema-compose-'));
   const envFile = path.join(dir, 'compose.env');
   writeFileSync(
     envFile,
-    [
-      'POSTGRES_PASSWORD=p',
-      'TEMA_OWNER_PASSWORD=p',
-      'TEMA_APP_PASSWORD=p',
-      'TEMA_AUTH_PASSWORD=p',
-      'TEMA_AUDITOR_PASSWORD=p',
-      'AUTH_SECRET=s',
-      'NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=k',
-    ].join('\n'),
+    Object.entries(vars)
+      .map(([k, v]) => `${k}=${v}`)
+      .join('\n'),
   );
+  // Only PATH and HOME from this process: a secret exported in the shell must not fill a gap.
   const r = spawnSync(
     'docker',
     ['compose', '--env-file', envFile, '-f', path.join(root, 'compose.yaml'), 'config', '--format', 'json'],
-    { encoding: 'utf8', timeout: 30_000 },
+    {
+      encoding: 'utf8',
+      timeout: 30_000,
+      env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' },
+    },
   );
   rmSync(dir, { recursive: true, force: true });
-  if (r.error || r.status !== 0) return null;
-  return JSON.parse(r.stdout) as Record<string, unknown>;
+  if (r.error) return null;
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
-const compose = composeConfig();
+const rendered = composeConfig(COMPOSE_SECRETS);
+const compose = rendered?.status === 0 ? (JSON.parse(rendered.stdout) as Record<string, unknown>) : null;
 
 interface Service {
   environment?: Record<string, string>;
@@ -119,8 +134,37 @@ interface Service {
   stop_grace_period?: string;
 }
 
-describe.skipIf(compose === null)('compose.yaml (rendered by docker compose config)', () => {
+// Skipped only where the docker CLI is missing; a compose file that does not render fails.
+describe.skipIf(rendered === null)('compose.yaml (rendered by docker compose config)', () => {
   const services = (compose?.services ?? {}) as Record<string, Service>;
+
+  it('renders with the secrets scripts/dev-up.sh generates', () => {
+    expect(rendered?.status, rendered?.stderr).toBe(0);
+  });
+
+  it('refuses to render without any one of those secrets (no default password)', () => {
+    for (const name of Object.keys(COMPOSE_SECRETS)) {
+      const { [name]: _left, ...rest } = COMPOSE_SECRETS;
+      const r = composeConfig(rest);
+      expect(r?.status, name).not.toBe(0);
+      expect(r?.stderr, name).toContain(name);
+    }
+  });
+
+  it('gives the worker its own role and none of the web secrets (SEC-F12)', () => {
+    const worker = services.worker?.environment ?? {};
+    expect(new URL(worker.DATABASE_WORKER_URL ?? 'x:').username).toBe('tema_worker');
+    for (const key of [
+      'AUTH_SECRET',
+      'DATABASE_AUTH_URL',
+      'NEXT_SERVER_ACTIONS_ENCRYPTION_KEY',
+      'TEMA_DEMO_PASSWORD',
+    ]) {
+      expect(Object.keys(worker), key).not.toContain(key);
+    }
+    expect(Object.keys(services.app?.environment ?? {})).not.toContain('DATABASE_WORKER_URL');
+    expect(Object.keys(services.setup?.environment ?? {})).toContain('DATABASE_WORKER_URL');
+  });
 
   it('gives the superuser and schema-owner URLs to the one-off setup job only', () => {
     const holders = Object.entries(services)

@@ -388,6 +388,7 @@ describe('worker', () => {
     const { log, lines } = captureLog();
     const worker = await startWorker({
       appUrl: t.urls.app,
+      workerUrl: t.urls.worker,
       auditorUrl: t.urls.auditor,
       witnessDir,
       log,
@@ -435,6 +436,7 @@ describe('worker', () => {
     await expect(
       startWorker({
         appUrl: t.urls.app,
+        workerUrl: t.urls.worker,
         auditorUrl: t.urls.auditor,
         witnessDir: path.join(notADir, 'w'),
         log,
@@ -443,7 +445,13 @@ describe('worker', () => {
 
     await sql`drop schema pgboss`.execute(t.owner);
     await expect(
-      startWorker({ appUrl: t.urls.app, auditorUrl: t.urls.auditor, witnessDir, log }),
+      startWorker({
+        appUrl: t.urls.app,
+        workerUrl: t.urls.worker,
+        auditorUrl: t.urls.auditor,
+        witnessDir,
+        log,
+      }),
     ).rejects.toThrow(/schema pgboss does not exist/);
   });
 });

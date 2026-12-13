@@ -2,33 +2,42 @@
 # `docker compose --env-file .env.compose.local up --build`). Fictional demo data only.
 name: tema
 
-# Long-running services (app, worker) get only the application, auth and auditor roles. The cluster
-# superuser and the schema owner are for the one-off `setup` job only: a leak from the web process
-# must not hand over the power to rewrite the audit log together with its anchors.
-x-db-urls: &db-urls
-  DATABASE_APP_URL: postgres://tema_app:${TEMA_APP_PASSWORD}@db:5432/tema?sslmode=disable
-  DATABASE_AUTH_URL: postgres://tema_auth:${TEMA_AUTH_PASSWORD}@db:5432/tema?sslmode=disable
-  DATABASE_AUDITOR_URL: postgres://tema_auditor:${TEMA_AUDITOR_PASSWORD}@db:5432/tema?sslmode=disable
+# Long-running services (app, worker) get only the roles they use. The cluster superuser and the
+# schema owner are for the one-off `setup` job only: a leak from the web process must not hand over
+# the power to rewrite the audit log together with its anchors. The worker gets no session secret and
+# no authentication role (security check SEC-F12), and only it and `setup` get the worker role.
+# Every secret is required (`:?`): a missing one stops `docker compose` instead of rendering an empty
+# value (security check SEC-F08). scripts/dev-up.sh writes them all to .env.compose.local.
 
-x-db-urls-setup: &db-urls-setup
-  DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/postgres?sslmode=disable
-  DATABASE_OWNER_URL: postgres://tema_owner:${TEMA_OWNER_PASSWORD}@db:5432/tema?sslmode=disable
-
-x-app-env: &app-env
-  <<: *db-urls
-  AUTH_SECRET: ${AUTH_SECRET}
-  APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+# Every process: the application and auditor roles and the common settings.
+x-common-env: &common-env
+  DATABASE_APP_URL: postgres://tema_app:${TEMA_APP_PASSWORD:?run scripts/dev-up.sh}@db:5432/tema?sslmode=disable
+  DATABASE_AUDITOR_URL: postgres://tema_auditor:${TEMA_AUDITOR_PASSWORD:?run scripts/dev-up.sh}@db:5432/tema?sslmode=disable
   TEMA_DEMO: ${TEMA_DEMO:-1}
   TEMA_DEPLOYMENT: ${TEMA_DEPLOYMENT:-demo}
-  TEMA_DEMO_PASSWORD: ${TEMA_DEMO_PASSWORD:-}
   AUDIT_WITNESS_DIR: /witness
-  NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY}
+
+# The web application, and the setup job (the seed signs the demo accounts' second factors with AUTH_SECRET).
+x-web-env: &web-env
+  DATABASE_AUTH_URL: postgres://tema_auth:${TEMA_AUTH_PASSWORD:?run scripts/dev-up.sh}@db:5432/tema?sslmode=disable
+  AUTH_SECRET: ${AUTH_SECRET:?run scripts/dev-up.sh}
+  APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+  TEMA_DEMO_PASSWORD: ${TEMA_DEMO_PASSWORD:-}
+  NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:?run scripts/dev-up.sh}
+
+# The worker's pipeline role (docs/plans/stage-1.md §E.1): created by setup, used by the worker only.
+x-worker-env: &worker-env
+  DATABASE_WORKER_URL: postgres://tema_worker:${TEMA_WORKER_PASSWORD:?run scripts/dev-up.sh}@db:5432/tema?sslmode=disable
+
+x-db-urls-setup: &db-urls-setup
+  DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD:?run scripts/dev-up.sh}@db:5432/postgres?sslmode=disable
+  DATABASE_OWNER_URL: postgres://tema_owner:${TEMA_OWNER_PASSWORD:?run scripts/dev-up.sh}@db:5432/tema?sslmode=disable
 
 services:
   db:
     image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/dev-up.sh}
     volumes:
       - db-data:/var/lib/postgresql
     healthcheck:
@@ -40,7 +49,7 @@ services:
   setup:
     build: { context: ., target: tools }
     environment:
-      <<: [*app-env, *db-urls-setup]
+      <<: [*common-env, *web-env, *worker-env, *db-urls-setup]
       NODE_ENV: development
     command: ["sh", "-c", "pnpm db:bootstrap && pnpm db:migrate && pnpm db:seed"]
     volumes:
@@ -55,7 +64,7 @@ services:
   app:
     build: { context: ., target: app }
     environment:
-      <<: *app-env
+      <<: [*common-env, *web-env]
       NODE_ENV: production
     ports:
       - "127.0.0.1:3000:3000"
@@ -69,7 +78,7 @@ services:
   worker:
     build: { context: ., target: tools }
     environment:
-      <<: *app-env
+      <<: [*common-env, *worker-env]
       NODE_ENV: development
     volumes:
       - witness:/witness
