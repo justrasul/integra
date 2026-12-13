@@ -7,6 +7,7 @@ import {
   getEffectiveCalendar,
   listCalendarVersions,
   proposeCalendar,
+  readEffectiveCalendar,
 } from '../src/modules/config';
 import { withActor } from '../src/platform/db';
 import type { CalendarDocument } from '../src/platform/work-calendar';
@@ -186,6 +187,16 @@ describe('work calendar versions', () => {
       [2, 'approved'],
       [1, 'approved'],
     ]);
+  });
+
+  it('gives a reader of the configuration the calendar in force, and nobody else', async () => {
+    const forScreen = await readEffectiveCalendar(t.app, curator);
+    const inTx = await withActor(t.app, { userId: u.curator }, (tx) => getEffectiveCalendar(tx));
+    expect(forScreen).toMatchObject({ versionId: v.second, version: 2, status: 'approved' });
+    expect(forScreen?.content).toEqual(inTx?.content);
+    await expect(readEffectiveCalendar(t.app, { ...curator, roles: [] })).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
   });
 
   it('leaves the settings untouched and keeps the audit log verifiable', async () => {
