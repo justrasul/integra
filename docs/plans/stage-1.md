@@ -1,6 +1,6 @@
 # Stage 1 implementation plan — Funnel MVP (web)
 
-**Status:** draft for implementation, 2026-12-12. Revised the same day after the gap review; what the plan cannot close by itself is in section N.
+**Status:** draft for implementation, 2026-12-12. Revised after the gap reviews; what the plan cannot close by itself is in section N (Open issues).
 
 **Implements:** [`docs/ROADMAP.md`, Stage 1 — Funnel MVP (web)](../ROADMAP.md#stage-1--funnel-mvp-web).
 
@@ -49,6 +49,7 @@
 | ADR 0003 | The provisional engine and its CPU benchmark results; the speech source used for the bench; Kazakh and mixed-speech quality recorded as unmeasured. | 1.11 |
 | ADR 0002 | **PWA web channel.** Files and audio go through an upload route, not Server Actions. | 1.8 |
 | ADR 0008 | **Start-up check** `OBJECT_STORE_IN_COUNTRY=attested`. | 1.8 |
+| ADR 0001 | **Job enqueueing.** Pipeline jobs are enqueued through `tema.job_outbox` in the caller's transaction and handed to pg-boss by a dispatcher that runs as `tema_app`. The pg-boss objects stay owned by `tema_app`; `tema_worker` gets no privilege on schema `pgboss`. | 1.1 |
 | `docs/DATA_MODEL.md` §1 | None. The plan uses the documented six-digit topic ID, `T-YYYY-NNNNNN`. | — |
 | `docs/DATA_MODEL.md` §4 | **Returned → Scored** changes. The topic either stays at its stage with the same curator, or returns to Scored when company or business line changed.<br>**Stage 1 stops at Department review.** | 1.4 |
 | `docs/DATA_MODEL.md` §6 | The draft "author always visible to the curator" is replaced by the rule of §B.4. | 1.4 |
@@ -80,7 +81,8 @@ All eleven Stage 1 acceptance criteria in `docs/ROADMAP.md`, its demo, and its d
 
 Also in scope, because the criteria cannot be met safely without them:
 
-- the platform rails: jobs, the worker role, adapters, the work calendar, settings v2, the health route and the compose smoke check;
+- the platform rails: the job outbox, the worker role with its policies, adapters, the work calendar, settings v2, the policy-module change, the health route and the compose smoke check;
+- a walking-skeleton spike right after the rails (slice 1.1a), so the worker, sandbox and storage path is exercised before any product slice depends on it;
 - consent v3 and a minimal register of data-subject requests;
 - the LLM boundary: redaction, the write-ahead transfer ledger and replay;
 - object storage with envelope encryption;
@@ -123,7 +125,7 @@ Every label is a catalog key. English is the source text; Russian and Kazakh are
 
 - **Zero live eval runs.** There is no API key in the build container or in CI. Stage 1 therefore ends with no live eval run, and no foreign provider can be enabled in production (§G.5, production gate).
 - **Team-written cassettes.** Everything that looks like model output in the demo and in CI was written by the team. It proves the code around the model, not the model.
-- **Speech.** The transcription code runs on real speech in the bench and in the nightly smoke (slice 1.11), but accuracy on Kazakh and on mixed Kazakh-Russian speech is not measured. The label says so.
+- **Speech.** The transcription code runs on real speech in the bench and in the nightly smoke (slice 1.11): public read-speech clips, fetched at run time and never committed. Those runs give sanity figures only. Accuracy on real voice notes in Kazakh and on mixed Kazakh-Russian speech is not measured, and the label says so.
 - **Reading in the reader's language (AC11).** While machine translation is off, human canonical English exists for the title and the summary only. Ask, counterparty, author contribution, timeline and decision comments are shown in the original, marked "Original only", unless the author or the protocol office adds English (§I). A Russian or Kazakh reader of a topic written in another language sees the original first, then English.
 - **Containers.** The build container has no Docker daemon. Every compose, sandbox-image, ClamAV and object-store check is first proven on GitHub.
 
@@ -163,6 +165,17 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `tema.actor_role_max_level(uuid, text[])`
 - `tema.holding_id()`
 
+**Settings are read in SQL only through two accessors** (new in slice 1.1). No trigger or function reads raw settings JSON.
+
+- `tema.setting(p_content jsonb, p_key text) RETURNS jsonb` returns the value of one settings key, or the **safe default** when the key is missing, as it is in a stored v1 document (§B.5).
+  - Safe defaults: every switch `false`; every limit its lowest value (for example `intake.maxFilesPerSubmission`, which a v1 document does not have, gives `0`).
+  - A key with no safe default (weights, bands) returns SQL null, and the caller must refuse. An unknown key raises.
+- `tema.ai_switches()` returns one row built **only** from the highest approved settings version with `company_id IS NULL`: `config_version_id`, `ai_enabled`, `foreign_enabled`, `evals_live_enabled`, `machine_translation_enabled` and `tasks` (the task switches).
+  - With no approved holding-wide version, every value is `false`.
+  - A company-level version never contributes, whoever approved it.
+
+**The worker role sees rows only through explicit policies.** Every table below that the worker touches has a policy `TO tema_worker`; §E.1 lists them.
+
 ### B.1 Tables
 
 #### Consent and rights (slice 1.2)
@@ -170,13 +183,28 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 **`tema.consents`** (exists; amended)
 - `purpose` CHECK widened to `('personal_data', 'ai_processing', 'cross_border_transfer')`.
 - Trigger `tema.consents_withdraw_only`: the only allowed update is setting `withdrawn_at` from null to `now()`, by the owning user (actor = `user_id`). Everything else is refused.
-- `tema.consume_access_code` keeps accepting only `personal_data` and `ai_processing` (unchanged). The cross-border purpose is recorded only at first submission, and only when the foreign path is enabled.
+- `tema.consume_access_code` keeps accepting only `personal_data` and `ai_processing` (unchanged). The AI choice stays where Stage 0 put it: on the consent screen, neither option preselected.
+- Trigger `tema.consents_guard` (insert):
+  - the row's `text_version` must be the current one (`tema.current_consent_text_version()`);
+  - a `cross_border_transfer` row is accepted only with `granted = true` and only while `tema.ai_switches().foreign_enabled` is true. The tick-box does not exist while the foreign path is off.
+- `tema.live_consents(p_user_id uuid)` (SECURITY DEFINER; for `tema_app` and `tema_worker`) returns one row, built from the **latest** row per purpose at the **current** text version:
+  - `personal_data` boolean: granted and not withdrawn;
+  - `ai_processing` text: `granted`, `refused` (the person chose "without AI"), `withdrawn`, or `none` (no row at the current text version);
+  - `cross_border_transfer` boolean: granted and not withdrawn;
+  - `text_version`.
+
+  A consent given under an older wording does not count. Every model call reads this function (§D.2, `decideAiRoute`); the worker gets no grant on the table itself.
 - RLS (unchanged): the owner sees their own rows. Protocol office and auditor see rows by scope.
+
+**`tema.consent_text_versions`** (new). Insert-only. The register of consent wordings, so the database knows which version is current.
+- `version` text PK, `sha256`, `registered_at`
+- One row per file in `src/modules/access/consent-versions/`, inserted by the migration that ships the wording. `tests/access-consent-text.test.ts` asserts that the rows equal the files.
+- `tema.current_consent_text_version()` returns the newest row.
 
 **`tema.data_subject_requests`** (new). Forward-only: status `open → answered | refused`.
 - `id`
 - `user_id` FK users
-- `company_id` FK companies. This is the author's submission company, used for the audit chain and for scope.
+- `company_id` FK companies, used for the audit chain and for scope. It is the company of the person's active author membership; for a person without one (staff), the company of their earliest active membership; with no membership at all, the holding. `audit.append` already accepts the holding chain for any actor.
 - `kind` CHECK `('withdrawal', 'access', 'objection', 'explanation')`
 - `subject_topic_id` FK topics, nullable
 - `status` CHECK `('open', 'answered', 'refused')`
@@ -197,8 +225,9 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `manual_only` boolean NOT NULL
 - `input_locale` text
 - `state` CHECK `('draft', 'processing', 'awaiting_clarification', 'awaiting_confirmation', 'confirmed', 'abandoned', 'failed')`
-- `ai_route` jsonb: a snapshot of `decideAiRoute` per task at creation, with a `settings_version_id`.
+- `ai_route` jsonb: a snapshot of `decideAiRoute` per task at creation, with a `settings_version_id`. **Evidence only**: no code path reads it to decide a model call. The route is recomputed from live consent and live settings before every call.
 - `consent_personal_data_id` FK consents NOT NULL
+- Trigger `tema.submissions_consent_guard` (insert): the consent row belongs to the author, has purpose `personal_data`, is granted, is not withdrawn, and names the current text version. A person on an older version cannot create a submission until they re-accept (slice 1.2).
 - `created_at`, `confirmed_at`
 - Allowed state changes:
   - `draft → processing`
@@ -217,7 +246,7 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `locator` jsonb, checked by `tema.is_locator(jsonb)`. Allowed kinds:
   - `typed{paragraph}`
   - `audio{start_ms,end_ms}`
-  - `pdf_page{page}`
+  - `pdf_page{page, ocr?}`: `ocr: true` marks text recognised from a rasterised page (slice 1.10)
   - `slide{slide}`
   - `docx_page_rendered{page,heading_path}`
   - `sheet_range{sheet,range}`
@@ -231,6 +260,7 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `created_at`
 - UNIQUE (`submission_id`, `source_kind`, `source_id`, `ordinal`).
 - RLS: the author reads their own. Staff read once the topic is visible to them (§B.4).
+- **Clarification answers live here and nowhere else.** A `clarification` segment is the original of the answer and the thing a quote can point to. `content_texts` holds only translations of it (owner type `segment`), so there is one source of truth and one retention path.
 
 **`tema.card_drafts`** (new). Insert-only; an edit is a new revision.
 - `id`
@@ -243,6 +273,7 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
   - `timeline_text`, `timeline_date`, `author_brings`, `confidentiality`
 - `field_sources` jsonb: field → array of segment IDs
 - `readback` jsonb: amount, currency, company and counterparty confirmed explicitly by the author
+- `language` text and `language_source` CHECK `('detected', 'author')`: the language of the original. Detection proposes it; the author's choice at card confirmation wins (§I).
 - `llm_call_id` FK, nullable
 - `created_by` FK users, nullable (system)
 - `created_at`
@@ -258,7 +289,7 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `asked_at`
 - `answer_segment_id` FK `content_segments`, nullable
 - `answered_at`
-- Constraint trigger `tema.clarifying_questions_limit`: refuses an insert when the count for the submission would exceed `intake.maxClarifyingQuestions` from `tema.effective_settings(company_id)`.
+- Constraint trigger `tema.clarifying_questions_limit`: refuses an insert when the count for the submission would exceed `intake.maxClarifyingQuestions`. It reads the key through `tema.setting()` from `tema.effective_settings(company_id)`, so a missing key means zero questions, never "no limit".
 
 **`tema.attachments`** (new). Forward-only status columns.
 - `id`
@@ -270,7 +301,9 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `sha256` (plaintext), `size_bytes`
 - `declared_mime`, `detected_type`
 - `kind` CHECK `('document', 'image', 'audio')`
-- `display_label` text: the encrypted original filename is stored client-side in the object metadata. The label shown is "File 1"-style plus the extension.
+- `ordinal` int, UNIQUE with `submission_id`, and `extension` text CHECK in the allowed lower-case list. The extension is derived from `detected_type`, never from the filename.
+  - No display text is stored. The interface renders the catalog message `attachment.label` with the ordinal and the extension.
+  - The original filename is kept only inside the encrypted object metadata. It is never in the database and never in logs.
 - `scan_status` CHECK `('pending', 'clean', 'infected', 'error', 'infected_after_release')`
 - `scan_engine`, `scan_db_version`
 - `parse_status` CHECK `('pending', 'parsed', 'failed', 'skipped')`
@@ -291,7 +324,7 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `kek_id` text
 - `wrapped_dek` bytea, nullable
 - `created_at`, `retired_at`, `destroyed_at`
-- Grants: `tema_worker` and `tema_app` may select; there is no RLS read for people.
+- Grants and policies: `tema_app` inserts (upload) and selects; `tema_worker` selects, and updates only `destroyed_at` and `wrapped_dek` (crypto-shred in the retention sweep). There is no policy for people (§E.1).
 
 **`tema.transcripts`** (new). Insert-only.
 - `id`
@@ -321,18 +354,19 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 
 **`tema.topics`** (new). Mutable current-state row. Every change must come with a `tema.stage_transitions` row for the new `revision` (§B.2).
 - `id`
-- `public_id` UNIQUE CHECK `^T-[0-9]{4}-[0-9]{5,}$`
+- `public_id` UNIQUE CHECK `^T-[0-9]{4}-[0-9]{6,}$` (§B.3)
 - `submission_id` UNIQUE FK
 - `author_id` FK
 - `author_company_id` FK: copied from `submissions.company_id`
-- `company_id` FK: the current company. It is the proposed company or the holding root ("Holding / unassigned") until routed.
+- `company_id` FK: the current company. Until routed it is the proposed company or the holding root. The routing queue shows the second case under the queue code `unassigned`, rendered from the catalog.
 - `business_line_id`, `department_id`, `curator_id`: nullable
 - `stage_id` FK `tema.stages`
 - `state` CHECK `('active', 'returned', 'rejected')`; `frozen` and `closed` are reserved for later stages
 - `open_escalation_id` FK `escalations`, nullable
 - `confidentiality` smallint `1..2`
 - `assessment_mode` CHECK `('pending', 'ai', 'not_ai_assessed')`
-- `original_language`
+- `assessment_reason` CHECK `('author_choice', 'no_ai_consent', 'consent_withdrawn', 'level', 'settings_off', 'ai_unavailable')`, nullable. `author_choice`: the person chose "without AI"; `no_ai_consent`: no AI choice at the current wording. CHECK: it is non-null exactly when the mode is `not_ai_assessed`. `pending` is never a resting state: the scoring job, or its failure handler, always ends it (§G.4).
+- `original_language`, `language_source` CHECK `('detected', 'author')`
 - `card_version_id` FK `topic_card_versions`
 - `revision` int NOT NULL
 - `routed_at`, `deadline_at`, `created_at`, `updated_at`
@@ -349,13 +383,16 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 
 **`tema.content_texts`** (new). Insert-only.
 - `id`
-- `owner_type` CHECK `('card', 'decision', 'clarification_answer', 'dsr_response')`
+- `owner_type` CHECK `('card', 'decision', 'conflict_note', 'dsr_response', 'segment')`
+  - `segment` rows are translations of a `content_segments` row (a clarification answer). The trigger below refuses an original for this owner type: the segment is the original.
 - `owner_id`
 - `field` CHECK `('title', 'summary', 'ask', 'counterparty', 'author_brings', 'timeline', 'comment', 'body')`
 - `locale`
-- `text`
+- `text` CHECK `btrim(text) <> ''`
 - `source_sha256`: hash of the original it derives from
-- `engine` CHECK `('original', 'human', 'machine')`
+- `engine` CHECK `('original', 'human', 'machine', 'sample')`
+  - `machine`: produced by a model, live or recorded from one.
+  - `sample`: written by the team for the demo and for tests (a team-written cassette). It is never labelled "machine translation".
 - `engine_detail`: e.g. the model ID; null for original or human
 - `is_original` boolean
 - `is_canonical` boolean
@@ -367,6 +404,7 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
   - UNIQUE (`owner_type`, `owner_id`, `field`, `locale`, `source_sha256`, `engine`).
   - CHECK: `is_canonical` → `locale = 'en'`.
   - CHECK: `engine = 'original'` ↔ `is_original`.
+  - Trigger `tema.content_texts_guard`: `owner_type = 'segment'` → not original; `engine = 'machine'` → `llm_call_id` names a call whose `output_origin` is `model` or `recorded`; `engine = 'sample'` → the call's `output_origin` is `authored`.
 
 **`tema.stage_transitions`** (new). Insert-only.
 - `id`
@@ -426,7 +464,11 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
   - the declaration belongs to the same user, topic and revision;
   - its `has_conflict = false`;
   - no `has_conflict = true` declaration by that user on that topic exists, in any revision;
-  - the transition is allowed.
+  - the transition is allowed;
+  - for `reject`: the reason is `active` **and** `visible_to_author`, and belongs to the holding or to the topic's company chain;
+  - for `reject` and `rework`: `comment_text_id` names a `content_texts` row with `owner_type = 'decision'`, `owner_id` equal to this decision's ID, `field = 'comment'` and `is_original`. Its text is non-empty by the table's CHECK.
+- The service creates the decision ID first, inserts the comment text, then the decision, in one transaction.
+- **Conservative reading of the open owner question.** Stage 1 never accepts a reason hidden from the author. If the owner answers "a reason may never be hidden", the dictionary column becomes `CHECK (visible_to_author)` (`docs/OWNER_DECISIONS.md`; §L item 20).
 
 **`tema.escalations`** (new). Insert-only.
 - `id`
@@ -457,34 +499,55 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `submission_id`, `topic_id`, nullable
 - `provider` CHECK `('anthropic', 'replay', 'fake')`
 - `model_id`
-- `prompt_version`, `schema_version`
-- `input_sha256`, `segment_ids` uuid[]
+- `prompt_version`, `prompt_sha256`, `schema_version`, `schema_sha256`
+- `hygiene_version`, `redactor_version`: versions of the in-country text pipeline that produced the payload
+- `run_ordinal` smallint NOT NULL DEFAULT 1: which of the repeated runs this call is (§G.2)
+- `input_sha256`: SHA-256 of the **canonical input** (§D.2, `ReplayProvider`). The same value is the ledger's `payload_sha256`.
+- `segment_ids` uuid[] and `content_text_ids` uuid[], both ordered: position *n* in `segment_ids` is the label `S<n>` the model saw; `content_text_ids` follow the fixed card-field order (§G.1)
 - `output` jsonb: validated output only
 - `output_sha256`
+- `output_origin` CHECK `('model', 'recorded', 'authored', 'scripted')`: a live model; a cassette recorded from a model; a cassette written by the team; a unit-test script. The interface chooses its label from this column (§A.2).
 - `input_tokens`, `output_tokens`
 - `status` CHECK `('ok', 'schema_invalid', 'error', 'timeout', 'replay_miss')`
 - `ledger_id`, nullable
 - `created_at`
+- Partial UNIQUE (`task`, `submission_id`, `topic_id`, `model_id`, `prompt_version`, `input_sha256`, `run_ordinal`) WHERE `status = 'ok'`, NULLS NOT DISTINCT. A redelivered job finds the stored call and does not call again.
+- **No payload copy is stored** (ADR 0011 D8, amended). The payload is rebuilt from the ordered references, the prompt and schema files, and the hygiene and redactor versions. `tests/llm-payload-reproducible.test.ts` rebuilds it for every seeded call and compares the hash. After retention removes the segments, the payload can no longer be rebuilt; that is intended. There is therefore no `retention.llmPayloadDays` setting.
 
-**`tema.transfer_ledger`** (new). Insert-only. Write-ahead: committed before the request leaves.
+**`tema.transfer_ledger`** (new). Insert-only. Write-ahead: committed before the request leaves. Every outbound call has a row, eval calls included (ADR 0004; `kz-data-compliance` rule 2).
 - `id`
-- `submission_id`, `topic_id`
-- `author_id`
-- `consent_id` FK consents
+- `kind` CHECK `('proposal', 'eval')`
+- `submission_id`, `topic_id`: set for `proposal`, null for `eval`
+- `author_id`, `consent_id` FK consents: set for `proposal`, null for `eval`
+- `case_id` text: the eval case, set for `eval` only
 - `level` smallint
 - `destination` text: a provider label
 - `task`
 - `payload_sha256`
 - `redacted_count` int
 - `redaction_report` jsonb: counts per category
-- `settings_version_id`
+- `settings_version_id` NOT NULL
 - `created_at`
-- Guard trigger `tema.transfer_ledger_guard` refuses the row unless all of the following hold:
-  - the consent is `cross_border_transfer`, `granted`, has `withdrawn_at IS NULL`, and its `user_id = author_id`;
-  - `level = 1`;
-  - the settings version is approved and its `ai.foreignPath.enabled` is true.
+- Guard trigger `tema.transfer_ledger_guard` (SECURITY DEFINER, before insert). It trusts nothing in the row that it can look up itself. It refuses the row unless **all** of the following hold.
+  - **Holding-wide switches, read now.** `tema.ai_switches()` gives `ai_enabled`, `foreign_enabled` and the task's switch as true; for task `translation` also `machine_translation_enabled`. These come only from an approved version with `company_id IS NULL`. A company-level version cannot open the path, whoever approved it.
+  - **For `proposal`:**
+    - the guard looks up the company itself: `topics.company_id` when `topic_id` is set, else `submissions.company_id`;
+    - it calls `tema.effective_settings(<that company>)` and requires the returned version to be `approved` and its ID to equal the row's `settings_version_id`. A stale approved version, a draft, or a version of another company is refused;
+    - the consent is `cross_border_transfer`, `granted`, has `withdrawn_at IS NULL`, names the current text version, and its `user_id` equals both `author_id` and the submission's author;
+    - the author's `ai_processing` consent is live (`tema.live_consents`);
+    - `level = 1`, and it equals the submission's `confidentiality`.
+  - **For `eval`:**
+    - `tema.ai_switches().evals_live_enabled` is true and the row's `settings_version_id` is that holding-wide version;
+    - `author_id`, `consent_id`, `submission_id` and `topic_id` are null, and `case_id` is set;
+    - (`case_id`, `task`, `payload_sha256`) is a row of `tema.eval_payload_hashes`. A payload that is not a committed fictional case is refused **in the database**, not only in code.
 
   A refusal raises SQLSTATE `TM001`. The gateway maps it to `security.boundary_violation`.
+- The guard runs when the row is written, which is immediately before the request. A switch turned off between enqueue and call is therefore seen. A request already in flight when a switch is turned off completes; the window is the call timeout (§N).
+
+**`tema.eval_payload_hashes`** (new). Insert-only. The database copy of the committed manifest `evals/payloads.manifest.json`.
+- `manifest_sha256`, `case_id`, `task`, `payload_sha256`; PK (`case_id`, `task`, `payload_sha256`)
+- Loaded by `pnpm evals:manifest:load` as `tema_owner`, after `pnpm db:migrate`. `tema_worker` and `tema_app` may only select.
+- `tests/evals-manifest.test.ts` recomputes every payload hash from `evals/cases/` and asserts that the manifest file and the table agree.
 
 **`tema.transfer_outcomes`** (new). Insert-only.
 - `id`
@@ -502,13 +565,14 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `model_id`, `provider`
 - `settings_version_id` NOT NULL
 - `input_sha256`
-- `runs` smallint
+- `runs_requested`, `runs_valid` smallint. CHECK `runs_valid <= runs_requested`. A score exists only when `runs_valid` reaches `temaMeter.minValidRuns` (§G.2).
 - `criteria` jsonb: per criterion code:
-  - `levels[]` (one per run)
+  - `levels[]` (one per valid run)
   - `median`, `disagreement`
   - `score` (0–100)
   - `source` (`model | rules`)
-  - `reasons[{segment_id, quote, verified}]`
+  - `evidence[{ref_kind, segment_id | content_text_id, quote, verified}]`, where `ref_kind` is `segment` or `card_field`
+  - There is no free model text. The reason shown is the rubric anchor of the median level, read from the catalog (§G.1).
 - `total` smallint CHECK 0..100
 - `band` CHECK `('flying', 'workable', 'raw', 'not_ours')`
 - `confidence` numeric(3,2) CHECK 0..1
@@ -516,20 +580,31 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `flags` text[]
 - `missing` jsonb: catalog keys and field codes
 - `created_at`
-- Trigger `tema.scores_arithmetic` recomputes the total and band from `criteria` and the weights and bands of `settings_version_id`, and refuses a mismatch (§G.3).
+- `rubric_version` is a FK to `tema.rubric_versions`.
+- UNIQUE (`topic_id`, `card_version_id`, `variant`, `rubric_version`, `prompt_version`, `schema_version`, `settings_version_id`, `model_id`, `input_sha256`). A redelivered job, or a re-score on identical input, inserts nothing and returns the stored row.
+- Trigger `tema.scores_arithmetic` (§G.3):
+  - requires `settings_version_id` to be the version that `tema.effective_settings(<topic company>)` returns at insert;
+  - reads weights and bands through `tema.setting()`; a missing weight or band refuses the row;
+  - reads the scale from `tema.rubric_versions`;
+  - recomputes the total and band from `criteria` and refuses a mismatch.
 
-**`tema.eval_runs`** (new). Insert-only.
+**`tema.rubric_versions`** (new). Insert-only. The rubric registry, so SQL and TypeScript use one scale.
+- `version` text PK, `sha256`, `scale_max` smallint CHECK `100 % scale_max = 0`, `criteria` jsonb (codes and `source`), `registered_at`
+- One row per file in `src/modules/scoring/rubrics/`, inserted by the migration that ships the file. `tests/rubric-registry.test.ts` asserts that row and file agree.
+
+**`tema.eval_runs`** (new). Insert-only. **Accepted live reports only.** Replay runs are files in `evals/runs/` and are never stored here.
 - `id`
-- `mode` CHECK `('replay', 'live')`
 - `provider`, `model_id`
-- `rubric_version`, `prompt_versions` jsonb, `schema_version`
-- `settings_sha256`
-- `case_count`
-- `metrics` jsonb
+- `task`
+- `prompt_versions` jsonb (version and SHA-256 per prompt file), `rubric_version`, `rubric_sha256`, `schema_versions` jsonb
+- `settings_sha256`: hash of the `temaMeter` block the run used
+- `cases_sha256`, `gates_sha256`
+- `match_key_sha256`: hash over all of the above (§G.5, production gate)
 - `gates` jsonb: per gate `passed | failed | not_measured`
-- `report_path`
-- `git_commit`
-- `created_at`
+- `report_path`, `report_sha256`
+- `accepted_by` FK users (= actor, checked by trigger), `accepted_at`
+- Trigger `tema.eval_runs_guard`: every gate is `passed`. A report with a `failed` or `not_measured` gate cannot be accepted.
+- Written only by the audited action `eval.accept_report` (§C), as `tema_app` with an actor. The eval runner never writes to the database.
 
 **`tema.topic_embeddings`** (new in 1.13). Insert-only.
 - `id`
@@ -546,20 +621,27 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `combined` numeric(4,3)
 - `created_at`
 
-#### Jobs fallback (slice 1.1, only if needed)
+#### Job outbox (slice 1.1)
 
-**`tema.job_outbox`**. Insert-only. Used only if pg-boss `send` with `{db}` proves unusable (§E).
-- `id`
-- `queue`
-- `payload` jsonb CHECK: keys within `('submission_id', 'topic_id', 'attachment_id', 'score_id', 'content_text_id', 'sha256', 'revision', 'trigger')`
+**`tema.job_outbox`** (new). Insert-only, plus a one-time update of `dispatched_at`. Every pipeline job is enqueued here, in the transaction of the state change that causes it (§E.2).
+- `id` bigint identity
+- `queue` CHECK in the queue list of §D.2
+- `singleton_key` text CHECK `^[a-z0-9_:.-]{1,200}$`
+- `payload` jsonb CHECK: keys within `('submission_id', 'topic_id', 'attachment_id', 'score_id', 'content_text_id', 'sha256', 'revision', 'trigger')`; every value is a UUID, a hex SHA-256, an integer or a `trigger` enum value. Free text cannot be enqueued.
+- `start_after` timestamptz, nullable
 - `created_at`
-- `dispatched_at` (a one-time update)
+- `dispatched_at` (a one-time update, by `tema_app` only)
+- Grants: `tema_app` and `tema_worker` insert; `tema_app` selects and updates `dispatched_at`. There is no policy for people.
+
+**Why an outbox.** The pg-boss tables are created at run time and owned by `tema_app` (`db/migrations/20261212140000_worker.sql`; pg-boss runs with `createSchema: false, migrate: true`). A migration run as `tema_owner` cannot grant on them, and `USAGE` on the schema does not let `tema_worker` insert a job. With the outbox, `tema_worker` needs nothing in schema `pgboss`, and the payload CHECK is enforced by the database for every pipeline job.
 
 #### Dictionary and config changes
 
 - **`tema.stages`.** Add `system boolean NOT NULL DEFAULT false`. Mark the nine seeded codes as system. Trigger: a system stage cannot be deactivated or have its code changed; names and sort order stay editable. Update `tema.dictionary_revision_matches_row`.
 - **`tema.business_lines`.** Add `keywords_i18n jsonb NOT NULL DEFAULT '{}'`, used by routing rules. Revisions are handled as for the other columns.
 - **`tema.config_versions.kind`.** CHECK widened to `('settings', 'calendar')`. The calendar version stores holiday and working-day exceptions; draft — to be approved (§D, `WorkCalendar`).
+- **`tema.config_versions`, holding-only keys.** Trigger `tema.config_versions_holding_only`: a settings version with `company_id IS NOT NULL` is refused if any of `ai.enabled`, `ai.foreignPath.enabled`, `ai.evals.liveEnabled` or `languages.machineTranslation.enabled` is `true` in it. This is the second layer; the first is that no reader takes these keys from a company-level version (`tema.ai_switches()`).
+- **`tema.rejection_reasons`.** No schema change. The reject guard uses `active` and `visible_to_author` (§B.1, `decisions`). The seeded reasons stay labelled "Draft — to be approved".
 
 ### B.2 Topic state machine
 
@@ -576,7 +658,8 @@ A deferred constraint trigger, `tema.topics_revision_has_transition`, refuses a 
 | Action | From (stage / state / escalation) | To | Who (role) | Audit action |
 |---|---|---|---|---|
 | `register` | — | `new` / active | author (own submission) | `topic.registered` |
-| `assess` | `new` / active | `scored` / active | system (score stored, or `not_ai_assessed` marked) | `topic.assessed` |
+| `assess` | `new` / active | `scored` / active | system (score stored, or `not_ai_assessed` marked with its reason; a failed scoring ends here too, §G.4) | `topic.assessed` |
+| `reassess` | any stage / active, mode `not_ai_assessed` or `ai` | same stage and state; only `assessment_mode` and `assessment_reason` change | system (after a manual re-score request, or a re-score at resubmission) | `topic.reassessed` |
 | `route` | `scored` / active, `routed_at` null | `with_curator` / active | protocol_office (company of `topics.company_id`, or holding) | `topic.routed` |
 | `reroute` | `with_curator` / active, not escalated | `with_curator` / active (new company, line or curator) | protocol_office | `topic.rerouted` |
 | `take` | `with_curator` / active / not escalated | `department_review` / active | curator | `topic.taken` |
@@ -591,6 +674,8 @@ A deferred constraint trigger, `tema.topics_revision_has_transition`, refuses a 
 
 Decisions (`take`, `rework`, `reject`, `escalate`) need a fresh conflict declaration by the decider on the current revision. There are no other transitions. `rejected` is terminal.
 
+`reassess` never moves a topic and never changes who owns it. It exists so that a change of the assessment mode has its transition row, like every other change of the topic row. A score is advice: neither `assess` nor `reassess` routes, accepts or rejects anything.
+
 Submission states (pre-topic) are in §B.1. Their audit actions are:
 - `submission.created`
 - `submission.processing_started`
@@ -603,30 +688,35 @@ Submission states (pre-topic) are in §B.1. Their audit actions are:
 
 ### B.3 Topic ID
 
-- **Format:** `T-YYYY-NNNNN`, e.g. `T-2026-00042`. It is zero-padded to five digits and grows beyond five without a format change.
+- **Format:** `T-YYYY-NNNNNN`, e.g. `T-2026-000042`. It is zero-padded to six digits, as `docs/DATA_MODEL.md` §1 and the audit guard's examples already have it, and grows beyond six without a format change. No document needs an amendment.
 - **Year:** the calendar year in the settings time zone (`timeZone`, draft value `Asia/Almaty`) at confirmation, computed in SQL as `extract(year FROM now() AT TIME ZONE <tz>)`.
 - **Counter:** one per year per deployment, in `tema.topic_counters`, gapless for committed topics (§B.1).
 
-Tests:
+Tests (DB; run here):
 - at least 20 concurrent confirmations, a quarter of them forced to roll back, produce contiguous numbers;
-- year rollover at local midnight, using the tz database (no hard-coded offset);
-- the format CHECK.
+- year rollover at local midnight in the configured time zone, using the tz database (no hard-coded offset), with a second time zone to prove the setting is read;
+- the format CHECK: five digits refused, six and seven accepted;
+- TypeScript formatting and the SQL function give the same string.
 
 ### B.4 RLS intent for topic-related tables
 
 | Role | Topics visible |
 |---|---|
-| author | `author_id = tema.actor_id()`. Decisions and reasons only through `tema.author_topic_decisions(topic_id)` (SECURITY DEFINER). It returns kind, reason `name_i18n`, comment texts and time; it never returns the decider's identity, only their role. |
+| author | `author_id = tema.actor_id()`. Decisions and reasons only through `tema.author_topic_decisions(topic_id)` (SECURITY DEFINER). For every decision made it **always** returns the kind, the reason (`reason_id` and its `name_i18n`), the comment texts and the time, also when the reason was later hidden or deactivated in the dictionary. It never returns the decider's identity, only the role code. |
 | protocol_office, top_executive, auditor | `company_id = ANY(tema.actor_role_company_ids(ARRAY[role]))` and `confidentiality <= tema.actor_role_max_level(company_id, ARRAY[role])`. This includes unrouted topics whose `company_id` is the proposed company or the holding root. |
 | curator | As above and `routed_at IS NOT NULL`. Where the membership has `business_line_id`, it must match. |
 | department_member | As curator and `department_id` matches the membership. Read-only in Stage 1. |
 | finance_confirmer | None in Stage 1. |
+| `tema_worker` (no person) | Explicit policies per table (§E.1). |
 
+- **One predicate, two encodings.** The relation rules above are the SQL function `tema.topic_visible_to_actor(topic)` and the predicates of `policy.ts` (§C). `pnpm test:access` checks them against each other, case by case.
 - **Child tables** (segments, attachments, card versions, scores, decisions, declarations, routing, duplicates, content texts) use `EXISTS (SELECT 1 FROM tema.topics t WHERE …)` on the same predicate. Before a topic exists, they use the submission predicate.
-- **Author identity.**
-  - Curators and department members see the author as a role and company label only. The topic view calls `tema.topic_author_label(topic_id)`.
-  - Protocol office and auditor see the identity, through `topic.read_author_identity`.
-  - This default is an owner question (§L).
+- **Author identity** (working default; owner question, §L item 6).
+  - **On the topic view,** curators, department members and top executives see the author as a role and a company. `tema.topic_author_ref(topic_id)` returns the role code and the company ID, never text; the interface renders them through the catalog and the dictionary.
+  - **At the conflict-declaration step,** the decider sees who the parties are, because a declaration made without knowing them has little value. `tema.conflict_parties(topic_id)` (SECURITY DEFINER) returns the author, the author's sponsor (the person who issued the access code) and their companies. It requires the permission `topic.read_parties_for_conflict` and a topic the actor may decide on, and it writes a read event in the same call (§F.0.2). The screen says "Shown for the conflict check — this view is logged".
+  - The counterparty is a card field and is visible on the card to everyone who sees the topic.
+  - Protocol office and auditor see the identity through `topic.read_author_identity`, also logged.
+  - `docs/DATA_MODEL.md` §6 (draft: "always visible") and ADR 0006 are amended in slice 1.4.
 
 ### B.5 Versioning (nothing overwritten)
 
@@ -640,13 +730,16 @@ Tests:
 
 **Configuration**
 - Settings and calendar are `config_versions` rows plus `config_approvals`. Self-approval is already refused in the database.
-- Settings v2 is a new schema version. Stored v1 rows are not rewritten: `upgradeSettings()` adds the v2 defaults in code when reading.
+- Settings v2 is a new schema version. Stored v1 rows are never rewritten (forward-only), so both shapes exist for good.
+  - TypeScript: `settingsSchema` becomes a discriminated union on `schemaVersion` (`1 | 2`). `upgradeSettings()` turns a v1 document into v2 in memory by adding the **safe defaults**, not the draft values: every AI switch off, every new limit at its lowest value, every nullable period null.
+  - SQL: every reader goes through `tema.setting()` and `tema.ai_switches()` (§B). A v1 row gives the same safe defaults there. `tests/settings-v1-guards.test.ts` runs every guard that reads settings against a stored v1 row: the clarifying-question limit, the ledger guard, the score trigger and the band function.
 - `tema.effective_settings` keeps its rule: the first holding-wide draft applies until one is approved.
-- AI switches are honoured only when `approved = true`.
+- AI switches are honoured only from an approved, holding-wide version (`company_id IS NULL`). A company-level version cannot switch AI, the foreign path, live evals or machine translation on.
 
 **Rubric and prompts**
 - Files are versioned in git (`src/modules/scoring/rubrics/v1.json`, `src/modules/llm/prompts/<task>.v<N>.md`).
 - The version and SHA-256 are stored on every `llm_calls` and `scores` row.
+- Each rubric version is registered in `tema.rubric_versions` with its scale. The scale is not a constant in TypeScript or in SQL.
 
 **Pipeline and evidence**
 - Pipeline history: transitions, routing events, decisions, declarations and escalations are insert-only.
@@ -656,44 +749,71 @@ Tests:
 
 ## C. Permissions
 
-New actions in `src/modules/access/policy.ts`, `ACTIONS`:
+### C.1 How `policy.ts` changes (slice 1.1)
 
-- Staff roles count only with 2FA, as today.
-- `Resource` gains `level?: 1 | 2 | 3`, compared with the membership's `max_confidentiality`.
-- Owner-only actions are added to `OWNER_ONLY_FOR`.
+Today `src/modules/access/policy.ts` is a role matrix (`MATRIX`) over a `Resource` of `{companyId, ownerId}`. Stage 1 needs three more things. The mechanism lands in slice 1.1 with its tests, before any action uses it; each later slice adds its own actions.
 
-Every server action calls `authorize(actor, action, resource)`, and RLS enforces the same rules again in the database.
+1. **Resource attributes.** `Resource` gains:
+   - `confidentiality?: 1 | 2 | 3`, compared with the role's `maxConfidentiality`;
+   - `curatorId?`, `businessLineId?`, `departmentId?`;
+   - `routed?: boolean` and `escalated?: boolean`.
 
-| Action | Roles | Scope | Owner-only for author |
+   An attribute that a rule needs and that is `undefined` fails closed, as `companyId: null` does today.
+2. **Relation predicates.** `RELATIONS: Partial<Record<Action, Partial<Record<RoleCode, readonly Predicate[]>>>>`, where a predicate is a pure function of `(actor, role, resource)`:
+   - `levelAllowed`: `resource.confidentiality <= role.maxConfidentiality`;
+   - `routedOnly`: `resource.routed === true` (curator, department member);
+   - `inLineScope`: the role's `businessLineId` is null or equals the resource's;
+   - `inDepartmentScope`: the role's `departmentId` equals the resource's;
+   - `assignedCurator`: `resource.curatorId === actor.userId`;
+   - `escalatedOnly`: `resource.escalated === true` (top executive deciding).
+
+   `grants()` requires the matrix role, the company scope, the owner-only rule **and** every predicate listed for that action and role.
+3. **Self actions.** `SELF_ACTIONS`: actions any signed-in person may perform on their own record, whatever roles they hold: `consent.grant`, `consent.withdraw`, `dsr.create`. `can()` allows them only when `resource.ownerId === actor.userId`. They need no company scope; the audit chain is chosen as §B.1 says for `data_subject_requests.company_id` (membership company, else the holding chain).
+
+**Each predicate has a SQL twin** used by the RLS policies: `tema.topic_visible_to_actor(topic)` and its parts. The two are kept in step by tests:
+- `tests/access-policy-stage1.test.ts` (unit; run here): one matrix per new action over role × company scope × level × each relation, including the fail-closed cases;
+- `tests/access-rls-parity.test.ts` (DB; run here): for a seeded grid of actors and topics, `can(actor, 'topic.read', resource)` equals "the row is visible under RLS".
+
+Both file names start with `access-`, so `pnpm test:access` runs them.
+
+Staff roles count only with 2FA, as today. Every server action calls `authorize(actor, action, resource)`, and RLS enforces the same rules again in the database.
+
+### C.2 New actions
+
+| Action | Roles | Scope and relations | Owner-only for author |
 |---|---|---|---|
-| `submission.create` | author | own membership company | yes |
+| `submission.create` | author | own membership company; personal-data consent at the current text version | yes |
 | `submission.read` | author; protocol_office (metadata) | own; company scope | yes (author) |
 | `submission.edit` | author | own, before confirmation | yes |
 | `submission.confirm` | author | own | yes |
 | `attachment.upload` | author | own submission, before confirmation | yes |
 | `attachment.read` (view segments, download clean original) | author (own); staff with topic visibility | §B.4 | yes (author) |
-| `topic.read` | author (own); all staff roles except finance_confirmer | §B.4 | yes (author) |
-| `topic.read_author_identity` | protocol_office, auditor | company scope | — |
+| `topic.read` | author (own); all staff roles except finance_confirmer | §B.4: `levelAllowed`; curator `routedOnly`, `inLineScope`; department member also `inDepartmentScope` | yes (author) |
+| `topic.read_author_identity` | protocol_office, auditor | company scope, `levelAllowed`; logged read | — |
+| `topic.read_parties_for_conflict` | curator, top_executive | exactly the topics on which the actor may decide; logged read | — |
+| `topic.read_log` | auditor, protocol_office, top_executive | company scope, `levelAllowed`. Holders see actor IDs in the topic log extract; everyone else sees role codes | — |
 | `topic.route` | protocol_office | company of `topics.company_id`, or holding scope | — |
-| `topic.write_canonical` | protocol_office | as `topic.route` | — |
-| `topic.declare_conflict` | curator, top_executive | visible topics | — |
-| `topic.decide` (take, rework, reject) | curator (routed to them, or line scope); top_executive (escalated, company scope) | §B.4 | — |
+| `topic.write_canonical` | protocol_office; author (own topic) | as `topic.route`; own | yes (author) |
+| `topic.declare_conflict` | curator, top_executive | as `topic.decide` | — |
+| `topic.decide` (take, rework, reject) | curator; top_executive | curator: `routedOnly`, and `assignedCurator` or `inLineScope`; top executive: `escalatedOnly`, company scope; both `levelAllowed` | — |
 | `topic.escalate` | curator | as `topic.decide` | — |
 | `topic.resubmit` | author | own, state returned | yes |
 | `topic.mark_meeting` | curator, top_executive | visible topics | — |
-| `score.read` | curator, department_member, protocol_office, top_executive, auditor | topic visibility | — (authors do not see the score in Stage 1; §L) |
+| `score.read` | curator, department_member, protocol_office, top_executive, auditor | topic visibility | — (authors do not see the score in Stage 1; §L item 7) |
 | `score.rescore` | protocol_office | company scope | — |
 | `dashboard.read` | top_executive, protocol_office | company scope | — |
 | `registry.read` | protocol_office, top_executive, auditor | company scope | — |
-| `ledger.read` | auditor, protocol_office | company scope | — |
+| `ledger.read` | auditor, protocol_office | company scope; `eval` rows: holding scope | — |
 | `eval.read` | auditor, protocol_office | holding | — |
-| `consent.withdraw` | any signed-in user | own | yes |
-| `dsr.create` | any signed-in user | own | yes |
+| `eval.accept_report` | protocol_office | holding scope only | — |
+| `consent.grant`, `consent.withdraw` | any signed-in person (self action) | own | — |
+| `dsr.create` | any signed-in person (self action) | own | — |
 | `dsr.handle` | protocol_office | company scope | — |
 | `content.translate` | any reader with topic visibility | topic visibility | — |
 
 - **Company scoping.** Scope is role-scoped and includes descendants, as in `tema.actor_role_company_ids`.
-- **Routing and declarations.** The protocol office of the holding can route any unassigned topic. A company protocol office can route topics whose proposed company is theirs. Protocol office routing does not need a conflict declaration in Stage 1 (owner question, §L).
+- **Routing and declarations.** The protocol office of the holding can route any unassigned topic. A company protocol office can route topics whose proposed company is theirs. Protocol office routing does not need a conflict declaration in Stage 1 (owner question, §L item 13).
+- **Topic log extract.** `audit.topic_extract(topic_id)` needs `topic.read` on the topic. It returns `actor_id` only when the caller holds `topic.read_log` for the topic's company; otherwise the column is null and only `actor_role` is returned. So a curator does not learn the author's identity from the log, and the author does not learn the decider's.
 
 ---
 
@@ -701,7 +821,7 @@ Every server action calls `authorize(actor, action, resource)`, and RLS enforces
 
 ### D.1 Module dependencies
 
-New `docs/ARCHITECTURE.md` §4 table, enforced by `tests/module-deps.test.ts` from slice 1.1. The test parses `import` statements under `src/modules/*` and fails on an edge the table does not list.
+New `docs/ARCHITECTURE.md` §4 table, enforced by `tests/module-deps.test.ts` from slice 1.1. The test parses `import` statements under `src/modules/*` and fails on an edge the table does not list. The whole table is entered in slice 1.1, including the edges of modules that later slices create, so no slice has to widen it quietly.
 
 | Module | May depend on |
 |---|---|
@@ -710,30 +830,42 @@ New `docs/ARCHITECTURE.md` §4 table, enforced by `tests/module-deps.test.ts` fr
 | `config` | `audit`, `i18n` |
 | `i18n` | — (the edge `i18n → llm` is removed; content translation moves to `content`) |
 | `llm` | `audit`, `config` |
-| `intake` | `access`, `audit`, `config`, `llm`, `pipeline` |
+| `content` (new) | `audit`, `config`, `i18n`, `llm` |
 | `stt` | — |
 | `documents` | — |
-| `pipeline` | `access`, `audit`, `config` |
+| `pipeline` | `access`, `audit`, `config`, `content` |
+| `intake` | `access`, `audit`, `config`, `content`, `llm`, `pipeline` |
 | `routing` | `audit`, `config`, `pipeline` |
-| `scoring` | `audit`, `config`, `intake`, `llm` |
-| `content` (new) | `audit`, `config`, `i18n`, `llm` |
+| `scoring` | `audit`, `config`, `content`, `intake`, `llm` |
 | `analytics` | `access`, `config` (read models only) |
 | `channels`, `agent`, `money` | unchanged; not built in Stage 1 |
 
-- **Worker job handlers** (`src/worker/jobs/*`) are composition roots. They may import any module plus `src/platform/*`.
+- **Platform leaf files.** Every module may import `src/platform/*`. Nothing under `src/platform/` imports a module (the test checks this direction too). Three shared types live there so that no module has to import another to use them:
+  - `src/platform/locator.ts`: the `Locator` type;
+  - `src/platform/text-segment.ts`: the `TextSegment` brand and its mint functions;
+  - `src/platform/sandbox/`: the `SandboxRunner` port, its contract and its runners. `documents`, `stt` and `scoring` (embeddings) all use it, and none of them imports another for it.
+- **Who owns which text.** `intake` owns `content_segments`; `content` owns `content_texts`. A module that needs text asks the owner through its `index.ts`. So `scoring` depends on both, and `content` does not depend on `intake`.
+- **`access` stays clean.** The data-subject request register is in `access`, but the answer text is a `content_texts` row. The server action writes the text through `content` and passes the ID to `access`; `access` never imports `content`.
+- **Worker job handlers** (`src/worker/jobs/*`) and command-line tools (`src/cli/*`) are composition roots. They may import any module plus `src/platform/*`. A handler calls `documents` or `stt`, then hands the result to `intake`; those modules do not import each other.
 - **Apps** (`src/app/*`) import modules only through each module's `index.ts`.
 
 ### D.2 Ports
 
 Adapters are selected in `src/platform/adapters.ts` from the environment. Production start-up (`src/platform/startup-checks.ts`) refuses to start if any of the following holds:
-- a `replay` or `fake` adapter is configured;
+- a `replay`, `fake` or `fixed` adapter is configured;
 - `OBJECT_STORE_IN_COUNTRY` is not `attested`;
 - a pilot blocker remains:
-  - LibreOffice is below the patched floor: 26.8.3 on 2026-12-12, read from `soffice --version` (research 11 §5). Re-read the vendor advisories at every sandbox image rebuild;
+  - the office suite in the sandbox image is below the patched floor: 26.8.3 on 2026-12-12, read from `soffice --version` (research 11 §5). Re-read the vendor advisories at every sandbox image rebuild;
   - the consent text still has placeholders;
+  - the consent or AI-notice text of any offered locale is not marked human-reviewed (slice 1.2; ADR 0009: a machine-translated consent is not one we can rely on);
   - `retention.audioDays` or `dataSubjectRequests.responseDays` is null;
-  - the foreign flag is on without an approved settings version;
-- a provider or model is enabled without a passing `live` row in `tema.eval_runs` for that exact model ID.
+- the foreign path is on and the production gate of §G.5 is not met for any task routed to a foreign provider.
+
+Two notes on these checks.
+- **Approval needs no separate check.** `tema.ai_switches()` returns only approved, holding-wide values, so an unapproved or company-level switch is simply off.
+- **The eval gate is also checked at run time.** `decideAiRoute` receives `available.foreign = false` whenever no accepted report matches the build's current key. A later change of weights closes the foreign path without a restart.
+
+**Development and test.** The office-suite floor is enforced in the sandbox image and in production. In development and test the same check is a logged warning, because the build container has 24.2. There the process runner converts only the generated fictional fixtures (slice 1.9), never an uploaded file from outside the repository.
 
 **`JobQueue`** (`src/platform/jobs.ts`)
 
@@ -748,9 +880,12 @@ export interface JobQueue {
 }
 ```
 
-- Production: `PgBossJobQueue`. It calls pg-boss `send(name, data, { db, singletonKey, … })` inside the caller's transaction. The `db` option takes an `executeSql`-style adapter over our transaction. Verified in the installed 12.41.0: `SendOptions` includes `db?: IDatabase` with `executeSql(text, values)`, plus `singletonKey`, `startAfter` and `deadLetter` (research 11 §1).
+- Production: `OutboxJobQueue`. `send` inserts one `tema.job_outbox` row in the caller's transaction, whichever role the caller is (`tema_app` or `tema_worker`). It returns `null` when a row with the same queue and singleton key is still undispatched.
+- **Dispatcher** (`src/worker/dispatcher.ts`), on the worker's `tema_app` handle. In one transaction it locks undispatched rows (`FOR UPDATE SKIP LOCKED`), calls pg-boss `send(name, data, { db, singletonKey, startAfter })` on that same transaction, and sets `dispatched_at`. So a job is handed over exactly once, or not at all.
+  - The `db` option takes an `executeSql`-style adapter over our transaction. Verified in the installed 12.41.0: `SendOptions` includes `db?: IDatabase` with `executeSql(text, values)`, plus `singletonKey`, `startAfter` and `deadLetter` (research 11 §1).
+  - The poll interval is a technical default in `src/worker/jobs/pipeline-settings.ts`.
 - Test: `InMemoryJobQueue`, which records sends and drops them on rollback.
-- `JobPayload<Q>` is a Zod schema per queue. It allows only UUIDs, hex SHA-256, integer revisions and the `trigger` enum (`tests/job-payloads.test.ts`).
+- `JobPayload<Q>` is a Zod schema per queue. It allows only UUIDs, hex SHA-256, integer revisions and the `trigger` enum (`tests/job-payloads.test.ts`). The table's CHECK enforces the same rule in the database.
 - Runs in the app and the worker; does not cross the border.
 
 **`ObjectStore`** (`src/platform/object-store/port.ts`)
@@ -769,6 +904,7 @@ export interface ObjectStore {
 
 - Production: `S3ObjectStore` (`@aws-sdk/client-s3` and `@aws-sdk/lib-storage` 3.1185.0, Apache-2.0; research 11 §1), pointed at an S3-compatible service in Kazakhstan (ADR 0008).
   - `put` streams through lib-storage `Upload`, which takes a stream of unknown length with bounded memory (`queueSize × partSize`, parts at least 5 MB). The ciphertext length is known only when the stream ends, so `size` feeds the quota check and the database row, not `Content-Length`.
+  - Client settings for a non-AWS server, as `docs/DEPENDENCIES.md` §9 requires: `forcePathStyle: true`, `requestChecksumCalculation: "WHEN_REQUIRED"` and `responseChecksumValidation: "WHEN_REQUIRED"`. They are fixed in the adapter, not left to the environment. `tests/s3-object-store.test.ts` (CI only) runs put, get, head, list and delete, with a multipart upload, against the CI object-store service, and a unit test (run here) asserts the three settings on the constructed client.
 - Development and test: `FsObjectStore` under `.data/objects/` (git-ignored); refused in production.
 - CI integration: an S3-compatible container, SeaweedFS 4.56 (Apache-2.0) pinned by digest. 4.57 is too young until 2026-12-14 (research 11 §4). MinIO stays excluded (AGPL).
 - Keys are `<bucket>/<yyyy>/<attachment_id>`. The plaintext SHA-256 is stored in the database.
@@ -807,11 +943,16 @@ export interface AntivirusScanner {
   - send `zINSTREAM\0`, then chunks of a 4-byte big-endian length followed by the data, then a zero-length chunk;
   - `StreamMaxLength` defaults to 100M; exceeding it makes clamd reply `INSTREAM size limit exceeded` and close the connection, which maps to `error`;
   - `zVERSION\0` returns the program and database versions, the source of `databaseVersion`.
+- **Limits are configured, not defaulted** (ADR 0005: "limits raised and alerts on oversize"). A committed `ops/clamav/clamd.conf` is mounted into the service (slice 1.8).
+  - The stream, file-size and scan-size limits are set above the upload ceiling, so a file that passed the upload route is always scanned in full. The archive limits (recursion depth, file count, scan time) are set explicitly rather than inherited.
+  - Alert-on-exceed is turned on, with the macro and encrypted-file alerts, so that "not scanned" can never read as "clean".
+  - Option names as research 05 recorded them from the vendor documentation: `StreamMaxLength`, `MaxFileSize`, `MaxScanSize`, `MaxRecursion`, `MaxFiles`, `MaxScanTime`, `AlertExceedsMax`, `AlertOLE2Macros`, `AlertEncrypted`. The exact names and reply strings for the packaged 1.5.5 are *(to verify)* against its `clamd.conf` documentation and recorded in `docs/research/12-stage-1-spikes.md`.
+- **Verdict mapping.** `clean` is returned only for the reply `stream: OK`. A reply that reports an exceeded limit (a `Heuristics.Limits.Exceeded` finding with alert-on-exceed on; exact strings *to verify*), a closed connection, a timeout or anything unrecognised is `error`. A real signature match is `infected`. `error` blocks parsing and download exactly as `infected` does.
 - ClamAV (GPL-2.0) runs as a separate container, so its licence stays outside our code. It is recorded as a container-level exception (ADR 0005).
 - Test: `FakeScanner`, which flags the EICAR test string.
 - Runs in the worker. Never crosses the border.
 
-**`SandboxRunner`** (`src/modules/documents/runner/port.ts`)
+**`SandboxRunner`** (`src/platform/sandbox/port.ts`). A platform port, because `documents`, `stt` and `scoring` all use it (§D.1).
 
 ```ts
 export type SandboxTaskKind = 'detect' | 'pdf.extract' | 'office.render_extract' | 'xlsx.extract' | 'image.ocr' | 'audio.transcribe' | 'text.embed';
@@ -820,22 +961,31 @@ export interface SandboxRunner {
 }
 ```
 
-- Contract: Zod schemas in `src/modules/documents/contract.ts`. JSON Schema is generated into `contracts/sandbox/*.schema.json` (`z.toJSONSchema` in the installed Zod 4.6.7, verified: draft 2020-12 output with `additionalProperties: false`; research 11 §1). Python validates with the same files. `pnpm contracts:check` fails on drift.
+- Contract: Zod schemas in `src/platform/sandbox/contract.ts`. JSON Schema is generated into `contracts/sandbox/*.schema.json` (`z.toJSONSchema` in the installed Zod 4.6.7, verified: draft 2020-12 output with `additionalProperties: false`; research 11 §1). Python validates with the same files. `pnpm contracts:check` fails on drift.
 - Production (compose): `SpoolSandboxRunner`. It writes `spool/<jobId>/request.json` and the decrypted input to a shared tmpfs volume, waits for `result.json` or the timeout, then removes the directory.
 - Local without Docker: `ProcessSandboxRunner`. It spawns `uv run` inside `unshare -n` (works as root here) with rlimits.
+  - When started as root it drops the child to an unprivileged user and group (`setpriv`, present in the build container), so the cross-user spool rules of §E.3 are exercised locally too.
   - When it is not root, development refuses unless `SANDBOX_ALLOW_UNISOLATED=1` and `TEMA_DEPLOYMENT=development`.
   - Production and test refuse that flag.
-- Test: `FakeSandboxRunner`, which returns fixtures keyed by input SHA-256.
+  - It is used only on generated fictional fixtures (the local office suite is below the patched floor; see the start-up notes above).
+- Test: `FakeSandboxRunner`, which returns fixtures keyed by input SHA-256. It is for unit tests, where the bytes are fixed.
 - Runs in the worker plus the sandbox container. Never crosses the border.
 
-**`DocumentParser`** (`src/modules/documents/port.ts`). This is the domain view over the sandbox tasks.
+**`Locator`** (`src/platform/locator.ts`). A platform type: segments, extractions, quotes and the interface all use it.
 
 ```ts
 export type Locator =
   | { kind: 'typed'; paragraph: number } | { kind: 'audio'; startMs: number; endMs: number }
-  | { kind: 'pdf_page'; page: number } | { kind: 'slide'; slide: number }
+  | { kind: 'pdf_page'; page: number; ocr?: true } | { kind: 'slide'; slide: number }
   | { kind: 'docx_page_rendered'; page: number; headingPath: string[] }
-  | { kind: 'sheet_range'; sheet: string; range: string } | { kind: 'image'; page?: number };
+  | { kind: 'sheet_range'; sheet: string; range: string } | { kind: 'image'; page?: number }
+  | { kind: 'content_text'; ownerType: 'card' | 'decision' | 'segment'; field: string }   // never stored in content_segments
+  | { kind: 'eval_case'; caseId: string };                                                 // eval runs only
+```
+
+**`DocumentParser`** (`src/modules/documents/port.ts`). This is the domain view over the sandbox tasks.
+
+```ts
 export interface Extraction {
   parser: string; parserVersion: string; ocr?: { engine: string; version: string };
   pageCount: number; flags: string[];
@@ -860,7 +1010,9 @@ export interface SttEngine {
 - Production, provisional: `SandboxSttEngine`. It runs ffmpeg (to 16 kHz mono) and then the speech engine on CPU in the sandbox. Weights come from `models.lock.json`.
   - `pnpm stt:bench` chooses the engine, model and quantisation. The faster-whisper vendor publishes CPU figures only for the small model (int8: 13 minutes of audio in 1 min 42 s on 8 threads), none for turbo or large-v3 (research 11 §7).
   - faster-whisper imports PyAV, whose wheel bundles FFmpeg plus the GPL libx264 and libx265 libraries in-process (research 11 §7). The bench therefore also runs whisper.cpp (MIT, a separate binary, no PyAV). Shipping PyAV waits for the lawyers (section L, item 19).
-- Test: `FakeSttEngine`, which returns fixed segments keyed by audio SHA-256.
+- Unit tests: `FakeSttEngine`, which returns fixed segments keyed by audio SHA-256. It is used only where the test controls the bytes.
+- End-to-end tests and the walking skeleton: `FixedSttEngine` (`STT_ADAPTER=fixed`). It returns one fixed fictional transcript **whatever the bytes are**, because the browser recorder re-encodes the injected audio and its hash is not stable. It reports `provisional: true`, and production start-up refuses it.
+- Real speech is exercised by the bench and by the nightly smoke, not by pull-request CI (slice 1.11).
 - Runs in the sandbox. Never crosses the border: raw audio never goes to a foreign API (CLAUDE.md invariant; the type test in §H).
 
 **`LlmProvider`** (`src/modules/llm/port.ts`)
@@ -879,7 +1031,19 @@ export interface LlmProvider { readonly name: 'anthropic' | 'replay' | 'fake'; r
   - Structured output uses `output_config.format`, built by the SDK's `zodOutputFormat`. The API does not support numeric ranges, string lengths or array bounds other than `minItems` 0 or 1, so the helper removes them; the gateway's strict Zod validation stays the authority (research 11 §2, §12).
   - `effort` is pinned per task in `models.ts`, because the default differs by model.
   - The Batch API and the Fable models are not used for C1: Batch is not ZDR-eligible (29-day retention), and Fable models require 30-day retention.
-- Demo, CI and development: `ReplayProvider`. It reads `evals/cassettes/<provider>/<model>/<task>/<input_sha256>.json`. A miss returns `replay_miss`, never invented output.
+- Demo, CI and development: `ReplayProvider`.
+  - **Cassette file:** `evals/cassettes/<provider>/<model>/<task>/<input_sha256>.json`. It holds `authored` (boolean), the canonical input itself, so a reviewer can read what the key stands for, and `outputs`, an array indexed by run ordinal.
+  - **Key:** (`input_sha256`, `run_ordinal`). Run *n* of a repeated call returns `outputs[n − 1]`. If the cassette has fewer outputs than the runs requested, the missing ordinals are a `replay_miss`; an output is never repeated to fill the gap.
+  - **Canonical input** (`src/modules/llm/canonical-input.ts`): RFC 8785 JSON, through the audit module's `canonicalize`, of
+    `{v, task, model_id, prompt_version, prompt_sha256, schema_version, schema_sha256, segments: [{label, source, text}], card: [{label, text}], facts: {amount_minor, currency, timeline_date}}`.
+    - `text` is the text after hygiene and redaction: exactly what would be sent.
+    - Labels are stable. Source segments are `S1…Sn` in the order (source-kind rank, the source's ordinal within the submission, the segment's ordinal). Card fields are `C.<field>` in a fixed field order.
+    - `facts` are the confirmed card's structured values: digits, an ISO 4217 code, an ISO date. They are typed and pattern-checked, never free text, and absent for tasks that do not take a card.
+    - It holds no UUID, no timestamp, no public ID and no locator detail beyond the source kind.
+  - `tests/canonical-input.test.ts` (run here): the same fictional submission seeded twice, with different IDs and times, gives the same hash; a change of prompt version, prompt text, schema or model ID gives a different one.
+  - A miss returns `replay_miss`, never invented output.
+  - `llm_calls.output_origin` is `authored` or `recorded`, taken from the cassette. The interface labels the two differently (§A.2).
+  - **The cost, stated plainly.** Any change to a prompt, a schema, a model pin, hygiene, redaction, the label order or a case text changes the hash and invalidates the affected cassettes. `pnpm evals:rekey` reports which. With `--write` it re-keys **team-written** cassettes, whose outputs do not depend on a model, and leaves the diff for review. A **recorded** cassette can only be replaced by a live run; with no API key, none exists in Stage 1 (§N).
 - Unit tests: `ScriptedFakeProvider`.
 - Only `src/modules/llm/gateway.ts` may import `providers/anthropic.ts` (`tests/llm-import-boundary.test.ts`).
 - Runs in the worker. This is the only adapter that may cross the border: C1 only, redacted text only, through the ledger.
@@ -887,16 +1051,38 @@ export interface LlmProvider { readonly name: 'anthropic' | 'replay' | 'fake'; r
 **`LlmGateway`** (`src/modules/llm/gateway.ts`). This is the only entry point for model calls.
 
 ```ts
+// src/platform/text-segment.ts
 declare const textSegmentBrand: unique symbol;
-export type TextSegment = { readonly id: string; readonly text: string; readonly locator: Locator; readonly [textSegmentBrand]: true };
+export type TextSegmentKind = 'source' | 'content_text' | 'eval_case';
+export type TextSegment = { readonly id: string; readonly kind: TextSegmentKind; readonly label: string;
+  readonly text: string; readonly locator: Locator; readonly [textSegmentBrand]: true };
+
+// src/modules/llm/gateway.ts
 export interface GatewayCall<T> {
-  task: LlmTask; route: AiRoute; level: 1 | 2; authorId: string; submissionId: string; topicId?: string;
-  segments: readonly TextSegment[]; schema: z.ZodType<T>; promptVersion: string;
+  task: LlmTask; level: 1 | 2; authorId: string; submissionId: string; topicId?: string;
+  segments: readonly TextSegment[]; facts?: CardFacts; schema: z.ZodType<T>; promptVersion: string; runOrdinal?: number;
 }
-export interface LlmGateway { run<T>(c: GatewayCall<T>, signal: AbortSignal): Promise<{ status: 'ok'; output: T; callId: string } | { status: 'off' | 'replay_miss' | 'schema_invalid' | 'error'; callId: string | null }>; }
+// CardFacts: { amountMinor?: string /* digits */; currency?: string /* ISO 4217 */; timelineDate?: string /* ISO date */ }
+export type GatewayResult<T> = { status: 'ok'; output: T; callId: string }
+  | { status: 'off'; reason: AiRouteOffReason; callId: null }
+  | { status: 'replay_miss' | 'schema_invalid' | 'error' | 'timeout'; callId: string | null };
+export interface LlmGateway {
+  run<T>(c: GatewayCall<T>, signal: AbortSignal): Promise<GatewayResult<T>>;
+  evalRun<T>(c: EvalCall<T>, signal: AbortSignal): Promise<GatewayResult<T>>;   // live eval runs only
+}
 ```
 
-- `TextSegment` values are created only by `intake/segments.ts`, from `content_segments` rows that are not hidden.
+- **Three mint functions, three callers.** `src/platform/text-segment.ts` exports one mint function per kind. `tests/text-segment-mint.test.ts` parses the imports and allows each exactly one importer:
+  - `mintSourceSegment`: only `src/modules/intake/segments.ts`, from `content_segments` rows that are **not hidden**;
+  - `mintContentText`: only `src/modules/content/texts.ts`, from `content_texts` originals (confirmed card fields, decision comments) for scoring, translation and embeddings;
+  - `mintEvalCaseSegment`: only `src/modules/llm/evals/case-loader.ts`, from the committed files under `evals/cases/`.
+- **The route is not an argument.** The gateway computes it itself for every call, from `tema.live_consents(authorId)` and `tema.ai_switches()`, read at that moment (`decideAiRoute` below). A caller cannot pass a stale or convenient route, and a consent withdrawn after submission stops the next call.
+- **`run()`** accepts kinds `source` and `content_text` and refuses `eval_case`.
+- **`evalRun()`** is the entry for live eval runs.
+  - It accepts only `eval_case` segments, and refuses every other kind.
+  - It takes the same steps as `run()`: hygiene, redaction, a **write-ahead ledger row of kind `eval`**, the provider, validation, the outcome row. No call leaves without a ledger row, and the database guard refuses a payload that is not in the committed manifest (§B.1).
+  - It refuses when `TEMA_DEPLOYMENT=production`, and when `ai.evals.liveEnabled` is off.
+  - Only `src/cli/evals-run.ts` may import it (`tests/llm-import-boundary.test.ts`).
 - The type-level test `tests/llm-gateway-types.test.ts` uses `@ts-expect-error` to prove that a raw string, a `Buffer` or an audio reference is rejected.
 
 **`Redactor`** (`src/modules/llm/redact/index.ts`)
@@ -906,7 +1092,8 @@ export type RedactionCategory = 'person' | 'phone' | 'email' | 'iin_bin' | 'iban
 export interface Redactor { redact(s: readonly TextSegment[]): { segments: readonly RedactedSegment[]; report: Record<RedactionCategory, number>; restore(text: string): string }; }
 ```
 
-- In-country, rule-based.
+- In-country, rule-based and deterministic: the same segments and the same `REDACTOR_VERSION` always give the same redacted text and the same placeholder numbering. This is what makes a payload reproducible without storing it (§B.1, `llm_calls`).
+- `REDACTOR_VERSION` and `HYGIENE_VERSION` are constants bumped with any rule change, and stored on every call.
 - `restore` keeps its map only in memory for the job's lifetime. It is used to fill placeholders back into the card fields locally.
 
 **`Embedder`** (`src/modules/scoring/embed.ts`)
@@ -919,6 +1106,8 @@ export interface Embedder { readonly model: string; readonly modelSha256: string
   - provisional default `intfloat/multilingual-e5-large`: MIT, kk among its language tags, ONNX fp32 and int8 files in the repository, 512-token window, inputs prefixed `query: ` or `passage: `;
   - `BAAI/bge-m3` (MIT, up to 8,192 tokens) is benched against it;
   - runtime `onnxruntime` 1.32.0 (MIT) with `tokenizers` 0.23.3 (Apache-2.0).
+- It runs through the platform `SandboxRunner` (task `text.embed`), so `scoring` does not import `documents`.
+- Its input is the confirmed card's texts, minted by `content`. A topic whose embedding route is off has no vector (§A.2, "Cross-language duplicate check not run").
 - Test: `HashingEmbedder`, which is deterministic.
 - Never crosses the border.
 
@@ -929,7 +1118,9 @@ export interface Translator { readonly engine: 'none' | 'llm'; translate(i: { te
 ```
 
 - `NoTranslator`, the default, returns `null`. That triggers the human canonical summary path.
-- `LlmTranslator` goes through the gateway task `translation`: C1, the foreign path, consent and approved settings are all required.
+- `LlmTranslator` goes through the gateway task `translation`: C1, the foreign path, consent, the holding-wide switches and `languages.machineTranslation.enabled` are all required.
+- The text comes from `content_texts` and is minted by `content` itself, so `content` needs nothing from `intake`.
+- A translation from a team-written cassette is stored with `engine = 'sample'` and labelled "Sample translation — written by the team, not produced by a model". Only output of a model, live or recorded, is stored as `machine`.
 - Test: `FakeTranslator`.
 
 **`WorkCalendar`** (`src/platform/work-calendar.ts`)
@@ -950,31 +1141,38 @@ export interface WorkCalendar {
 
 ```ts
 export type AiTask = LlmTask | 'stt' | 'ocr' | 'embedding';
-export type AiRoute = { kind: 'off'; reason: 'manual_only' | 'no_ai_consent' | 'settings_off' | 'settings_unapproved' | 'level' | 'no_provider' | 'task_off' }
+export type AiRouteOffReason = 'manual_only' | 'no_ai_consent' | 'consent_withdrawn' | 'settings_off' | 'task_off'
+  | 'level' | 'no_cross_border_consent' | 'eval_gate' | 'no_provider';
+export type AiRoute = { kind: 'off'; reason: AiRouteOffReason }
   | { kind: 'replay' } | { kind: 'self_hosted' } | { kind: 'foreign'; provider: 'anthropic' };
 export interface AiRouteInput {
   task: AiTask; level: 1 | 2 | 3; manualOnly: boolean;
-  consents: { aiProcessing: boolean; crossBorderTransfer: boolean };
-  settings: { approved: boolean; aiEnabled: boolean; taskEnabled: boolean; foreignEnabled: boolean };
+  consents: { aiProcessing: 'granted' | 'refused' | 'none' | 'withdrawn'; crossBorderTransfer: boolean }; // tema.live_consents()
+  switches: { aiEnabled: boolean; taskEnabled: boolean; foreignEnabled: boolean; machineTranslationEnabled: boolean }; // tema.ai_switches()
   deployment: 'development' | 'test' | 'demo' | 'production';
-  available: { replay: boolean; selfHosted: boolean; foreign: boolean };
+  available: { replay: boolean; selfHosted: boolean; foreign: boolean; evalGate: boolean };
 }
 export function decideAiRoute(i: AiRouteInput): AiRoute;
 ```
 
+**Inputs are live.** `consents` and `switches` are read from the database at the moment of the call, by the gateway and by every sandbox model task (STT, OCR, embedding). `switches` holds only approved, holding-wide values, so "unapproved" and "set by a company" both read as off. The snapshot in `submissions.ai_route` is never an input.
+
 The rules are checked in this order.
-1. `manualOnly` → off.
-2. No `aiProcessing` consent → off.
-3. AI not enabled, or not approved → off.
-4. Task off → off.
+1. `manualOnly` → off. The flag is set when the submission is created, from the person's AI choice and the level, and it is sticky: a proposal submitted without AI stays without AI.
+2. AI-processing `refused` or `none` → off (`no_ai_consent`); `withdrawn` → off (`consent_withdrawn`).
+3. AI not enabled holding-wide → off.
+4. Task off → off. For `translation`, also machine translation off → off.
 5. Level 3 → off. Level 2 → off for every task: the self-hosted LLM does not exist, and C2 is manual-only in Stage 1.
 6. `stt`, `ocr` and `embedding` → `self_hosted` if available, else off.
 7. LLM tasks:
    - `replay`, if available and the deployment is not production;
-   - else `foreign`, if level 1, `foreignEnabled`, cross-border consent and provider available;
+   - else `foreign`, only if all hold: level 1, `foreignEnabled`, cross-border consent (else `no_cross_border_consent`), an accepted eval report matching the build (else `eval_gate`), and a configured provider;
    - else off.
 
-"Without AI" therefore turns off every model task, including STT, OCR, embeddings and machine translation. The author then types text, a human reads scans, and duplicates use text match only.
+"Without AI" therefore turns off every model task, including STT, OCR, embeddings and machine translation. Three consequences are shown to the user, not hidden:
+- **Voice.** The voice step is disabled with an explanation, and the form requires typed text. A recording made before the person switched to "without AI" is kept under the audio rules but is not transcribed.
+- **Scans.** A human reads them; pages show "No text recognised on page N".
+- **Duplicates.** Text match (trigram and full-text, which are not model tasks) still runs. The vector part does not, so the topic and the registry show "Cross-language duplicate check not run" (ADR 0004 D6, amended).
 
 ---
 
@@ -982,42 +1180,102 @@ The rules are checked in this order.
 
 ### E.1 Roles and registry
 
-- **Database roles.**
-  - `tema_worker` is a new, fifth database role. `pnpm db:bootstrap` creates it from `DATABASE_WORKER_URL`; CI and compose environments are updated.
-  - It is used only by the new pipeline handlers. The existing `audit.checkpoint` and `audit.verify` jobs stay on `tema_app`.
-  - `tema_worker` grants:
-    - INSERT on the derived tables;
-    - UPDATE of the forward-only status columns;
-    - EXECUTE on `audit.append`, `tema.effective_settings` and the guard functions;
-    - USAGE on schema `pgboss`;
-    - no access to `auth_*` tables, `access_codes` or users' personal columns beyond IDs.
-- **Registry.** `src/worker/jobs/index.ts` is split into:
-  - `audit-jobs.ts`, existing and unchanged;
-  - `pipeline-jobs.ts`, new, with handlers given a `tema_worker` database handle.
-- **Handlers** are plain functions that tests call directly, as today.
+**Database role `tema_worker`** (the fifth role).
+- `pnpm db:bootstrap` creates it from `DATABASE_WORKER_URL`. The variable is added **in slice 1.1**, in the same change, to `.env.example`, `scripts/dev-up.sh` (which generates `TEMA_WORKER_PASSWORD` like the other passwords), `compose.yaml` (the `setup` and `worker` services) and `.github/workflows/ci.yml`. A missing variable fails bootstrap with a clear message; it never falls back to `tema_app`.
+- It is used only by the pipeline handlers. The existing `audit.checkpoint` and `audit.verify` jobs stay on `tema_app`.
+- It is `NOINHERIT`, `NOBYPASSRLS` and a member of no other role.
+
+**Two database handles in the worker process.**
+
+| Handle | Role | Used for |
+|---|---|---|
+| queue handle | `tema_app` | pg-boss itself (start, fetch, complete, schedules, dead-letter queues); the **dispatcher**; the two audit jobs |
+| pipeline handle | `tema_worker` | every pipeline handler's reads and writes |
+
+**Enqueueing: one path** (§B.1, "Job outbox").
+- Any code that enqueues a pipeline job, in the app or in a handler, inserts a `tema.job_outbox` row in its own transaction. A rollback removes the job with the state change.
+- The dispatcher (`src/worker/dispatcher.ts`) runs in the worker on the queue handle. In one transaction it takes undispatched rows with `FOR UPDATE SKIP LOCKED`, calls pg-boss `send(queue, payload, {db, singletonKey, startAfter})` on that same transaction, and sets `dispatched_at`. Either both happen or neither.
+- The singleton key makes a repeated dispatch harmless; the handlers are idempotent in any case (§E.2).
+- `tema_worker` has **no** privilege on schema `pgboss`. The app does not call pg-boss `send` for pipeline jobs either; `tests/job-enqueue-boundary.test.ts` parses the imports and allows `send` only in the dispatcher and in the existing audit scheduling.
+- Cost: one polling interval of latency (a technical default; the dispatcher also wakes on `LISTEN tema_job_outbox`, notified by an insert trigger).
+
+**Grants and policies for `tema_worker`.** RLS is enabled and forced on every table below, so a grant without a policy gives nothing. Each policy is written `TO tema_worker`, in the migration of the slice that creates the table. `tests/worker-policies.test.ts` (DB; run here) connects as `tema_worker` and asserts each line, including the refusals.
+
+| Table | Select | Insert | Update | Policy predicate |
+|---|---|---|---|---|
+| `submissions` | yes | — | `state` only (forward-only trigger) | all rows |
+| `attachments` | yes | — | `scan_status`, `scan_engine`, `scan_db_version`, `parse_status`, `risk_report`, `delete_after`, `deleted_at` (column grants; forward-only trigger) | all rows |
+| `keyring` | yes | — | `destroyed_at`, `wrapped_dek` (crypto-shred) | all rows |
+| `content_segments`, `transcripts`, `document_extractions` | yes | yes | — | all rows |
+| `card_drafts` | yes | yes, only with `origin IN ('rules', 'ai')` and `created_by IS NULL` | — | as stated |
+| `clarifying_questions` | yes | yes | — | all rows |
+| `topics` | yes | — | `assessment_mode`, `assessment_reason`, `stage_id`, `revision`, `updated_at` (column grants) | all rows; the transition trigger allows the worker only `assess` and `reassess` |
+| `stage_transitions` | yes | yes, only with `actor_id IS NULL`, `actor_role = 'system'` and `action IN ('assess', 'reassess')` | — | as stated |
+| `topic_card_versions`, `content_texts` | yes | `content_texts` only, and only with `engine IN ('machine', 'sample')` and `created_by IS NULL` | — | as stated |
+| `llm_calls`, `transfer_ledger`, `transfer_outcomes` | yes | yes | — | all rows; the ledger guard decides (§B.1) |
+| `scores`, `topic_embeddings`, `duplicate_candidates`, `routing_proposals` | yes | yes | — | all rows; the score trigger decides |
+| `job_outbox` | — | yes | — | insert only |
+| `eval_payload_hashes`, `rubric_versions`, `consent_text_versions`, `stages`, `business_lines`, `companies`, `departments` | yes | — | — | all rows (reference data; no personal data) |
+| `config_versions`, `config_approvals` | — | — | — | none; read only through `tema.effective_settings`, `tema.setting`, `tema.ai_switches` |
+| `consents` | — | — | — | none; read only through `tema.live_consents` |
+| `users`, `memberships`, `auth_*`, `access_codes`, `data_subject_requests`, `decisions`, `conflict_declarations`, `routing_events`, `escalations`, `meeting_marks` | — | — | — | none |
+| `audit.*` | — | — | — | none; `EXECUTE` on `audit.append` only |
+
+- The worker reads "all rows" of the content tables because it is the pipeline, not a person. What limits it is the list above: it cannot read identities, sign-in data or decisions, and it cannot write anything a person decides.
+- `EXECUTE` is granted on `audit.append`, `tema.effective_settings`, `tema.setting`, `tema.ai_switches`, `tema.live_consents` and the read-only helper functions the guards call. Nothing else.
+- Routing needs curator candidates. The worker gets `tema.routing_candidates(company, line)` (SECURITY DEFINER), which returns membership IDs and user IDs only.
+
+**Audit entries written by the worker.** Today `audit.append` checks the actor only when `tema.actor_id()` is set (`db/migrations/20261212150000_audit_scope.sql`), so a session without an actor could write an entry naming any person. For `tema_worker` this is closed:
+
+- New rule in `audit.append`: when `session_user = 'tema_worker'`, the entry must have `actor_id` null and `actor_role = 'system'`. Anything else is refused.
+  - The test uses `session_user`, not `current_user`: inside a SECURITY DEFINER function `current_user` is the function's owner. Checked on the local PostgreSQL 18 during this revision (§M).
+- This changes behaviour, not format. The ten body keys, the hash formula and the verifier are untouched.
+- It still follows the `audit-log` skill's procedure for an audit migration: additive, a note in ADR 0007, a second reviewer, and `pnpm audit:verify` green against a checkpoint taken before the migration.
+- Tests (DB; run here): a worker entry naming a person is refused; a worker entry with a role other than `system` is refused; a system entry is accepted and verifies; the existing `tema_app` and `tema_auth` paths behave as before.
+- The no-actor path of `tema_app` and `tema_auth` is Stage 0 behaviour and stays (sign-in and the audit jobs need it). It is listed for the security review (§N).
+
+**Registry.** `src/worker/jobs/index.ts` is split into:
+- `audit-jobs.ts`, existing and unchanged;
+- `pipeline-jobs.ts`, new, with handlers given the pipeline handle.
+
+**Handlers** are plain functions that tests call directly, as today. They are composition roots: a handler may import several modules and wire them, which the module table allows (§D.1).
 
 ### E.2 Queues
 
-The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tuned from the benches; they are not business numbers. Every queue has a `<name>.dead` dead-letter queue (pg-boss `deadLetter`, a job and queue option in the installed 12.41.0; research 11 §1). Its handler sets the terminal status and writes the audit entry; there is no separate sweep job.
+The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tuned from the benches; they are not business numbers. Every queue has a `<name>.dead` dead-letter queue (pg-boss `deadLetter`, a job and queue option in the installed 12.41.0; research 11 §1). Its handler runs the **failure path** of the table below and writes the audit entry; there is no separate sweep job.
 
 | Queue | Payload | Singleton key (idempotency) | Retries | Timeout | Concurrency | Result written |
 |---|---|---|---|---|---|---|
-| `intake.scan` | `{attachment_id, sha256, trigger}` | `scan:<attachment_id>` | 3, backoff | scan bench × 3 | `WORKER_MEDIA_CONCURRENCY` (default 1) | `attachments.scan_status`; on clean, enqueue `intake.parse` or `intake.transcribe` in the same transaction |
-| `intake.parse` | `{attachment_id, sha256, trigger}` | `parse:<attachment_id>:<parser_version>` | 2 | parse bench × 3 | 1 | `document_extractions` and `content_segments`; dead letter → `parse_status failed` |
-| `intake.transcribe` | `{attachment_id, sha256, trigger}` | `stt:<attachment_id>:<engine_version>` | 2 | STT bench real-time factor × duration × 3 | 1 | `transcripts` and segments; dead letter → `submission.failed` unless text exists |
+| `intake.scan` | `{attachment_id, sha256, trigger}` | `scan:<attachment_id>` | 3, backoff | scan bench × 3 | `WORKER_MEDIA_CONCURRENCY` (default 1) | `attachments.scan_status`; on clean, an outbox row for `intake.parse` or `intake.transcribe` in the same transaction |
+| `intake.parse` | `{attachment_id, sha256, trigger}` | `parse:<attachment_id>:<parser_version>` | 2 | parse bench × 3 | 1 | `document_extractions` and `content_segments` |
+| `intake.transcribe` | `{attachment_id, sha256, trigger}` | `stt:<attachment_id>:<engine_version>` | 2 | STT bench real-time factor × duration × 3 | 1 | `transcripts` and segments |
 | `intake.draft_card` | `{submission_id, sha256, trigger}` (hash of the segment set) | `card:<submission_id>:<sha256>` | 2 | 120 s (technical) | 2 | `card_drafts`, `clarifying_questions`; submission state |
-| `scoring.score` | `{topic_id, revision, trigger}` | `score:<topic_id>:<revision>` | 2 | 300 s (technical) | 2 | `scores`, paired score; transition `assess` |
+| `scoring.score` | `{topic_id, revision, trigger}` | `score:<topic_id>:<revision>:<trigger>` | 2 | 300 s (technical) | 2 | `scores`, paired score; transition `assess` or `reassess` |
 | `duplicates.search` | `{topic_id, revision, trigger}` | `dup:<topic_id>:<revision>` | 2 | 60 s | 2 | `topic_embeddings`, `duplicate_candidates` |
-| `content.translate` | `{content_text_id, trigger}` with the target locale in the trigger enum | `tr:<content_text_id>:<locale>` | 2 | 60 s | 2 | `content_texts` (`engine 'machine'`) |
+| `content.translate` | `{content_text_id, trigger}` with the target locale in the trigger enum | `tr:<content_text_id>:<locale>` | 2 | 60 s | 2 | `content_texts` (`engine 'machine'` or `'sample'`) |
 | `attachments.rescan` | `{attachment_id, sha256, trigger}` | `rescan:<attachment_id>:<db_version>` | 3 | as scan | 1 | `infected_after_release` and quarantine |
 | `retention.sweep` | `{trigger}` (scheduled daily) | `retention:<local date>` | 3 | 600 s | 1 | deletes objects; sets `deleted_at`; audit counts |
-| `storage.orphan_sweep` | `{trigger}` (scheduled weekly) | `orphans:<ISO week>` | 3 | 600 s | 1 | deletes objects with no database row older than a grace period |
+| `storage.orphan_sweep` | `{trigger}` (scheduled weekly) | `orphans:<ISO week>` | 3 | 600 s | 1 | deletes objects with no database row, older than `storage.orphanGraceHours` (draft — to be approved) |
 | `llm.ledger_reconcile` | `{trigger}` (scheduled every 15 min) | `ledger:<slot>` | 3 | 60 s | 1 | `transfer_outcomes` `unknown` for pending rows older than the call timeout |
 
-- **Idempotency.** Result tables carry UNIQUE keys on (subject, engine or parser version). Handlers use `INSERT … ON CONFLICT DO NOTHING` and re-read. Topic transitions check the expected `revision`, so a duplicate run cannot move a topic twice.
-- **Enqueueing.** Every enqueue happens in the same transaction as the state change that causes it: `send` with `{db}`.
-  - **Fallback.** If the pinned pg-boss cannot do this, rows go to `tema.job_outbox`, whose payload CHECK applies. A dispatcher loop in the worker sends them and sets `dispatched_at`.
-  - **Payload guard.** On the primary path the guard is Zod in code plus `tests/job-payloads.test.ts`. A CHECK on pg-boss internal tables would be fragile.
+**Failure paths.** A failure never leaves a submission or a topic waiting for a job that will not come. Each row is a test (`tests/pipeline-failure-paths.test.ts`, DB; run here), which exhausts the retries with a failing fake and asserts the end state, the audit entry and the label.
+
+| Queue | After the last retry | What the person sees |
+|---|---|---|
+| `intake.scan` | `scan_status = 'error'`; the file is never released; audit `attachment.scan_failed` | "This file could not be checked. Remove it or upload it again." The submission can continue without it |
+| `intake.parse` | `parse_status = 'failed'`; audit `attachment.parse_failed` | "This file could not be read. A person can still open the original." The submission continues |
+| `intake.transcribe` | audit `audio.transcription_failed` | "The recording could not be transcribed. Type your proposal." The form requires typed text; the submission is **not** failed |
+| `intake.draft_card` | a rule-based draft is written (`origin 'rules'`), with rule-chosen clarifying questions; audit `card.drafted` with `fallback: true` | The same card form, without AI prefill |
+| `scoring.score` | `assessment_mode = 'not_ai_assessed'`, `assessment_reason = 'ai_unavailable'`; transition `assess` (or `reassess`); audit `score.failed` and `topic.assessed` | "Not AI-assessed — AI was unavailable". The topic is in the routing queue like any other |
+| `duplicates.search` | no candidates stored; audit `duplicate.search_failed` | "Duplicate check not finished" on the panel; the topic is not blocked |
+| `content.translate` | nothing stored; audit `content.translation_failed` | "Original only" |
+| `attachments.rescan` | no state change; audit `attachment.rescan_failed`; warning on the protocol office's Today screen | — |
+| `retention.sweep`, `storage.orphan_sweep`, `llm.ledger_reconcile` | audit `job.failed` (with the queue); warning on the protocol office's Today screen; the next schedule retries | — |
+
+- **Scoring is never a gate.** Registration puts the topic at `new` and enqueues `scoring.score` in the same transaction. Every exit of that job (score stored, manual-only, too few valid runs, provider error, replay miss, dead letter) ends in `assess`, so the topic always reaches `scored`. `tests/scoring-never-blocks.test.ts` is named for the invariant: "a scoring failure never blocks the funnel".
+- **Manual re-score.** The protocol office may ask for a re-score of a topic in `not_ai_assessed` (`ai_unavailable`) or `ai` mode (`score.rescore`). The job runs with `trigger = 'manual'` and ends in `reassess`; it never moves the topic. It does not override "without AI": the route is recomputed, and a topic whose author chose manual-only or withdrew consent stays `not_ai_assessed`.
+- **Idempotency.** Result tables carry UNIQUE keys on (subject, engine or parser version); `scores` and `llm_calls` have the keys of §B.1. Handlers use `INSERT … ON CONFLICT DO NOTHING` and re-read. Topic transitions check the expected `revision`, so a duplicate run cannot move a topic twice. `tests/job-redelivery.test.ts` (DB; run here) runs every handler twice on the same payload and asserts that the second run inserts nothing: "redelivery inserts no second score".
+- **Enqueueing.** Every enqueue is an outbox row in the transaction of the state change that causes it (§E.1). The payload CHECK is in the database for every pipeline job; Zod checks the same shape in code (`tests/job-payloads.test.ts`).
 
 ### E.3 Python sandbox
 
@@ -1026,21 +1284,33 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
   - Package `sandbox/tema_sandbox/`: `main.py`, `contract.py`, `hygiene.py`, and `tasks/{detect,pdf,office,xlsx,image,ocr,stt,embed}.py`.
 - **Models.**
   - `models.lock.json` lists for each model: repository, revision, file, SHA-256 and licence.
-  - `pnpm models:fetch` (`src/cli/models-fetch.ts`) downloads, verifies and fails closed.
+  - `pnpm models:fetch` (`src/cli/models-fetch.ts`) downloads each file at its pinned revision, verifies the SHA-256 and fails closed. A file already present with the right hash is not downloaded again.
   - The sandbox refuses to load a model file whose hash is not in the lock.
+  - In compose, a one-shot service `models` (the `tools` image) runs `pnpm models:fetch` into the `models` volume, and `sandbox` depends on it with `condition: service_completed_successfully`. It is the only service in the media path with network access, and it never sees user content.
+  - The licence and source of every model are recorded under rule 6 in `docs/DEPENDENCIES.md` before the lock entry is added (§F.0).
 - **Compose service `sandbox`:**
   - image built from `sandbox/Dockerfile`, based on `python:3.13-slim-trixie` pinned by digest (the 2026-11-28 build is eligible). Its system packages come from Debian trixie: LibreOffice 26.8.3.1 from trixie-security, Tesseract 5.5.0 with `tesseract-ocr-kaz`, and ffmpeg 7.1.6 (research 11 §5, §6, §11);
   - `network_mode: none`, `read_only: true`, `user: "10001:10001"`;
   - `cap_drop: [ALL]`, `security_opt: ["no-new-privileges:true"]`;
   - `pids_limit`, `mem_limit` and `cpus` from the benches;
   - `tmpfs: /tmp`;
-  - volume `spool`, a tmpfs-backed named volume. The local driver takes `type=tmpfs`, `device=tmpfs` and `o=size=…,uid=10001` (Docker CLI reference; research 11 §11); the Compose `driver_opts` spelling is still to verify;
+  - volume `spool`, a tmpfs-backed named volume (below);
   - a read-only `models` volume.
+- **Spool ownership, in compose terms.** Two different users share the spool: the worker (the `tools` image, user `node`) and the sandbox (`10001:10001`).
+  - The volume is created with `uid=10001,gid=10001,mode=2770`: the local driver takes `type=tmpfs`, `device=tmpfs` and `o=size=…,uid=…,gid=…,mode=…` (Docker CLI reference; research 11 §11). The Compose `driver_opts` spelling and the `mode` option are still to verify.
+  - The `worker` service gets `group_add: ["10001"]`, so `node` is in the spool group.
+  - Both sides create job directories with mode `2770` and files with `0660` (umask `007` set explicitly in the worker's spool code and in the sandbox entry point). The setgid bit keeps the group on everything created inside.
+  - The worker creates `spool/<job>/` and writes `request.json` and the input; the sandbox writes `result.json` and `artifacts/`; the worker reads them and deletes the directory.
+  - **Test** (`sandbox-smoke`, CI only): the worker user writes a request, the sandbox user reads it and writes a result, the worker user reads the result and deletes the directory. The test fails on any permission error and on any file left behind. If tmpfs options turn out not to be settable through Compose, the fallback is a one-shot init service that prepares the directory; the test is the same.
+  - **Here** (no Docker): `ProcessSandboxRunner`, started as root, runs the child under a second unprivileged user through `setpriv` with the same modes. `tests/sandbox-spool-permissions.test.ts` runs here, and prints its reason and skips when the process is not root (§F.0).
 - **Process model.**
   - An agent loop watches `spool/*/request.json` and processes one job at a time.
   - Each task runs in a child process with `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_NOFILE`, plus a wall-clock kill.
   - Output size caps apply: total bytes, segment count and per-segment length. Results over a cap are refused with `failed: output_cap`.
 - **Local without Docker.** `ProcessSandboxRunner` runs the same agent entry point once per job, under `unshare -n` and the same rlimits.
+- **Office-suite floor.** The sandbox image carries LibreOffice at or above the patched floor (26.8.3; research 11 §5), and the sandbox entry point refuses to convert with an older one when `TEMA_DEPLOYMENT` is `demo` or `production`.
+  - The build container has LibreOffice 24.2, below the floor. In `development` and `test` the check is a logged warning instead, and the local process runner converts **only generated fictional fixtures**: files the test suite itself produces. It is never pointed at an uploaded file from outside the repository.
+  - The conversion tests therefore run here on fixtures and again in CI inside the real image.
 - **Office files.** LibreOffice runs inside the sandbox only.
   - Flags: `--headless --norestore --nologo --nodefault --nolockcheck`, with a fresh `-env:UserInstallation` profile per job.
   - Settings: `org.openoffice.Office.Common/Security/Scripting` with `DisableMacrosExecution=true`, `MacroSecurityLevel=3`, `BlockUntrustedRefererLinks=true` and `DisableActiveContent=true`. Link updates are set to never: Calc `Content/Update/Link=1`, Writer `Content/Update/Link=2`.
@@ -1067,14 +1337,26 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
 **Every slice also:**
 - adds at least one e2e step at a 360 px viewport;
 - appends its lines to the Russian demo script `docs/ru/demo/stage-1.md`;
-- registers new audit actions in `src/modules/audit/actions.ts`;
+- registers new audit actions in `src/modules/audit/actions.ts` and their body fields in `src/modules/audit/bodies.ts` (§F.0.1);
+- maps every new screen that shows a topic, a card, a segment or a file to its read event (§F.0.2);
 - proves "audit in the same transaction" with the shared harness `tests/support/audit-same-tx.ts`: force a rollback and assert no row and no entry; on success assert exactly the expected action;
 - updates `docs/DATA_MODEL.md` §7 when it migrates and `docs/ARCHITECTURE.md` when it adds a module edge or port;
-- adds English catalog keys first, with Russian and Kazakh as machine drafts flagged for review.
+- adds English catalog keys first, with Russian and Kazakh as machine drafts flagged for review;
+- **extends the seed.** `src/modules/demo/seed.ts` grows in every slice that adds a table or a screen: the slice adds the fictional rows its own demo and e2e need, through the slice's own services, and raises `SEED_VERSION`. `pnpm db:seed` and `pnpm e2e:prepare` therefore always produce a database on which every screen built so far has data. Slice 1.15 only polishes the story; it does not write the seed.
+
+**Dependencies: record first, then add** (`docs/DEPENDENCIES.md`, supply-chain rule 6). Before a slice adds any npm package, Python package, system package, container image or model, it writes the rule-6 record in `docs/DEPENDENCIES.md`: purpose, pinned version or digest, licence, maintainer or backing, release count over 12 months, open advisories, transitive dependency count, the source and the check date. The dependency tables in the slices below are the plan's reading of research 11; the record in `docs/DEPENDENCIES.md` is what counts, and the slice's first commit is that record. A fact that cannot be confirmed at the source on that day stops the addition.
+
+**Where a test runs.** Each slice lists its tests in two groups.
+- **Runs here**: the build container. No Docker daemon; PostgreSQL 18 on port 5433; the system packages of the slice 1.1 setup step.
+- **CI only**: needs Docker or a service container (compose, the sandbox image, ClamAV, the S3-compatible store).
+- A test that needs something the machine lacks calls `requires('docker' | 'clamd' | 's3' | 'tesseract' | 'ffmpeg' | 'soffice' | 'unshare' | 'root' | 'models')` from `tests/support/requires.ts`. It is then skipped **with the reason printed**, never silently and never by commenting it out.
+- CI sets `TEMA_CI=1`. With it, `requires()` throws instead of skipping, and the last step of every CI job fails if the test report contains any skipped test. So nothing can be skipped on GitHub without the job going red.
+- **One declared exception.** The process-runner tests need root and `unshare -n`, which the GitHub runner may not give. The first choice is to run those test files in CI under `sudo` (to verify on the runner in slice 1.1a). If that is not possible, they are listed in `tests/support/here-only.json`, and each entry must name the CI job that proves the same behaviour inside the container (`sandbox-smoke` from 1.9). The no-skip step accepts only skips on that list and prints it.
+- A check that can only run on GitHub is not reported as done until its job has been green there once. The slice's hand-over names the run.
 
 **Reviews.**
 - The `code-review` skill runs on every slice diff.
-- The `security-review` skill runs at the end of 1.8, 1.9, 1.11 and 1.15.
+- The `security-review` skill runs at the end of 1.1 (worker role, outbox, audit rule), 1.6, 1.8, 1.9, 1.11 and 1.15.
 - Skills to load by area: `db-migrations`, `audit-log`, `kz-data-compliance`, `i18n-workflow`, `tema-meter-evals`, `stt-multilingual`, `mobile-dashboard-ux`.
 
 **Capacity.**
@@ -1083,180 +1365,392 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
   - Track A: contract first — migration, types and port interfaces, merged first.
   - Track B: UI or adapters, built against the contract.
 - Target size: about 1,500 changed lines per track (estimate). Larger diffs split into a follow-up slice with its own green gate.
+- The research track (speech and parsing benches) is not a slice. It uses the second agent seat while slices 1.3 to 1.5 are built (see "Research track" after slice 1.2).
 
 **Security.**
 - No user content in logs. From 1.3 on, `tests/no-content-in-logs.test.ts` puts canary strings through every new path, captures pino output and asserts the canaries are absent. Filenames are never logged.
 
-### Slice 1.1 — Platform rails (M)
+**Owner documents.** `docs/ru/OBZOR.md` is updated when slice 1.1 lands (what Stage 1 will and will not show, with the limits of §A.2) and again at close-out. The questions of §L are mirrored in `docs/OWNER_DECISIONS.md` as open in slice 1.1.
 
-**Goal.** Give every later slice transactional jobs, the worker role, adapter selection with production refusal, a work calendar and settings v2. Close the open Stage 0 item, the container run.
+### F.0.1 Audit conventions for Stage 1
+
+**The entry format does not change.** `audit.append` keeps exactly ten body keys: `v`, `company_id`, `action`, `actor_id`, `actor_role`, `subject_type`, `subject_id`, `before`, `after`, `request_id`. The hash formula and the independent verifier are untouched.
+
+**Topic and submission references travel inside `after`.** Every entry about a topic or one of its children carries `topic_id` (once the topic exists) and `submission_id` in `after`. `before` is used only for the previous value of what changed.
+
+**Finding a topic's entries.** One additive migration (slice 1.3) adds two partial expression indexes on `audit.entries`: on `(after ->> 'topic_id')` and on `(after ->> 'submission_id')`. An index changes no row and no hash. `audit.topic_extract` (slice 1.4) reads through them.
+
+**Field names per action.** The single source is `src/modules/audit/bodies.ts`: one typed builder per action, and nothing else may build a body for these actions. The table is the plan for that file. Values are IDs, dictionary or enum codes, integers, booleans, hashes and timestamps; never user text, a filename or a label.
+
+| Action | `subject_type` | Fields in `after` (besides `topic_id`, `submission_id` where they exist) | `before` |
+|---|---|---|---|
+| `dsr.received`, `dsr.answered`, `dsr.refused` | `data_subject_request` | `kind`, `status`, `due_at` | `status` |
+| `submission.created` | `submission` | `confidentiality`, `manual_only`, `input_locale`, `settings_version_id` | — |
+| `submission.text_added` | `submission` | `segment_count` | — |
+| `submission.processing_started`, `submission.clarification_requested`, `submission.ready_for_confirmation`, `submission.abandoned`, `submission.failed` | `submission` | `state` | `state` |
+| `card.drafted`, `card.edited` | `submission` | `card_draft_id`, `revision`, `origin`, `fallback`, `call_id`, `language`, `language_source` | — |
+| `clarification.asked`, `clarification.answered` | `submission` | `question_id`, `field`, `chosen_by`, `ordinal` | — |
+| `topic.registered` | `topic` | `public_id`, `card_version_id`, `confidentiality`, `to_stage`, `revision` | — |
+| `topic.assessed`, `topic.reassessed` | `topic` | `mode`, `reason`, `score_id`, `to_stage`, `revision` | `mode`, `reason` |
+| `routing.proposed` | `topic` | `proposal_id`, `rule_ids`, `settings_version_id` | — |
+| `topic.routed`, `topic.rerouted` | `topic` | `routing_event_id`, `target_company_id`, `business_line_id`, `department_id`, `curator_id`, `followed_proposal`, `to_stage`, `revision` | `target_company_id`, `business_line_id`, `curator_id` |
+| `content.canonical_written` | `content_text` | `owner_type`, `field`, `locale`, `source_sha256`, `engine` | — |
+| `conflict.declared` | `topic` | `declaration_id`, `has_conflict`, `relation`, `revision` | — |
+| `topic.taken`, `topic.returned`, `topic.rejected`, `topic.escalated` | `topic` | `decision_id`, `kind`, `reason_id`, `to_stage`, `to_state`, `escalation_id`, `revision`, `seen_score_id`, `seen_mode` | `from_stage`, `from_state` |
+| `topic.escalation_resolved` | `topic` | `escalation_id`, `decision_id` | — |
+| `topic.resubmitted` | `topic` | `card_version_id`, `rerouting_required`, `to_stage`, `to_state`, `revision` | `from_stage`, `from_state` |
+| `topic.meeting_marked` | `topic` | `mark_id`, `held_on` | — |
+| `llm.called` | `llm_call` | `call_id`, `task`, `provider`, `model_id`, `status`, `output_origin`, `run_ordinal`, `ledger_id` | — |
+| `transfer.recorded` | `transfer` | `ledger_id`, `kind`, `task`, `destination`, `level`, `redacted_count`, `settings_version_id`, `payload_sha256` | — |
+| `transfer.completed`, `transfer.outcome_unknown` | `transfer` | `ledger_id`, `outcome` | — |
+| `security.boundary_violation` | `transfer` or `llm_call` | `task`, `kind`, `guard` (which guard refused) | — |
+| `security.request_refused` | `submission` | `route`, `reason` (an enum value such as `origin_mismatch`) | — |
+| `score.created` | `score` | `score_id`, `variant`, `supersedes_id`, `paired_with_id`, `band`, `total`, `runs_valid`, `rubric_version`, `settings_version_id` | — |
+| `score.failed` | `topic` | `reason` (enum), `runs_valid`, `trigger` | — |
+| `score.rescore_requested` | `topic` | `trigger` | — |
+| `eval.report_accepted` | `eval_run` | `eval_run_id`, `provider`, `model_id`, `match_key_sha256`, `report_sha256` | — |
+| `attachment.uploaded` | `attachment` | `attachment_id`, `kind`, `ordinal`, `size_bytes`, `sha256`, `detected_type`, `key_id` | — |
+| `attachment.scanned`, `attachment.infected`, `attachment.scan_failed`, `attachment.rescanned`, `attachment.rescan_failed`, `attachment.quarantined` | `attachment` | `attachment_id`, `scan_status`, `scan_engine`, `scan_db_version` | `scan_status` |
+| `attachment.parsed`, `attachment.parse_failed` | `attachment` | `attachment_id`, `parser_version`, `page_count`, `segment_count`, `ocr_page_count`, `flags` | — |
+| `content.hidden_flagged` | `attachment` | `attachment_id`, `flags`, `segment_count` | — |
+| `audio.transcribed`, `audio.transcription_failed` | `attachment` | `attachment_id`, `transcript_id`, `engine_version`, `duration_ms`, `languages`, `provisional` | — |
+| `retention.object_deleted`, `storage.orphan_deleted` | `job` | `bucket`, `count`, `shredded_key_count` | — |
+| `embedding.created`, `duplicate.search_completed`, `duplicate.search_failed` | `topic` | `card_version_id`, `count`, `vector_used` | — |
+| `content.translated`, `content.translation_failed` | `content_text` | `content_text_id`, `locale`, `engine`, `source_sha256`, `call_id` | — |
+| `job.failed` | `job` | `queue`, `trigger` | — |
+
+- The names avoid every blocked key segment of `src/modules/audit/guard.ts`: `reason_id` not `reason_code`, `to_stage` not `stage_code`, `target_company_id`, no `*_name`, no `*_tokens` (token counts stay in `llm_calls`), no `address`.
+- `tests/audit-bodies.test.ts` (unit; run here): for every action in the registry that Stage 1 adds, it builds a body with the builder, runs it through `assertNoPersonalData` and through the same checks `appendAudit` applies, and asserts that the key set equals the table in `bodies.ts`. An action added without a builder fails the test.
+- `tests/audit-bodies-db.test.ts` (DB; run here): one real `audit.append` per new action, then `pnpm audit:verify` logic on the chain.
+
+**If a key outside the ten ever becomes necessary,** it is a new entry version, never a silent widening. The procedure is the `audit-log` skill's: an additive migration, an ADR 0007 amendment, a second reviewer, a parity test proving the independent verifier and the application compute the same hash for the new version, and a checkpoint taken and verified before the migration is applied. Stage 1 plans no such change.
+
+### F.0.2 Read-lane conventions for Stage 1
+
+`audit.read_events` has no action column. Its columns are the company, the time, the actor and role, `subject_type`, `subject_id`, `scope` and the request ID, and the Merkle leaf covers exactly those. Stage 1 keeps that format. A view is identified by **`subject_type` plus `scope`**, where `scope` is `<view>:<reach>`:
+- `<view>` says which screen or function showed the content;
+- `<reach>` says how the actor reached it: the Stage 0 values `company` and `subtree`, plus `own` for an author's own record.
+
+The read-lane names used elsewhere in this plan (`topic.viewed` and so on) are registry labels. `src/modules/audit/read-views.ts` holds the mapping below, and `recordView(tx, view, subject, reach)` is the only way a screen records a read.
+
+| Registry label | Screen or function | `subject_type` | `subject_id` | `scope` view part | Slice |
+|---|---|---|---|---|---|
+| `topic.viewed` | Staff topic view (card, panels) | `topic` | topic ID | `card` | 1.4 |
+| `topic.viewed` | Author's own topic page in the cabinet | `topic` | topic ID | `own_card` | 1.3 |
+| `topic.sources_viewed` | Segment viewer (one event per opened source) | `attachment` or `submission` | attachment ID, or submission ID for typed text | `segments` | 1.3, 1.9 |
+| `attachment.downloaded` | Download of a clean original | `attachment` | attachment ID | `download` | 1.8 |
+| `topic.author_viewed` | Author identity, protocol office and auditor | `topic` | topic ID | `author_identity` | 1.4 |
+| `topic.parties_viewed` | Conflict-declaration step (`tema.conflict_parties`) | `topic` | topic ID | `conflict_parties` | 1.4 |
+| `audit.log_viewed` (existing) | Topic log extract | `topic` | topic ID | `log` | 1.4 |
+| `score.viewed` | Tema-meter panel opened with quotes | `topic` | topic ID | `score` | 1.7 |
+| `dashboard.viewed` | Today screen | `dashboard` | company ID of the scope | `today` | 1.5 |
+| `registry.viewed` | Registry list | `registry` | company ID of the scope | `list` | 1.5 |
+| `routing.queue_viewed` | Routing queue | `routing_queue` | company ID of the scope | `list` | 1.3 |
+| `ledger.viewed` | Office → Transfers | `transfer_ledger` | company ID of the scope | `list` | 1.6 |
+| `dsr.register_viewed` | Office → Requests | `dsr_register` | company ID of the scope | `list` | 1.2 |
+| `dsr.viewed` | One request opened | `data_subject_request` | request ID | `detail` | 1.2 |
+
+- **List screens log the query, not each row** (`audit-log` skill, rule 6): one event per list load, for the company whose scope the query ran under. The filter values are not recorded; there is no column for them, and adding one would change the leaf format. A list shows the topic ID, the stage and chips, and the title. Opening a topic writes its own event.
+- **Detail screens log each subject.** The event is written in the same transaction as the read and before the content is returned, as `recordRead` requires: a failed write means nothing is shown.
+- **Sealing.** Every read event, list or detail, is sealed into Merkle batches by the existing worker job. Nothing in Stage 1 bypasses the batches.
+- **The worker writes no read events.** It is not a person; what it reads is covered by the decision-lane entry of the job's result.
+- **A test per screen.** `tests/read-events.test.ts` (DB; run here) calls every loader in the table and asserts exactly one event with the expected `subject_type` and `scope`, and no content returned when the event insert is forced to fail. Each slice's e2e also checks the count for its own screens through the auditor's log view.
+
+### Slice 1.1 — Platform rails (M/L)
+
+**Goal.** Give every later slice transactional jobs, the worker role with its policies, adapter selection with production refusal, a work calendar, settings v2, the policy mechanism and the health route. Close the open Stage 0 item, the container run.
+
+**First acceptance check: the Stage 0 container run.** It comes before anything else in this slice.
+1. The first change adds only `src/app/api/health/route.ts` and the `compose-smoke` job.
+2. The job must be green on GitHub on that change. This is the first time `./scripts/dev-up.sh` is executed anywhere, because the build container has no Docker daemon.
+3. `docs/ROADMAP.md` Stage 0 is then ticked, with the run named as evidence, and `CLAUDE.md` loses its "still open" line.
+4. If the job fails, fixing the Stage 0 container files is the slice's first work. No other part of Stage 1 is reported as demoable in containers until it is green.
 
 **Demo.**
-1. The protocol office opens Office → Settings. It sees version 2 with a new AI section: every switch off, "Draft — to be approved", "Nothing is sent abroad". It proposes the version.
+1. The protocol office opens Office → Settings. It sees version 2 with a new AI section: every switch off, "Draft — to be approved", "Nothing is sent abroad", and "No model has passed a live evaluation — the foreign path cannot be switched on". It proposes the version.
 2. The top executive approves it. Self-approval is refused, as today.
-3. CI shows the `compose-smoke` job green.
+3. CI shows the `compose-smoke` job green, and the ROADMAP Stage 0 item is closed.
 
 **Modules and files.**
-- `src/platform/jobs.ts` (`JobQueue`, `PgBossJobQueue`, `InMemoryJobQueue`)
+- `src/platform/jobs.ts` (`JobQueue`, `OutboxJobQueue`, `InMemoryJobQueue`)
+- `src/worker/dispatcher.ts`
 - `src/platform/adapters.ts`
 - `src/platform/startup-checks.ts`
 - `src/platform/work-calendar.ts`
+- `src/platform/{text-segment.ts,locator.ts}` and `src/platform/sandbox/{port.ts,contract.ts}`: the leaf types of §D.1, so no later slice has to move them
 - `src/worker/jobs/audit-jobs.ts` and `src/worker/jobs/pipeline-jobs.ts` (split of `index.ts`)
-- `src/worker/main.ts`: two database handles
-- `src/modules/config/settings-schema.ts`: v2 schema, `DRAFT_SETTINGS_V2`, `upgradeSettings()`
-- `src/app/office/settings/*`: AI, limits, retention and languages sections
-- `src/cli/db-bootstrap.ts`: fifth role
-- `.env.example`, `compose.yaml`: `DATABASE_WORKER_URL`, adapter variables
-- `.github/workflows/ci.yml`:
-  - job `compose-smoke`: build, `docker compose up -d`, wait for health, `curl` the app health route, run `pnpm audit:verify` inside the app container, `docker compose down -v`;
-  - path filter by a `git diff --name-only` step, plus a nightly `schedule`.
-- `tests/module-deps.test.ts`
-- `docs/ARCHITECTURE.md` §4 and §5
+- `src/worker/main.ts`: two database handles (§E.1)
+- `src/modules/config/settings-schema.ts`: `settingsSchema` as a discriminated union on `schemaVersion`, `DRAFT_SETTINGS_V2`, `upgradeSettings()` with the safe defaults
+- `src/modules/access/policy.ts`: resource attributes, relation predicates, self actions (§C.1). No Stage 1 action uses them yet; the mechanism and its tests land first.
+- `src/app/(app)/office/settings/*`: AI, limits, retention and languages sections
+- `src/app/api/health/route.ts`: answers 200 when the database answers and the newest migration is applied, 503 otherwise. No sign-in, no data, no version string.
+- `src/cli/db-bootstrap.ts`: the fifth role
+- `.env.example`, `scripts/dev-up.sh`, `compose.yaml`, `.github/workflows/ci.yml`: `DATABASE_WORKER_URL`, `TEMA_WORKER_PASSWORD` and the adapter variables, all in this slice.
+  - `scripts/dev-up.sh` writes its environment file only when it is missing. It therefore also **adds a missing key to an existing file**, so a machine that ran Stage 0 keeps working.
+- `scripts/setup-build-container.sh`: the local setup step (below)
+- `tests/support/requires.ts` (§F.0)
+- `tests/module-deps.test.ts`: the full table of §D.1, including the platform leaf files
+- `docs/ARCHITECTURE.md` §4 and §5; ADR 0001, 0004, 0006 and 0007 amendments (header table)
+- `docs/OWNER_DECISIONS.md` (the §L questions as open), `docs/ROADMAP.md`, `docs/ru/OBZOR.md`
+
+**CI changes** (`.github/workflows/ci.yml`; still no third-party actions).
+- **Job `compose-smoke`:**
+  1. `./scripts/dev-up.sh -d`. The script forwards its arguments to `docker compose up --build`, so this starts everything detached. (`--wait` would also work if the runner's Compose handles the one-shot `setup` service; to verify. The job does not depend on it.)
+  2. Readiness: a bounded loop on the runner polls `http://127.0.0.1:3000/api/health` until 200 or a time limit; on the limit it prints `docker compose logs` and fails.
+  3. Verification inside the **`tools` image**: `docker compose --env-file .env.compose.local exec -T worker pnpm audit:verify`. The `app` image is distroless and has no shell or pnpm; the `worker` service is built from the `tools` target and already has the auditor connection.
+  4. `docker compose --env-file .env.compose.local down -v`.
+- **Compose health check for `app`.** An exec-form check that runs the image's Node binary with an inline `fetch` of the health route (no shell needed). The binary's path in the distroless image is to verify in this slice; until then the runner-side poll is the check.
+- **Triggers.** `push`, `pull_request` and, new, `schedule` (nightly).
+  - Scheduled workflows run only on the default branch, on its latest commit (GitHub documentation, checked during this revision; §M). A nightly run therefore says nothing about an open pull request. The heavy jobs of a pull request are covered by the path filters, and by "run everything" when in doubt.
+- **Path filters with an explicit base.** The checkout is shallow (`git fetch --depth=1 origin $GITHUB_SHA`), so the base commit is fetched by its SHA and the two trees are compared: `git fetch --depth=1 origin <base>` then `git diff --name-only <base> $GITHUB_SHA`. A two-commit shallow diff works without history (checked in a scratch repository during this revision; §M).
+  - `push`: `<base>` is `github.event.before` (documented: the SHA of the most recent commit on the ref before the push).
+  - `pull_request`: `<base>` is `github.event.pull_request.base.sha` (to verify in the first run; the documented alternative is to fetch the merge commit with depth 2 and diff against its first parent, also to verify).
+  - **Unknown base means run everything.** If the base is empty, all zeros (a new branch), not fetchable (a force push), or the event is `schedule`, every heavy job runs.
+- **Last step of every job:** fail on any skipped test (§F.0).
+
+**Local setup step** (`scripts/setup-build-container.sh`; run once in the build container, as root).
+- Installs the system packages that tests marked *runs here* need: `postgresql-18-pgvector`, `clamav` with `clamav-daemon`, `tesseract-ocr` with the `kaz` and `rus` data.
+- It pins what the package source lets it pin and prints every installed version. The run's output is recorded in `docs/research/12-stage-1-spikes.md` with the date: these versions differ from the images CI uses, and the record says so. Candidates seen at planning time: pgvector 1.0.0 as the default candidate against the 0.8.7 pin (availability of the pin to verify), ClamAV 1.5.5, Tesseract 5.3.4.
+- The script is idempotent, changes nothing in the repository and is never run in CI or in an image.
+- If a package cannot be installed, the tests that need it skip with the reason (§F.0), and the slice's hand-over says which checks exist only on GitHub.
 
 **Migrations.**
-- `2026121XXXXXXX_worker_role_grants.sql`: grants for `tema_worker`. The role itself is created by bootstrap.
-- `2026121XXXXXXX_config_calendar.sql`: widen `config_versions.kind` to include `calendar`.
+- `…_worker_role.sql`: grants and the first policies for `tema_worker`; `tema.job_outbox` with its CHECKs, grants and the notify trigger; the `audit.append` rule for worker entries (§E.1), following the `audit-log` skill's procedure. The role itself is created by bootstrap.
+- `…_settings_accessors.sql`: `tema.setting()`, `tema.ai_switches()`, the trigger `tema.config_versions_holding_only`.
+- `…_config_calendar.sql`: widen `config_versions.kind` to include `calendar`.
 
-**Settings v2 keys.** All are draft — to be approved, and live in `DRAFT_SETTINGS_V2`.
+**Settings v2 keys.** All are draft — to be approved, and live in `DRAFT_SETTINGS_V2`. Keys marked *holding-only* are honoured only from an approved version with `company_id IS NULL`.
 
-| Key | Draft value | Source |
+| Key | Draft value | Source or rule |
 |---|---|---|
 | `schemaVersion` | `2` | — |
-| `ai.enabled` | `false` | — |
-| `ai.foreignPath.enabled` | `false` | — |
+| `ai.enabled` (*holding-only*) | `false` | — |
+| `ai.foreignPath.enabled` (*holding-only*) | `false` | — |
+| `ai.evals.liveEnabled` (*holding-only*) | `false` | Allows live eval calls on fictional cases; refused in production in any case (§G.5) |
 | `ai.tasks.{cardExtraction,clarifyingSelection,injectionScreen,criterionScoring,translation,stt,ocr,embedding}.enabled` | `true` (only effective under `ai.enabled`) | — |
 | `intake.acceptHigherLevelsManualOnly` | `false` | — |
 | `intake.maxAudioSeconds` | `180` | PRODUCT IN-3 "target ≤ 3 min" |
-| `intake.maxFileBytes`, `intake.maxFilesPerSubmission` | from the 1.8 bench | — |
-| `limits.openSubmissionsPerAuthor`, `limits.uploadsPerAuthorPerDay`, `limits.bytesPerAuthorPerDay` | from the 1.8 bench | — |
+| `intake.maxFileBytes` | set in 1.8 from the upload bench | The schema refuses a value above the ADR 0005 cap (100 MB) or above the antivirus stream limit in `ops/clamav/clamd.conf` |
+| `intake.maxFilesPerSubmission` | set in 1.8 | — |
+| `intake.uploadTokenMinutes` | set in 1.8 from the upload bench | Lifetime of an upload token |
+| `limits.openSubmissionsPerAuthor`, `limits.uploadsPerAuthorPerDay`, `limits.bytesPerAuthorPerDay` | set in 1.8 | — |
+| `storage.orphanGraceHours` | `null` | Null means the orphan sweep deletes nothing and warns. The value is set in 1.8, longer than the longest allowed upload |
+| `attachments.rescanWindowDays` | `null` | Null means every clean, undeleted file is re-scanned on a signature update: the widest reading. A number narrows it to files uploaded within that many days |
+| `documents.ocrMinCharsPerPage` | `1` | A PDF page with fewer characters is rasterised and recognised. `1` means only pages with no text at all; a higher draft is proposed in 1.10 from the fixture bench |
 | `temaMeter.runs` | `3` | ADR 0011 D4 |
-| `temaMeter.rubricVersion` | `"v1"` | — |
+| `temaMeter.minValidRuns` | `3` | Equal to `runs`: the strictest reading, a score needs every run. The schema requires `1 ≤ minValidRuns ≤ runs` |
+| `temaMeter.rubricVersion` | `"v1"` | Must name a row of `tema.rubric_versions` |
 | `temaMeter.trackRecordNeutralLevel` | `2` (scale midpoint) | ADR 0011 D6 "neutral value" |
 | `temaMeter.confidence.{agreementWeight,coverageWeight,quoteWeight}` | set in 1.7 | — |
 | `duplicates.{trigramWeight,textWeight,vectorWeight,structuredWeight,showThreshold}` | set in 1.13 | — |
 | `languages.contentLocales` | `["kk","ru","en"]` | — |
-| `languages.machineTranslation.enabled` | `false` | — |
+| `languages.machineTranslation.enabled` (*holding-only*) | `false` | — |
 | `languages.requireHumanCanonicalSummary` | `true` | — |
-| `retention.{transcriptDays,derivedTextDays,llmPayloadDays,abandonedSubmissionDays}` | `null` (lawyers; null means keep and warn) | — |
+| `retention.{transcriptDays,derivedTextDays,abandonedSubmissionDays}` | `null` (lawyers; null means keep and warn) | — |
 | `dataSubjectRequests.responseDays` | `null` (lawyers) | — |
 
-**New dependencies.** None. pg-boss is already present, and the installed 12.41.0 supports `send` with `{db}` and `deadLetter` (verified; research 11 §1).
+- There is no `retention.llmPayloadDays`: no model payload is stored (§B.1, `llm_calls`).
+- "Set in 1.x" keys are absent from the draft until that slice adds them with a stated source; until then readers get the safe default (§B).
+- The limits that look technical (upload size, token lifetime, orphan grace, re-scan window, OCR threshold, minimum valid runs) are still the owner's to approve; they are on the settings screen with the draft label and in §L item 30.
 
-**Audit actions.** `config.proposed`, `config.approved` (existing), now also for `calendar`.
+**New dependencies.** None. pg-boss is already present, and the installed 12.41.0 supports `send` with `{db}` and `deadLetter` (verified; research 11 §1). `send` with `{db}` is used only by the dispatcher.
 
-**Catalog key areas.** `office.settings.ai.*`, `office.settings.limits.*`, `office.settings.languages.*`, `office.retention.*`, `privacy.nothingAbroad`, `office.calendar.*`.
+**Audit actions.** `config.proposed`, `config.approved` (existing), now also for `calendar`. No new action; the worker rule changes who may write, not what is written.
 
-**Tests.**
+**Catalog key areas.** `office.settings.ai.*` (including `office.settings.ai.noLiveEval`), `office.settings.limits.*`, `office.settings.languages.*`, `office.retention.*`, `privacy.nothingAbroad`, `office.calendar.*`.
+
+**Tests — run here.**
 - Unit:
   - `job-payloads` (Zod rejects free text);
-  - `adapters` (production refuses `fake`, `replay` and `FsObjectStore`);
+  - `adapters` (production refuses `fake`, `fixed`, `replay` and `FsObjectStore`);
   - `startup-checks` (each refusal);
   - `work-calendar` (weekend, holiday, transferred working day, time-zone boundary);
-  - `settings-upgrade` (v1 to v2 is idempotent, and v1 stored rows are untouched).
+  - `settings-upgrade` (v1 to v2 is idempotent, gives the safe defaults, and stored v1 rows are untouched);
+  - `access-policy-stage1` (each relation predicate, the fail-closed cases, the self actions);
+  - `module-deps` (the table of §D.1; a planted illegal import fails it).
 - DB:
-  - `tema_worker` cannot select `auth_accounts` or `access_codes`, or update audit tables;
-  - a job sent in a rolled-back transaction does not exist;
-  - `effective_settings` still returns the first draft until approval;
-  - an unapproved v2 with `ai.enabled = true` yields "settings_unapproved" from `decideAiRoute`. The pure function lands in 1.2; here the fixture only covers the settings reader.
+  - `worker-policies`: `tema_worker` cannot select `auth_accounts`, `access_codes`, `users` or `consents`, cannot touch schema `pgboss`, cannot update audit tables;
+  - the `audit.append` worker rule (§E.1): a worker entry naming a person is refused; `pnpm audit:verify` stays green across the migration, against a checkpoint taken before it;
+  - outbox: a row inserted in a rolled-back transaction does not exist; a free-text payload is refused by the CHECK; the dispatcher sends each row exactly once under two concurrent dispatchers; a crash between `send` and the update leaves neither done;
+  - `job-enqueue-boundary` (imports);
+  - `settings-v1-guards`: `tema.setting()` and `tema.ai_switches()` on a stored v1 row give the safe defaults;
+  - `effective_settings` still returns the first draft until approval, while `tema.ai_switches()` returns everything off for it;
+  - an approved **company-level** version with `ai.enabled = true` is refused by the trigger, and `tema.ai_switches()` ignores company-level rows in any case;
+  - an unapproved v2 with `ai.enabled = true` leaves every switch off (the route reason is `settings_off`; the pure function lands in 1.2).
 - e2e: `e2e/settings-v2-approval.spec.ts` at 360 px, two people.
-- CI: `compose-smoke`.
+
+**Tests — CI only.** `compose-smoke` (above).
 
 **ROADMAP criteria closed.** Stage 0 "containerised local run with one command"; DoD 2 for the new jobs.
 
 **Risks and mitigations.**
-- The pg-boss `{db}` option behaves differently from the research notes → use the outbox fallback (§B.1).
+- The container run fails on first execution → it is the slice's first check, on purpose.
+- Dispatcher latency or a stuck dispatcher → `LISTEN` wake-up plus polling; a warning on the protocol office's Today screen when the oldest undispatched row is older than a technical limit; the worker's health log.
 - `compose-smoke` exceeds the CI budget → path filter plus nightly; image layer caching is optional. BuildKit's `gha` cache needs a third-party action to expose the runtime token, so the candidate is `actions/cache` with a local BuildKit cache (to verify; research 11 §11).
 - The settings screen grows → collapse sections; e2e at 360 px.
 
-**Size.** M.
+**Size.** M/L. Two tracks: database and worker rails; settings, policy and CI. Ends with `security-review`.
 
-### Slice 1.2 — Consent v3, one AI-route function, rights register (M), plus research track B
+### Slice 1.1a — Walking skeleton (S, throwaway spike)
 
-**Goal.** No content can enter before the consent, AI notice and routing rules exist.
+**Goal.** Prove the riskiest path end to end before any product slice depends on it: app → outbox → dispatcher → worker as `tema_worker` → sandbox process without network → object storage → audit entry by the worker → a result the app can read. Slices 1.8 to 1.12 build the real thing on these rails; without the spike their first joint run would be slice 1.12.
+
+**What it does.** One test, `tests/spike-walking-skeleton.test.ts` (run here), and one script, `pnpm spike:skeleton`:
+1. a fixture creates a throwaway schema `spike` in the test database, with one table for a placeholder record. No migration is added and nothing reaches `db/migrations/`;
+2. it stores one generated fictional text file and one generated tone clip (ffmpeg `lavfi`) through `FsObjectStore`;
+3. it inserts outbox rows in the same transaction as the placeholder record;
+4. the dispatcher hands them to pg-boss; a spike handler runs on the pipeline handle;
+5. the handler calls `ProcessSandboxRunner` (`unshare -n`, rlimits, the unprivileged user) with the **fake engines**: the sandbox entry point echoes the file's text as one segment, and `FixedSttEngine` returns its fixed transcript;
+6. the handler writes the result rows and one audit entry as the worker (`actor_role 'system'`), then an outbox row for a second step, which marks the record "unscored";
+7. the test asserts: the rows exist; the audit chain verifies; a socket attempt inside the sandbox fails; killing the worker between steps and restarting it finishes the job once; nothing is left in the spool.
+
+**What it is not.** No product table, no interface, no catalog key, no real parser, no model. The handler and the schema are deleted when slice 1.9 lands; the test is replaced by the real pipeline tests. The rails it exercised (outbox, dispatcher, worker role, `ProcessSandboxRunner`, spool rules, `FsObjectStore`) stay, because they are the real ones.
+
+**Files.** `src/platform/sandbox/{process.ts,spool.ts,fake.ts}`, `src/platform/object-store/{port.ts,fs.ts}` (the first, minimal versions), `sandbox/tema_sandbox/main.py` with an `echo` task only, `src/worker/jobs/spike-skeleton.ts`, the test and the script.
+
+**Tests — run here.** The test above; `sandbox-spool-permissions` (§E.3).
+
+**Tests — CI.** The same two files, under `sudo` if the runner allows it (to verify). If it does not, they go on the here-only list (§F.0), and until the sandbox image exists in 1.9 the skeleton is proven in the build container only (§N).
+
+**Findings** go to `docs/research/12-stage-1-spikes.md`: what broke, the measured dispatch latency, and whether `unshare -n` and `setpriv` work on the GitHub runner.
+
+**Size.** S. It may not grow: anything that turns out hard becomes a note for the slice that owns it.
+
+### Slice 1.2 — Consent v3, one AI-route function, rights register (M)
+
+**Goal.** No content can enter before the consent, the AI notice and the routing rules exist, and no model call can run on a consent that is no longer live.
+
+**One place for the AI choice.**
+- The choice "with AI / without AI" stays where Stage 0 put it: on the consent screen, neither option preselected. It is stored as an `ai_processing` consent row, granted or refused.
+- It is **not** asked again at submission. The submission form shows the current value ("AI review: on" or "AI review: off — people only") with a link to Cabinet → Privacy, where the person changes it: granting writes a new consent row, turning it off sets `withdrawn_at`.
+- There is no second tick on the form. `submissions.manual_only` is derived when the submission is created, from the live choice and the level, and the form says which applies.
+
+**Consent before content.**
+- `submission.create` requires a personal-data consent at the **current** text version, checked in the server action and again by `tema.submissions_consent_guard` (§B.1).
+- A person whose consent names an older version is sent to the **re-acceptance screen** before the form opens. It shows the current wording and both controls again: personal data (required) and the AI choice, with neither option preselected. The earlier AI choice is not carried over: the wording it was given under has changed.
+- Until re-acceptance, `tema.live_consents` reports AI processing as `none`, so no model task runs on that person's queued work either. This is the conservative reading (§L item 28).
+
+**The route is recomputed from live consent at every call** (§D.2).
+- The gateway and every sandbox model task (STT, OCR, embedding) read `tema.live_consents` and `tema.ai_switches()` at the moment of the call.
+- A withdrawal between submission and scoring therefore ends in `not_ai_assessed` with reason `consent_withdrawn`, and no model call is made.
+- What a withdrawal does to data already derived (transcripts, extracted text, an existing score) is a lawyers' question; the working default keeps them and stops all further model processing (§L item 28).
+
+**Legal texts must be human-reviewed before production.**
+- The consent-version file (`src/modules/access/consent-versions/draft-<date>.3.json`) gains, per locale, a review record for the consent and AI-notice texts: `status` (`machine_draft` or `human_reviewed`), the reviewer's role, the date. English also carries the legal-review state of the wording itself.
+- Production start-up refuses while any offered locale is not `human_reviewed`, or while the English wording is not approved by the lawyers (§D.2).
+- In every other deployment the screen shows "Draft wording — awaiting legal review" and, for Russian and Kazakh, "Draft translation — awaiting human review".
+- `docs/ROADMAP.md` gains the pilot blocker "human review of the consent and AI-notice texts in every offered locale".
 
 **Demo.**
-1. A new author redeems a code and starts the first submission.
-2. They see the AI notice ("AI drafts a card and gives an advisory score; a person decides") and an optional tick for AI processing. There is no cross-border tick; instead the screen shows "Nothing is sent abroad".
-3. In Cabinet → Privacy they withdraw AI processing. The register shows a "withdrawal" request, answered automatically.
-4. They file an "explanation" request. The protocol office sees it in Office → Requests, with "Due date not set — legal input pending".
+1. A new author redeems a code. On the consent screen they see the AI notice ("AI drafts a card and gives an advisory score; a person decides") and must choose "with AI" or "without AI". There is no cross-border tick; the screen shows "Nothing is sent abroad".
+2. They open the submission form. It shows "AI review: on", with the link to change it.
+3. A second, seeded author accepted an older wording. Opening the form sends them to the re-acceptance screen first.
+4. In Cabinet → Privacy the first author turns AI review off. The register shows a "withdrawal" request, answered automatically.
+5. They file an "explanation" request. The protocol office sees it in Office → Requests, with "Due date not set — legal input pending".
 
 **Modules and files.**
-- `src/modules/access/consent-versions/draft-<date>.3.json` (wording v3, with placeholders marked)
-- `src/modules/access/consent.ts` (`recordSubmissionConsents`, `withdrawConsent`)
+- `src/modules/access/consent-versions/draft-<date>.3.json` (wording v3, placeholders marked, review records per locale)
+- `src/modules/access/consent.ts` (`grantConsent`, `withdrawConsent`, `liveConsents`, `needsReacceptance`)
 - `src/modules/access/dsr.ts`
-- `src/modules/llm/route.ts` (`decideAiRoute`)
-- `src/app/(author)/submit/consent/*`
-- `src/app/(author)/cabinet/privacy/*`
-- `src/app/office/requests/*`
+- `src/modules/llm/route.ts` (`decideAiRoute`, pure; the gateway that calls it lands in 1.6)
+- `src/app/(app)/consent/*`: the re-acceptance screen. The first-time consent screen stays in `src/app/(public)/join/*`.
+- `src/app/(app)/cabinet/privacy/*`
+- `src/app/(app)/office/requests/*`
+- `src/platform/startup-checks.ts`: the legal-text review check
 
 **Migrations.**
-- `…_consent_v3.sql`: widen the purpose CHECK; add the withdraw-only trigger.
+- `…_consent_v3.sql`: widen the purpose CHECK; `tema.consent_text_versions` and `tema.current_consent_text_version()`; `tema.consents_guard`; the withdraw-only trigger; `tema.live_consents()`.
 - `…_data_subject_requests.sql`: table, RLS and grants.
+
+**Seed (this slice).** One fictional author whose consents name `draft-2026-12-12.2`, for the re-acceptance test; one open and one answered request.
 
 **New dependencies.** None.
 
-**Audit actions.** `consent.recorded`, `consent.withdrawn` (existing), `dsr.received`, `dsr.answered`, `dsr.refused`.
+**Audit actions.** `consent.recorded`, `consent.withdrawn` (existing), `dsr.received`, `dsr.answered`, `dsr.refused` (§F.0.1). Read lane: `dsr.register_viewed`, `dsr.viewed` (§F.0.2).
 
-**Catalog key areas.** `consent.v3.*`, `ai.notice.*`, `privacy.*`, `dsr.*`, `office.requests.*`.
+**Catalog key areas.** `consent.v3.*`, `consent.reaccept.*`, `consent.draftWording`, `consent.draftTranslation`, `ai.notice.*`, `ai.choice.*`, `privacy.*`, `dsr.*`, `office.requests.*`.
 
-**Tests.**
-- Unit: `ai-route.test.ts`, a full table over task × level × consents × settings (approved, on, task) × manual-only × deployment × availability. It asserts that "without AI" makes every task, STT, OCR, embedding and translation included, `off`.
+**Tests — run here.**
+- Unit: `ai-route.test.ts`, a full table over task × level × AI consent (`granted`, `refused`, `none`, `withdrawn`) × cross-border consent × switches × manual-only × deployment × availability (including the eval gate). It asserts that "without AI" makes every task, STT, OCR, embedding and translation included, `off`, and that no input other than the live values exists in the signature.
+- Unit: `startup-checks` refuses production with a `machine_draft` locale or unapproved wording.
 - DB:
   - a withdrawal can only be made by the owner, only once, and only by setting `withdrawn_at`;
-  - `cross_border_transfer` rows are accepted only with `granted` and the current text version;
-  - DSR RLS (an author cannot see another author's requests);
+  - a consent row naming an older text version is refused;
+  - `cross_border_transfer` rows are refused while the foreign path is off, and accepted only with `granted` and the current text version when it is on;
+  - `tema.live_consents`: latest row wins; an older-version row does not count; a withdrawn row gives `withdrawn`;
+  - `tema.consent_is_current(consent_id, user_id)`: false without a personal-data consent, with a withdrawn one, with another person's, and with one at an older version (the function lands here; the trigger that calls it, and its test, land with the `submissions` table in 1.3);
+  - DSR RLS (an author cannot see another author's requests); a staff member without an author membership can file a request, and it lands on the chain of §B.1;
   - a status change is forward-only;
   - audit in the same transaction.
-- e2e: `e2e/consent-v3.spec.ts` at 360 px (notice shown, no cross-border tick, withdrawal works).
+- e2e: `e2e/consent-v3.spec.ts` at 360 px: notice shown; neither AI option preselected; no cross-border tick; the seeded old-version author gets the re-acceptance screen and cannot reach the form without it; withdrawal works; the form shows the current value and no second tick.
 
-**Track B (research only, no product code).** Record each spike in `docs/research/12-stage-1-spikes.md`, with sources and dates. Number 11 already holds the verification of external facts (`docs/research/11-stage-1-stack.md`). Each spike answers one question:
-- the CPU real-time factor and memory of faster-whisper and whisper.cpp, by model (small, turbo, large-v3) and quantisation. The sample is a fictional text read by a consenting team member, so no third-party licence is involved. FLEURS (CC-BY-4.0) may be used only uncommitted, under a recorded exception (research 11 §7);
-- what CPU torch adds to Docling (installed size, speed, table quality) against the lite path. Already verified: without torch only `NativePdfPipeline` runs, giving page text without layout, headings or tables (research 11 §5).
+**Tests — CI only.** None.
+
+**ROADMAP criteria closed.** AC1, consent part.
+
+**Risks and mitigations.**
+- The consent wording changes after legal review → the text is versioned; a new version triggers re-acceptance by design; the placeholders and the review records block production start-up.
+- The DSR deadline is unknown → null, with a warning, and listed as a pilot blocker.
+- Whether AI review needs a consent or only a notice is open (§L item 21) → the choice is kept as a consent, the stricter of the two.
+
+**Size.** M.
+
+### Research track (no product code; runs beside slices 1.3 to 1.5)
+
+It uses the second agent seat while the topic core and the human funnel are built, so its answers exist before slices 1.9 and 1.11 need them. Each spike is recorded in `docs/research/12-stage-1-spikes.md`, with sources and dates. Number 11 already holds the verification of external facts (`docs/research/11-stage-1-stack.md`). Each spike answers one question.
+
+- **Speech source for testing.** Synthetic tones exercise the pipeline, not transcription. The candidates for real speech, in order:
+  1. **Public read-speech clips fetched at run time and never committed.** FLEURS (CC-BY-4.0; it has a Kazakh set) may be used this way under a recorded exception, with attribution (research 11 §7). The clips are pinned by revision and checksum in a manifest; the audio never enters the repository, an image or the seed. Before use, the slice re-checks the licence and the exact file revisions at the source and writes the rule-6 record (to verify).
+  2. **Offline text-to-speech** of a fictional text, generated at run time. Whether an engine with an acceptable licence has usable Russian and Kazakh voices is to verify; a synthetic voice also says little about real voice notes.
+  3. A fictional text read by a consenting team member, kept outside the repository, if the first two fail.
+- **What the speech bench can and cannot say.** It gives the CPU real-time factor and memory of faster-whisper and whisper.cpp, by model (small, turbo, large-v3) and quantisation, and a sanity figure for word error rate on read speech. It does **not** measure quality on real voice notes in Kazakh or on mixed Kazakh-Russian speech: that needs cleared real audio (ROADMAP Stage −1). The interface says "Kazakh and mixed speech: quality not measured" until then (§A.2, §N).
+- **Docling with or without torch.** What CPU torch adds (installed size, speed, table quality) against the lite path. Already verified: without torch only `NativePdfPipeline` runs, giving page text without layout, headings or tables (research 11 §5).
+- **Scanned PDF pages.** Rasterising a page and recognising it with the provisional OCR engine: time per page and output on generated fixtures, to propose the draft for `documents.ocrMinCharsPerPage` (slice 1.10).
 
 Answered on 2026-12-12, no spike needed (research 11):
 - PostgreSQL 18 image with pgvector: `pgvector/pgvector:0.8.7-pg18-trixie` (§3);
 - LibreOffice floor: 26.8.3, met by Debian trixie-security 26.8.3.1 (§5);
 - Tesseract `kaz` traineddata: in tessdata, tessdata_fast and tessdata_best, Apache-2.0 (§6).
 
-**ROADMAP criteria closed.** AC1, consent part.
-
-**Risks and mitigations.**
-- The consent wording changes after legal review → the text is versioned and the placeholders block production start-up.
-- The DSR deadline is unknown → null, with a warning, and listed as a pilot blocker.
-
-**Size.** M.
-
 ### Slice 1.3 — Topic core: text intake, card, confirmation, topic ID, cabinet (L)
 
 **Goal.**
 1. An author submits a typed proposal and gets a card prefilled by deterministic rules.
-2. They answer up to the configured number of clarifying questions (rule-chosen, from the catalog), choose C1 and confirm.
+2. They answer up to the configured number of clarifying questions (rule-chosen, from the catalog), choose C1, check the detected language and confirm.
 3. They receive a topic ID and see the topic in their cabinet.
 4. The topic shows "Not AI-assessed" until 1.7.
+5. The protocol office sees the topic in a read-only routing queue, so the slice is demoable from both sides.
 
 **Demo.**
 1. An author types a fictional proposal in Russian that includes an amount ("15 млн тенге") and a date ("до марта 2027").
-2. The card prefills amount, currency, date and a company matched from the dictionary.
+2. The card prefills amount, currency, date and a company matched from the dictionary. A chip says "Detected language: Russian — change it if wrong".
 3. One clarifying question asks for the ask, because it is missing.
-4. The author confirms and sees `T-2026-00001`, stage "New", then "Scored — Not AI-assessed".
-5. The protocol office sees the topic in its routing queue under "Holding / unassigned" or the proposed company.
+4. The author confirms and sees `T-2026-000001`, stage "New", then "Scored — Not AI-assessed".
+5. The protocol office opens the routing queue and sees the topic under "Unassigned" or under the proposed company. The queue is a list only; routing arrives in 1.4.
 
 **Modules and files.**
 - **Track A, contract.**
   - `src/modules/intake/{submissions.ts,segments.ts,card.ts,clarify.ts,confirm.ts,levels.ts}`
   - `src/modules/intake/prefill/{amounts.ts,dates.ts,dictionary-match.ts,index.ts}`
   - `src/modules/pipeline/{state-machine.ts,topics.ts,topic-id.ts,assess-manual.ts}`
-- **Track B, UI.**
-  - `src/app/(author)/submit/*` (steps: level, text, card review, questions, confirm)
-  - `src/app/(author)/cabinet/*` (list and topic page)
-  - `src/app/manifest.ts` (Next.js metadata route, verified in the installed 16.5.0; research 11 §1) and icons
+  - `src/modules/content/{texts.ts,detect.ts,index.ts}`: originals in `content_texts`, the second mint (§D.2), and language detection. The module starts here.
+  - `src/modules/audit/{bodies.ts,read-views.ts}` (§F.0.1, §F.0.2)
+- **Track B, UI.** All pages live in the existing `(app)` route group.
+  - `src/app/(app)/submit/*` (steps: level, text, card review with the language chip, questions, confirm)
+  - `src/app/(app)/cabinet/*` (list and topic page)
+  - `src/app/(app)/office/routing/page.tsx`: the read-only queue. Groups are queue codes (`unassigned`, or a company ID), rendered from the catalog and the dictionary.
+  - **Web app manifest per locale.** `src/app/manifest/[locale]/route.ts` serves the manifest built from the message catalog of that locale, and the root layout links the one for the request locale. A single `src/app/manifest.ts` would hold display text for one language only. (Whether the metadata-file convention can vary by locale is to verify; the route handler does not depend on it.) Icons as before.
   - optional shell-only service worker that never caches user content
-- **Definer function.** `tema.intake_choices()` returns the active companies' IDs and `name_i18n`, and the allowed levels, so authors can pick without wider table access.
+- **Definer function.** `tema.intake_choices()` returns the active companies' IDs and `name_i18n`, and the allowed levels, so authors can pick without wider table access. Dictionary names are data kept per locale by the protocol office; they are not interface strings (§I).
 
 **Migrations.**
 - `…_intake.sql`: submissions, `content_segments`, `card_drafts`, `clarifying_questions` with the count trigger, `tema.is_locator`, `tema.is_card_fields`.
 - `…_topics.sql`: `topic_counters`, `tema.next_topic_number`, topics, `topic_card_versions`, `stage_transitions`, `tema.topic_transition_allowed`, the deferred revision trigger, the `stages.system` column and guard, RLS for authors and the protocol office, `tema.intake_choices`.
 - `…_content_texts.sql`: the table with original rows only; canonical rows are added by 1.4 and 1.14.
+- `…_audit_topic_indexes.sql`: the two expression indexes of §F.0.1. Additive; no audit row changes.
+- Worker policies for the new tables (§E.1) are in the same migrations.
+
+**Seed (this slice).** Fictional topics in three languages at stages `new` and `scored`, registered through the slice's own services; `SEED_VERSION` raised.
 
 **New dependencies.** None. Prefill is in-house.
 
@@ -1266,15 +1760,26 @@ Answered on 2026-12-12, no spike needed (research 11):
 - `clarification.asked`, `clarification.answered`
 - `submission.ready_for_confirmation`
 - `topic.registered`
-- `topic.assessed` (system, mode `not_ai_assessed`)
+- `topic.assessed` (system, mode `not_ai_assessed`, reason `settings_off`)
 
-**Catalog key areas.** `intake.*`, `intake.clarify.<field>`, `intake.level.*` (C3 refusal text), `card.field.*`, `cabinet.*`, `topic.stage.*`, `pwa.*`.
+Read lane: the author's own topic page, the segment viewer and the routing queue (§F.0.2).
+
+**Catalog key areas.** `intake.*`, `intake.clarify.<field>`, `intake.level.*` (C3 refusal text), `card.field.*`, `cabinet.*`, `topic.stage.*`, `routing.queue.*`, `attachment.label`, `content.language.*`, `pwa.*`.
 
 **Intake levels.**
 - C3 is refused at the form with an explanation.
 - C2 is offered only when `intake.acceptHigherLevelsManualOnly` is on (default off). It then forces `manual_only`.
 - C1 is the default.
-- A "Review without AI" tick sets `manual_only`.
+- The form has no "without AI" tick. It shows the person's current AI choice with a link to change it (slice 1.2).
+
+**Language of the original.**
+- `content/detect.ts` proposes a language from the text: a script and stop-word heuristic over the offered content locales. Kazakh and Kyrgyz, and Russian text with Kazakh names, are known confusions (`i18n-workflow` skill), so the result is only a proposal.
+- The card review shows it as an editable chip, "Detected language — change it if wrong". The author's value wins and is stored with `language_source = 'author'`; an untouched proposal is stored as `detected`.
+- A mixed text gets the language of its largest part as the proposal; the author can change it.
+
+**No display text outside the catalogs.**
+- The database and the server modules return codes, IDs and ordinals: the queue code `unassigned`, the attachment's ordinal and extension, the author's role code and company ID. The interface renders them with catalog messages.
+- `tests/no-display-text.test.ts` (run here) extends the hard-coded-string check beyond JSX. It scans the SQL of every migration's functions and views, and the server modules under `src/modules` and `src/worker`, for string literals that contain letters and are not codes, catalog keys, SQL or log text; exceptions are listed by file and line with a reason. `pnpm i18n:lint` runs it.
 
 **Rule prefill.** Pure table-driven functions:
 - amounts with scale words in RU, KK and EN ("млн", "миллион", "млрд", "мың", "million", "bn") and currency words and signs (тенге/теңге/₸/KZT, доллар/$/USD, евро/€/EUR, рубль/₽/RUB);
@@ -1284,26 +1789,32 @@ Answered on 2026-12-12, no spike needed (research 11):
 The output carries `field_sources` pointing to the typed segment.
 
 **Tests.**
+All run here; none is CI only.
 - Unit:
   - prefill with at least 40 phrases across three languages, including negatives;
   - the state-machine reducer;
-  - topic-ID formatting.
+  - topic-ID formatting, the same string in TypeScript and SQL;
+  - language detection on fictional samples in three languages and on a mixed one; the author's choice overrides it;
+  - `no-display-text` and `audit-bodies`.
 - DB:
   - gapless IDs under at least 20 concurrent confirmations with forced rollbacks;
-  - year rollover at local midnight;
+  - the ID format: six digits, zero-padded; five refused by the CHECK; a seventh digit accepted;
+  - year rollover at local midnight in the configured time zone, and with a second time zone;
   - a revision change without a transition is refused at commit;
   - TS/SQL transition parity over all combinations;
-  - the clarifying-question limit trigger;
-  - RLS: the author sees only their own; a curator cannot see an unrouted topic; company A's protocol office cannot see B;
+  - the clarifying-question limit trigger, also against a stored v1 settings row;
+  - `submissions_consent_guard`: no consent, a withdrawn one, another person's, an older text version: all refused;
+  - RLS: the author sees only their own; a curator cannot see an unrouted topic; company A's protocol office cannot see B; the worker policies of this slice's tables;
   - C3 cannot be inserted;
   - audit in the same transaction;
+  - read events for the author's topic page, the segment viewer and the queue;
   - the content-canary log test.
-- e2e: `e2e/submit-text.spec.ts` at 360 px (submit, question, confirm, cabinet); C3 refusal.
+- e2e: `e2e/submit-text.spec.ts` at 360 px (submit, language chip, question, confirm, cabinet, the queue seen by the protocol office); C3 refusal. The same path in the `en-XA` pseudo-locale: the author's topic page shows no untranslated interface string. `e2e/stage1-demo.spec.ts` starts here and grows with every slice.
 
 **ROADMAP criteria closed.** AC4 (card, at most three questions, confirmation, topic ID); AC1 (text input); AC9 (own topics and stage).
 
 **Risks and mitigations.**
-- The slice is large → two tracks, contract first.
+- The slice is large → two tracks, contract first. The queue page is a list with no action, so it adds little.
 - The stage dictionary drifts from the code → system stages are guarded.
 - Authors need company names → the definer function returns them, with no table grant.
 
@@ -1313,30 +1824,33 @@ The output carries `field_sources` pointing to the typed segment.
 
 **Goal.**
 - The protocol office routes with a system proposal.
-- The curator declares any conflict, then takes, returns for rework, rejects with a dictionary reason and comment, or escalates.
+- The curator sees who the parties are at the conflict step, declares any conflict, then takes, returns for rework, rejects with a dictionary reason and comment, or escalates.
 - The top executive resolves escalations.
-- The author sees the decision and reason, and can resubmit.
+- The author always sees the decision, the reason and the comment, and can resubmit.
 
 **Demo.**
 1. The protocol office opens Routing and sees the proposal: company, line and curator, with an explanation.
 2. Because the card is in Russian and machine translation is off, it writes an English title and summary, then confirms.
-3. The curator, at the curator's 360 px phone width, opens the topic and declares "no conflict".
-4. The curator chooses Reject. The author preview shows exactly what the author will read. The curator picks a reason and writes a comment.
-5. The author's cabinet shows "Rejected", with the reason in the author's language and the comment.
-6. A second topic is escalated. The top executive takes it from their queue.
-7. A third topic, returned for rework, is resubmitted with a changed company. It goes back to the routing queue marked "Re-routing required".
+3. The curator, at the curator's 360 px phone width, opens the topic. The author is shown as a role and a company, not as a person.
+4. The curator starts a decision. The conflict step shows the author and the author's sponsor, under "Shown for the conflict check — this view is logged". The curator declares "no conflict".
+5. The curator chooses Reject. The reason list holds only active reasons that the author may see, marked "Draft — to be approved". The author preview shows exactly what the author will read. The curator picks a reason and writes a comment.
+6. The author's cabinet shows "Rejected", with the reason in the author's language and the comment.
+7. A second topic is escalated. The top executive takes it from their queue.
+8. A third topic, returned for rework, is resubmitted with a changed company. It goes back to the routing queue marked "Re-routing required".
+9. The auditor opens the log and sees the read event of step 4.
 
 **Modules and files.**
 - **Track A.**
   - `src/modules/routing/{rules.ts,propose.ts,confirm.ts}`
   - `src/modules/pipeline/{conflicts.ts,decisions.ts,escalations.ts,resubmit.ts}`
-  - `src/modules/content/canonical.ts`: human canonical text (the module starts here)
-  - SQL `tema.author_topic_decisions(uuid)`, `tema.topic_author_label(uuid)`, `audit.topic_extract(uuid)`
-- **Track B.**
-  - `src/app/office/routing/*`
-  - `src/app/topics/[publicId]/*`: the staff topic view, with decision drawer, declaration step and author preview
-  - `src/app/(author)/cabinet/[publicId]/*`
-  - `src/app/topics/[publicId]/log/*`: the audit extract
+  - `src/modules/content/canonical.ts`: human canonical text
+  - SQL `tema.author_topic_decisions(uuid)`, `tema.topic_author_ref(uuid)`, `tema.conflict_parties(uuid)`, `tema.topic_visible_to_actor(tema.topics)`, `tema.routing_candidates(uuid, uuid)`, `audit.topic_extract(uuid)`
+  - `src/modules/access/policy.ts`: this slice's actions and relations (§C.2)
+- **Track B.** All pages live in the `(app)` route group.
+  - `src/app/(app)/office/routing/*`: the queue of 1.3 gains the proposal and the routing form
+  - `src/app/(app)/topics/[publicId]/*`: the staff topic view, with decision drawer, the conflict step with the parties, and the author preview
+  - `src/app/(app)/cabinet/[publicId]/*`
+  - `src/app/(app)/topics/[publicId]/log/*`: the audit extract
 
 **Migrations.**
 - `…_routing.sql`: `routing_proposals`, `routing_events`, `business_lines.keywords_i18n`, plus the dictionary revision trigger update.
@@ -1347,11 +1861,16 @@ The output carries `field_sources` pointing to the typed segment.
 
 `audit.topic_extract(topic_id)` (SECURITY DEFINER):
 - checks topic visibility for the actor;
-- returns the entries whose `subject_type` and `subject_id` are the topic or its children (submission, attachments, card versions, scores, decisions, routing, declarations), across the submission company's chain and every company chain the topic has belonged to;
+- returns the entries whose `after ->> 'topic_id'` is the topic, or whose `after ->> 'submission_id'` is its submission, through the expression indexes of §F.0.1, across the submission company's chain and every company chain the topic has belonged to;
+- returns `actor_id` only to a caller who holds `topic.read_log` for the topic's company; for everyone else that column is null and only `actor_role` is returned (§C.2);
 - returns per-chain verification status from the last `audit.verify` run;
-- records a read event (`audit.log_viewed`, existing) in the read lane.
+- records a read event (`audit.log_viewed`, existing; view `log`) in the read lane.
 
-Topic-related bodies carry `topic_id` and `submission_id` for this join. Extend the allowed body keys in `audit.append` if needed.
+The ten audit body keys are not extended: `topic_id` and `submission_id` are inside `after` (§F.0.1).
+
+**Documents amended in this slice.** `docs/DATA_MODEL.md` §4 and §6, ADR 0006 and ADR 0007 (header table): the author-identity rule of §B.4, the conflict-step read, and the log-extract rule.
+
+**Seed (this slice).** Fictional topics routed, taken, returned, rejected with reason and comment, escalated, and one with a declared conflict.
 
 **Audit actions.**
 - `routing.proposed` (system)
@@ -1362,12 +1881,17 @@ Topic-related bodies carry `topic_id` and `submission_id` for this join. Extend 
 - `topic.escalated`, `topic.escalation_resolved`
 - `topic.resubmitted`
 
-Staff actions go on the topic's current company chain. The author's resubmit goes on the submission company's chain. Reads of the staff topic view go to the read lane as `topic.viewed`.
+Staff actions go on the topic's current company chain. The author's resubmit goes on the submission company's chain. Read lane (§F.0.2): the staff topic view, the conflict-parties step, the author-identity view, the log extract.
 
-**Catalog key areas.** `routing.*`, `decision.*`, `conflict.*`, `escalation.*`, `author.result.*`, `topic.log.*`, `content.label.humanCanonical`.
+**Catalog key areas.** `routing.*`, `decision.*`, `conflict.*` (including `conflict.identity.logged`), `escalation.*`, `author.result.*`, `author.role.*`, `topic.log.*`, `content.label.humanCanonical`.
 
 **Rules.**
-- **Rejection.** It needs a dictionary reason (`tema.rejection_reasons`, active) and a non-empty comment, both visible to the author. This is enforced by a database CHECK and the UI.
+- **Rejection.** The author always gets a dictionary reason and a comment.
+  - The reason must be `active` **and** `visible_to_author`; the comment must be a non-empty original text of this decision. `tema.decisions_guard` refuses anything else (§B.1), so a hidden reason cannot be stored whatever the interface does.
+  - The reject form lists only reasons that are active and visible to the author.
+  - `tema.author_topic_decisions` always returns the reason and the comment of a decision made, also if the reason is later hidden or deactivated.
+  - The reason dictionary is labelled "Draft — to be approved" in the form and in Office → Dictionaries. Whether a reason may ever be hidden from the author is the owner's question (§L item 20); Stage 1 takes the conservative reading.
+- **Parties at the conflict step.** The declaration step calls `tema.conflict_parties` (§B.4): the author, the sponsor who issued the author's access code, and their companies. The call needs `topic.read_parties_for_conflict`, works only on a topic the actor may decide on, and writes its read event in the same transaction. Outside that step the curator sees a role and a company. This is the working default (§L item 6).
 - **Declarations** are bound to the topic revision.
 - **Conflicts.** Any `has_conflict = true` declaration by a user on a topic blocks all of that user's later decisions on it, whatever later declarations say. The UI tells them to ask the protocol office to reroute.
 - **Assessment shown.** `assessment_seen` stores what the decision form showed: score ID, band, flags, or "Not AI-assessed".
@@ -1382,20 +1906,32 @@ Staff actions go on the topic's current company chain. The author's resubmit goe
   - `decided_by` must equal the actor;
   - a declaration from another revision is refused;
   - a conflict blocks later decisions even after a new "no conflict" declaration;
-  - a reject without reason or comment is refused;
-  - an author cannot select `decisions` directly but gets the result through the definer function, with no decider identity;
+  - a reject without reason or comment is refused; a reject with an **inactive** reason, with a reason **hidden from the author**, with a reason of another company's dictionary, with a blank comment, or with another decision's comment text is refused;
+  - an author cannot select `decisions` directly but gets the result through the definer function, with the reason and the comment and with no decider identity; the reason is still returned after it is deactivated or hidden in the dictionary;
+  - `tema.conflict_parties`: refused without the permission; refused on a topic the actor cannot decide on; one read event per call; nothing returned when the read event cannot be written;
+  - `tema.topic_author_ref` returns a role code and a company ID only;
+  - `topic_extract` returns `actor_id` to a `topic.read_log` holder and null to a curator and to the author;
+  - `access-rls-parity` for this slice's actions (§C.1);
   - a curator of company A cannot route or decide for B;
   - `routed_at` null keeps the topic invisible to curators;
   - resubmit with a company change goes to `scored`, with `routed_at` null;
   - `topic_extract` returns entries across chains with chain status and records a read event;
   - audit in the same transaction, for every action.
 - Unit: routing rules (company from the card, line by keywords, curator when there is exactly one in scope, an explanation without user text).
-- e2e: `e2e/human-funnel.spec.ts` at 360 px (route, declare, reject with preview, the author sees it in Russian, escalation taken by the top executive, resubmit and reroute).
+- e2e: `e2e/human-funnel.spec.ts` at 360 px:
+  - route; the curator's topic view shows no author identity;
+  - the conflict step shows the parties and its "logged" note; the auditor then finds the read event;
+  - the reject form offers no hidden or inactive reason; reject with preview;
+  - **the author sees the reason and the comment** in Russian;
+  - escalation taken by the top executive; resubmit and reroute;
+  - the staff topic view in the `en-XA` pseudo-locale shows no untranslated interface string.
+
+All of these run here; none is CI only.
 
 **ROADMAP criteria closed.** AC7, AC8 and AC9 (decision and reason); AC11, human canonical path, partly.
 
 **Risks and mitigations.**
-- Author-identity rules are disputed → default hidden from curators, as an owner question (§L).
+- Author-identity rules are disputed → the working default (hidden on the topic view, shown and logged at the conflict step) is one permission and one function, so the owner's answer changes a policy row, not the design (§L item 6).
 - Audit scope for authors → the submission company's chain passes `audit.append` unchanged.
 
 **Size.** L.
@@ -1411,27 +1947,32 @@ Staff actions go on the topic's current company chain. The author's resubmit goe
 
 One tap opens a topic.
 
+Until slice 1.7 no topic has a score, so every row carries the "Not AI-assessed" chip. The band chip and its filter appear with 1.7; the screen is built for them now.
+
 **Modules and files.**
 - `src/modules/analytics/{funnel.ts,queue.ts,overdue.ts,registry.ts}`
-- SQL definer functions: `tema.dashboard_funnel(uuid)`, `tema.dashboard_queue()`, `tema.dashboard_overdue(uuid)`, scoped and level-checked
-- `src/app/today/page.tsx`
-- `src/app/office/registry/*`
+- SQL definer functions: `tema.dashboard_funnel(uuid)`, `tema.dashboard_queue()`, `tema.dashboard_overdue(uuid)`, scoped and level-checked. They return counts, IDs and codes; the interface renders the labels.
+- `src/app/(app)/today/page.tsx`
+- `src/app/(app)/office/registry/*`
 - `src/modules/pipeline/meetings.ts`
 
 **Migrations.** `…_meeting_marks.sql`, `…_dashboard_functions.sql`.
 
-**Audit actions.** `topic.meeting_marked`; read lane `dashboard.viewed` and `registry.viewed`.
+**Seed (this slice).** Enough fictional topics per stage, some overdue against the draft SLA values, for the funnel and the overdue list to show every state.
+
+**Audit actions.** `topic.meeting_marked`. Read lane (§F.0.2): the Today screen and the registry are list views, one event per load (`dashboard` / `today`, `registry` / `list`).
 
 **Catalog key areas.** `dashboard.*`, `registry.*`, `meeting.*`, `dashboard.stage.later`.
 
 **Rules.** SLA durations come from the `sla` dictionary, and overlays from `deadlines.*`. All are existing draft values.
 
-**Tests.**
+**Tests.** All run here; none is CI only.
 - Unit: overdue classification with `WorkCalendar` (weekend, holiday, time-zone edge), and funnel aggregation.
 - DB:
   - a top executive of company A sees only A's counts;
   - topics above the actor's level are excluded;
-  - the numbers equal the seed fixture's expected counts.
+  - the numbers equal the seed fixture's expected counts;
+  - one read event per load of the Today screen and of the registry, none per row.
 - e2e: `e2e/today.spec.ts` at 360 px (layout, tap-through, accessibility with the existing axe setup if present; to check).
 
 **ROADMAP criteria closed.** AC10.
@@ -1452,21 +1993,30 @@ One tap opens a topic.
 
 Replay drives demo and CI. Clarifying questions can be chosen by the model (field codes only, under the AI route); their text always comes from the catalog.
 
+**What the demo output is.** There is no API key, so every cassette in Stage 1 is written by the team (`authored: true`). The interface says so: "Sample output — written by the team, not produced by a model". The label "Recorded output (demo)" is reserved for cassettes recorded from a real model, and none exists (§A.2).
+
 **Demo.**
-1. With settings v2 approved and `ai.enabled` on in the demo deployment, the provider is `replay`.
-2. A seeded submission shows its clarifying questions chosen by AI, labelled "Recorded output (demo)".
-3. The auditor opens Office → Transfers and sees "No transfers abroad".
+1. With settings v2 approved holding-wide and `ai.enabled` on in the demo deployment, the provider is `replay`.
+2. A seeded submission shows its clarifying questions chosen from a team-written cassette, labelled "Sample output — written by the team, not produced by a model".
+3. The auditor opens Office → Transfers and sees "No transfers abroad" and "No model has passed a live evaluation — the foreign path cannot be switched on".
 4. A test-only fixture shows how a refused ledger row appears as a boundary alert.
 
 **Modules and files.**
-- `src/modules/llm/{port.ts,gateway.ts,route.ts,models.ts,ledger.ts,hygiene.ts}`
+- `src/modules/llm/{port.ts,gateway.ts,route.ts,models.ts,ledger.ts,hygiene.ts,canonical-input.ts}`
 - `src/modules/llm/redact/{index.ts,iin.ts,phone.ts,email.ts,iban.ts,person.ts}`
 - `src/modules/llm/providers/{replay.ts,fake.ts,anthropic.ts}`
+- `src/modules/llm/evals/{case-loader.ts,payloads.ts}`: the third mint (§D.2) and the payload-hash manifest builder
 - `src/modules/llm/prompts/clarifying-selection.v1.md`
 - `src/modules/intake/clarify-ai.ts`
-- `src/app/office/transfers/*`
+- `src/cli/{evals-rekey.ts,evals-manifest-load.ts}` (`pnpm evals:rekey`, `pnpm evals:manifest:load`)
+- `evals/payloads.manifest.json` (empty until the cases arrive in 1.7), `evals/cassettes/…` for the clarifying task
+- `src/app/(app)/office/transfers/*`
 
-**Migrations.** `…_llm.sql`: `llm_calls`, `transfer_ledger`, `transfer_outcomes`, `tema.transfer_ledger_guard`, RLS (auditor and protocol office read, by scope), grants (`tema_worker` inserts).
+**Migrations.** `…_llm.sql`: `llm_calls`, `transfer_ledger` (kinds `proposal` and `eval`), `transfer_outcomes`, `tema.eval_payload_hashes`, `tema.transfer_ledger_guard`, RLS (auditor and protocol office read, by scope), and the `tema_worker` policies of §E.1.
+
+**Documents amended in this slice.** ADR 0004 (the ledger guard, eval rows, model pins) and `docs/DEPENDENCIES.md` §10: "model identifiers live in configuration" becomes "model IDs are pinned in `src/modules/llm/models.ts` and gated by evals; settings only switch tasks on and off". The amendment is written before the pins are added.
+
+**Seed (this slice).** A fictional submission whose clarifying questions come from a team-written cassette; no ledger row (nothing is sent).
 
 **New dependencies.** `@anthropic-ai/sdk`: the official SDK (ADR 0004 D1). It is imported only by `providers/anthropic.ts` and is not called in CI. Verified facts (research 11 §1):
 - Licence: Apache-2.0, not MIT; the licence changed in 1.0.0.
@@ -1474,22 +2024,22 @@ Replay drives demo and CI. Clarifying questions can be chosen by the model (fiel
 - Its dependency `standardwebhooks` pulls `fast-sha256` 1.3.0 under Unlicense, which fails the allowlist. Record a per-package exception in `licences.allow.json` with this slice.
 
 **Gateway steps.**
-1. `decideAiRoute`; if off, return.
+1. Read `tema.live_consents` and `tema.ai_switches()` now and run `decideAiRoute`; if off, return with the reason. The snapshot on the submission is not read.
 2. Hygiene: NFKC, strip zero-width, bidi-control and tag characters, flag `invisible_chars_removed`.
 3. Rule injection screen: multilingual pattern list, which flags and never drops.
 4. Redact.
-5. If the route is `foreign`, write-ahead: commit the `transfer_ledger` row and `transfer.recorded` in their own transaction. A guard refusal leads to `security.boundary_violation` plus a log alert, and the call is aborted.
-6. Build the prompt from the prompt file. Segments go in as labelled data, `<segment id="S3" source="slide" ref="4">…</segment>`, with angle brackets escaped. The model has no tools.
+5. Build the canonical input (§D.2) and its hash. If the route is `foreign`, write-ahead: commit the `transfer_ledger` row (kind `proposal`, or `eval` through `evalRun`) and `transfer.recorded` in their own transaction. The guard looks up the company, the effective settings, the holding-wide switches and the consents itself (§B.1). A guard refusal leads to `security.boundary_violation` plus a log alert, and the call is aborted.
+6. Build the prompt from the prompt file. Segments go in as labelled data with the stable labels, `<segment id="S3" source="slide">…</segment>`, and confirmed card fields as `<field id="C.ask">…</field>`, with angle brackets escaped. The model has no tools.
 7. Call the provider.
 8. Validate with the strict Zod schema; extra keys are refused.
 9. Restore placeholders locally where the task needs it.
-10. In one transaction, insert `llm_calls` and `transfer_outcomes`, and write `llm.called` and `transfer.completed`.
+10. In one transaction, insert `llm_calls` (with `run_ordinal`, the ordered references and `output_origin`) and `transfer_outcomes`, and write `llm.called` and `transfer.completed`. A redelivered job finds the stored call by its unique key and makes no second call.
 
-**Audit actions.** `llm.called` (body: call ID, task, mode, `ledger_id`), `transfer.recorded`, `transfer.completed`, `transfer.outcome_unknown` (reconcile job), `security.boundary_violation`.
+**Audit actions.** `llm.called`, `transfer.recorded`, `transfer.completed`, `transfer.outcome_unknown` (reconcile job), `security.boundary_violation` (fields in §F.0.1). Read lane: Office → Transfers (`transfer_ledger` / `list`).
 
 Redaction counts per category stay in `transfer_ledger.redaction_report`, because category names would hit blocked key segments. Audit bodies carry only `ledger_id` and `redacted_count`.
 
-**Catalog key areas.** `ai.replay.label`, `ai.off.*`, `office.transfers.*`, `security.alert.*`.
+**Catalog key areas.** `ai.sample.label`, `ai.replay.label`, `ai.off.*`, `office.transfers.*`, `office.settings.ai.noLiveEval`, `security.alert.*`.
 
 **Tests.**
 - Unit:
@@ -1497,82 +2047,120 @@ Redaction counts per category stay in `transfer_ledger.redaction_report`, becaus
   - hygiene;
   - prompt building escapes segments;
   - schema strictness;
-  - replay determinism and miss handling.
-- Type and imports: `llm-gateway-types.test.ts` (raw string, `Buffer` and audio rejected); `llm-import-boundary.test.ts`.
-- DB, ledger guard refusals:
-  - no consent;
-  - withdrawn consent;
-  - another user's consent;
-  - level 2;
-  - unapproved settings;
-  - foreign path off.
+  - replay: run *n* returns `outputs[n − 1]`; a cassette with fewer outputs than runs is a miss for the missing ordinals; a miss never invents output;
+  - `canonical-input`: the same fictional submission seeded twice, with different IDs and timestamps, gives the same hash; a change of prompt version, prompt text, schema or model ID gives another;
+  - `evals-rekey`: reports stale cassettes; `--write` re-keys team-written ones and refuses recorded ones;
+  - `llm-payload-reproducible`: the payload of every seeded call is rebuilt from its references and versions, and its hash matches.
+- Type and imports: `llm-gateway-types.test.ts` (raw string, `Buffer` and audio rejected); `llm-import-boundary.test.ts` (only the gateway imports providers; only `src/cli/evals-run.ts` imports `evalRun`); `text-segment-mint.test.ts`.
+- DB, ledger guard refusals for kind `proposal` (`tests/ledger-guard.test.ts`):
+  - no consent; withdrawn consent; another user's consent; a consent at an older text version;
+  - AI-processing consent withdrawn while the cross-border consent stands;
+  - level 2; a level that differs from the submission's;
+  - **a stale approved settings version**: the row names an approved version that is no longer the effective one;
+  - **a company-level version with the flag on**: forced into the table with the trigger disabled in the test, still refused, because the switches are read holding-wide only;
+  - **a draft version**, named in the row or effective;
+  - **the flag flipped off between enqueue and call**: the job is enqueued with the foreign path on, a new approved holding-wide version turns it off, and the handler's ledger insert is refused; no provider call is made (spy);
+  - a version of another company;
+  - the task switch off; for `translation`, machine translation off.
+- DB, kind `eval`:
+  - a payload hash that is not in `tema.eval_payload_hashes` is refused **by the database**, with the application check bypassed in the test;
+  - a row with an author, a consent, a submission or a topic is refused;
+  - refused while `ai.evals.liveEnabled` is off.
+- Gateway: `evalRun` refuses non-`eval_case` segments, refuses when `TEMA_DEPLOYMENT=production`, and writes the ledger row before the provider is called (order asserted with a fake provider); `run` refuses `eval_case` segments.
+- Live route: consent withdrawn after the submission was created → the gateway returns `off` with `consent_withdrawn` and makes no call, whatever the stored snapshot says.
 - Crash after ledger: commit the ledger row, kill before the outcome, then the reconcile job writes `unknown`.
 - Logging: the canary test.
-- e2e: `e2e/ai-replay-labels.spec.ts`, which checks every AI element carries the replay label at 360 px.
+- e2e: `e2e/ai-sample-labels.spec.ts`, which checks at 360 px that every AI-shaped element from a team-written cassette carries the sample label and none carries "Recorded output" or an unlabelled result.
+
+All of these run here with the fake and replay providers. Nothing in this slice calls a real provider, here or in CI.
 
 **ROADMAP criteria closed.** AC4 (questions on the AI path); groundwork for AC5.
 
 **Risks and mitigations.**
 - Redaction misses a name → the foreign path is off by default and stays C1-only; there is a lawyer question; the redaction report is reviewable.
 - The SDK changes → it is isolated in one file, with replay in CI.
+- Cassettes go stale on any prompt, schema or hygiene change → `pnpm evals:rekey` and the stability test; the cost is stated in §D.2 and §N.
+- The Anthropic adapter cannot be exercised without a key → it is covered by type checks and a contract test against a local fake HTTP server only; it is unproven against the real service until a live run exists (§N).
 
-**Size.** M/L.
+**Size.** M/L. Ends with `security-review`.
 
 ### Slice 1.7 — Tema-meter and evals on text segments (L)
 
 **Goal.** An advisory score with:
 - per-criterion anchored levels from the model, as the median of the configured number of runs;
-- reasons linked to verified quotes;
+- reasons that are rubric anchors from the catalog, next to verified quotes; no model prose;
 - flags;
 - a total, band and confidence computed in code and checked by the database;
 - a paired score without flagged segments;
-- a manual-only path.
+- a manual-only path, and a failure path that never leaves a topic waiting.
 
-An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injection pairs, runs in CI in replay mode.
+An `evals/` set of 34 fictional cases in KK, RU and EN (the minimum is 25), with a coverage table, runs in CI in replay mode.
 
 **Demo.**
-1. The curator opens a seeded topic and sees the Tema-meter panel, labelled "Draft scoring rules — to be approved" and "Recorded output (demo)".
+1. The curator opens a seeded topic and sees the Tema-meter panel, labelled "Draft scoring rules — to be approved" and "Sample output — written by the team, not produced by a model".
 2. The panel shows:
    - criterion rows with levels and spread;
-   - reasons with quote chips that jump to slide 4 or the transcript;
+   - for each criterion the rubric anchor of its level, in the curator's language, with quote chips that jump to the typed paragraph or the card field (to slide 4 or the transcript once slices 1.9 and 1.11 land);
    - flags (injection suspected), with "Score without flagged content: 41 → 38";
    - confidence "low — needs manual review".
 3. A manual-only topic shows "Not AI-assessed".
-4. CI shows the `evals` job and links the committed report.
+4. A topic whose scoring failed shows "Not AI-assessed — AI was unavailable" and sits in the routing queue like the others. The protocol office asks for a re-score.
+5. An author withdraws AI consent before the scoring job runs: the topic shows "Not AI-assessed", and the transfers screen shows no call.
+6. CI shows the `evals` job. Its report says `passed` for the code gates and `not measured` for every model gate.
+7. Office → Settings shows "No model has passed a live evaluation — the foreign path cannot be switched on".
 
 **Modules and files.**
 - **Track A.**
-  - `src/modules/scoring/{rubric.ts,schema.ts,quotes.ts,median.ts,total.ts,confidence.ts,track-record.ts,score.ts,rescore.ts,index.ts}`
+  - `src/modules/scoring/{rubric.ts,schema.ts,quotes.ts,median.ts,total.ts,confidence.ts,track-record.ts,score.ts,rescore.ts,eval-gate.ts,index.ts}`
   - `src/modules/scoring/rubrics/v1.json`
   - `src/modules/llm/prompts/{criterion-scoring.v1.md,injection-screen.v1.md}`
-  - `src/worker/jobs/scoring-score.ts`
+  - `src/worker/jobs/{scoring-score.ts,scoring-score-dead.ts}`
   - `src/components/tema-meter/*`
+  - `src/app/(app)/office/evals/*`: the report list and the acceptance action
 - **Track B.**
-  - `evals/` (§G.5)
+  - `evals/` (§G.5), including `manifest.json` and `payloads.manifest.json`
   - `src/cli/evals-run.ts` (`pnpm evals:run`)
-  - `tests/evals-coverage.test.ts`, `tests/evals-guard.test.ts`
+  - `tests/evals-coverage.test.ts`, `tests/evals-guard.test.ts`, `tests/evals-manifest.test.ts`
   - CI job `evals`
 
-**Migrations.** `…_scores.sql`: scores, the arithmetic trigger with `tema.score_total(jsonb, jsonb)` and `tema.score_band(int, jsonb)`, `eval_runs`. The setup step makes sure the built-in draft is stored as holding settings version 1, so `settings_version_id NOT NULL` always holds.
+**Migrations.** `…_scores.sql`: `rubric_versions` with the v1 row; scores with the uniqueness key; the arithmetic trigger with `tema.score_total` and `tema.score_band`; `eval_runs` with `tema.eval_runs_guard`; the `reassess` transition; the worker policies. The setup step makes sure the built-in draft is stored as holding settings version 1, so `settings_version_id NOT NULL` always holds.
+
+**Documents amended in this slice.** ADR 0011 and ADR 0004 (header table).
+
+**Seed (this slice).** Fictional topics with a score in each band, one with flags and a paired score, one `not_ai_assessed` by the author's choice, one `ai_unavailable`. All from team-written cassettes.
 
 **New dependencies.** None.
 
-**Audit actions.** `score.created` (body: score ID, variant, supersedes, mode), `topic.assessed`, `score.rescore_requested`, `eval.run_recorded`.
+**Audit actions.** `score.created`, `score.failed`, `topic.assessed`, `topic.reassessed`, `score.rescore_requested`, `eval.report_accepted` (§F.0.1). Read lane: the Tema-meter panel (`topic` / `score`).
 
-**Catalog key areas.** `scoring.*`, `scoring.criterion.<code>.*` (names and level anchors shown to staff), `scoring.flag.*`, `scoring.missing.*`, `evals.*`.
+**Catalog key areas.** `scoring.*`, `scoring.criterion.<code>.name`, `scoring.criterion.<code>.level.<n>` (the anchors shown as reasons), `scoring.notAssessed.*`, `scoring.flag.*`, `scoring.missing.*`, `evals.*`.
 
-**Tests.** See §G. In addition:
-- the arithmetic gives the same result in TypeScript and SQL (property-based, over random levels and weights);
-- the database refuses a wrong total or band;
+**Tests — run here.** See §G. In addition:
+- the arithmetic gives the same result in TypeScript and SQL (property-based, over random levels, weights and two registered scales);
+- the database refuses a wrong total or band, and a score whose settings version is not the effective one;
+- every guard that reads settings works against a stored v1 row (`settings-v1-guards`);
 - `supersedes_id` is unique;
-- the manual-only path makes no gateway call (spy) and records `not_ai_assessed`;
-- e2e `e2e/tema-meter.spec.ts` at 360 px (panel, quote jump, flags, labels).
+- **`scoring-never-blocks`: "a scoring failure never blocks the funnel".** Provider error on every retry, too few valid runs, a replay miss, and the dead-letter handler: each ends with the topic at `scored`, mode `not_ai_assessed`, reason `ai_unavailable`, and the audit entries, and the topic appears in the routing queue;
+- **`job-redelivery`: "redelivery inserts no second score".** The handler runs twice on one payload: one score row, one paired row, one set of calls;
+- runs that disagree give the lower median and the stored spread; one invalid run with `minValidRuns` equal to `runs` gives no score;
+- quote verification for both reference kinds: a quote found in the card field `C.ask` verifies, the same quote attributed to `S1` does not; an unknown label is dropped;
+- the manual-only path makes no gateway call (spy) and records `not_ai_assessed` with its reason;
+- **withdrawal between submission and scoring:** the consent is withdrawn after confirmation and before the job runs → `not_ai_assessed` with `consent_withdrawn`, no provider call (spy), no ledger row;
+- a manual re-score never moves the topic and does not override "without AI";
+- `rubric-catalog-parity`, `rubric-registry`;
+- `evals-coverage` (the table of §G.5), `evals-guard` (a changed prompt byte fails it until the report and manifest are regenerated), `evals-manifest` (payload hashes);
+- the eval gate: no accepted report → `available.evalGate` false; a report with a `not_measured` gate cannot be accepted (database); a changed weight breaks the match;
+- e2e `e2e/tema-meter.spec.ts` at 360 px (panel, anchor text in the reader's language, quote jump, flags, the sample label, the "AI was unavailable" topic in the queue).
+
+**Tests — CI only.** None; the `evals` job runs the same replay as here.
 
 **ROADMAP criteria closed.** AC5.
 
 **Risks and mitigations.**
-- Hand-authored cassettes cannot measure model quality → those gates report "not measured", never "passed". A live run is required before any model is enabled (start-up check).
+- Team-written cassettes cannot measure model quality → every model gate reports "not measured", never "passed". A live run, a committed report and an audited acceptance are required before any model is enabled (§G.5).
+- Stage 1 ends with no live run → stated in the interface, in `docs/ru/OBZOR.md` and as a pilot blocker.
 - Rubric anchors need owner input → draft rubric v1, labelled.
+- Writing 34 cases and their cassettes by hand is slow → Track B is the whole second seat for this slice; the band grid comes first, so the panel has data early.
 
 **Size.** L.
 
@@ -1591,7 +2179,7 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 
 **Modules and files.**
 - **Track A.**
-  - `src/platform/object-store/{port.ts,s3.ts,fs.ts}`
+  - `src/platform/object-store/{port.ts,s3.ts,fs.ts}`. The port and a minimal `fs.ts` exist since 1.1a; this slice completes them. `S3ObjectStore` is created with the three client settings of `docs/DEPENDENCIES.md` §9 (`forcePathStyle: true`, `requestChecksumCalculation: "WHEN_REQUIRED"`, `responseChecksumValidation: "WHEN_REQUIRED"`), and its test asserts them (§D.2).
   - `src/platform/{keyring.ts,aead-stream.ts}`
   - `src/app/api/uploads/route.ts`: a Route Handler, because Server Actions default to a 1 MB body limit (verified in the installed 16.5.0; research 11 §1).
     - No `proxy.ts` may match this route. With a proxy, Next.js buffers request bodies and silently truncates them beyond `proxyClientMaxBodySize` (10 MB by default).
@@ -1602,56 +2190,84 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
   - `src/platform/antivirus/{port.ts,clamd.ts,fake.ts}`
   - `src/worker/jobs/{intake-scan.ts,attachments-rescan.ts,storage-orphan-sweep.ts}`
   - `src/app/api/attachments/[id]/route.ts`
-  - compose service `clamav`: `clamav/clamav:1.5.5_base` pinned by digest, with a signature volume that freshclam updates. The tag that includes databases is re-pushed, so it is mutable (research 11 §4);
+  - `ops/clamav/clamd.conf`: the committed limits (below)
+  - compose service `clamav`: `clamav/clamav:1.5.5_base` pinned by digest, with `ops/clamav/clamd.conf` mounted read-only and a signature volume that freshclam updates. The tag that includes databases is re-pushed, so it is mutable (research 11 §4);
   - compose service for the object store: SeaweedFS 4.56 pinned by digest
   - CI job `media-integration`, path-filtered
   - `docs/security/THREAT_MODEL.md`
   - `docs/OPERATIONS.md`: KEK rotation, crypto-shred, quarantine, boundary alerts
 
+**Draft settings this slice sets** (all "draft — to be approved", on the settings screen, and in §L item 30).
+
+| Key | Rule |
+|---|---|
+| `intake.maxFileBytes` | Proposed from the upload bench. The schema refuses a value above the ADR 0005 cap (100 MB, a constant) or above the antivirus stream limit read from `ops/clamav/clamd.conf`. `tests/upload-limits.test.ts` parses the committed file and asserts both orderings |
+| `intake.uploadTokenMinutes` | Lifetime of an upload token. Proposed from the bench: long enough for the largest allowed file on a slow mobile link |
+| `storage.orphanGraceHours` | Age below which the orphan sweep leaves an object alone. Null: the sweep deletes nothing and warns. The schema requires it to exceed the token lifetime |
+| `attachments.rescanWindowDays` | Null: every clean, undeleted file is re-scanned after a signature update. A number narrows the re-scan to files uploaded within that many days |
+| `intake.maxFilesPerSubmission`, `limits.*` | Proposed from the bench |
+
+**Antivirus limits** (`ops/clamav/clamd.conf`; §D.2).
+- The stream, file-size and scan-size limits are set at or above the ADR cap, so a file the upload route accepted is always scanned in full; the archive limits are set explicitly.
+- Alert-on-exceed is on. A file that exceeds a limit is reported, and the client maps that reply to `error`; it is never `clean`.
+- Option names and reply strings for the packaged version are verified against the vendor documentation in this slice, before the file is committed, and recorded in `docs/research/12-stage-1-spikes.md` (§M).
+
 **Upload route rules.**
 - The request `Origin` must equal `APP_ORIGIN`. A mismatch is refused and logged as a security event, with no content.
-- It requires a short-lived HMAC upload token bound to submission, user, kind and expiry (`UPLOAD_TOKEN_SECRET`).
+- It requires a short-lived HMAC upload token bound to submission, user, kind and expiry (`UPLOAD_TOKEN_SECRET`; lifetime `intake.uploadTokenMinutes`).
 - It streams to `EnvelopeCipher` and then `ObjectStore`, computing SHA-256 and size on the way.
 - Size and quota limits are checked while streaming (`intake.maxFileBytes`, `limits.*`, draft). The per-author rate limit reuses `tema.consume_rate_limit`.
-- On completion, one transaction does all of: insert `attachments`, write `attachment.uploaded`, send `intake.scan`.
+- On completion, one transaction does all of: insert `attachments`, write `attachment.uploaded`, insert the `intake.scan` outbox row.
 - Filenames are never logged.
 
 **Download route rules.**
 - `scan_status = 'clean'` is required.
 - Headers: `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`.
-- A read event `attachment.downloaded` is written to the read lane.
+- A read event is written to the read lane (`attachment` / `download`; §F.0.2) before the first byte is sent.
 
-**Migrations.** `…_attachments.sql`: attachments and keyring, with forward-only guards, RLS and grants.
+**Migrations.** `…_attachments.sql`: attachments and keyring, with forward-only guards, RLS, grants and the worker policies.
+
+**Documents amended in this slice.** ADR 0005 (object keys and encryption, re-scan state and window, clamd limits), ADR 0002, ADR 0008, and the rule-6 records in `docs/DEPENDENCIES.md` for the two SDK packages and the two container images, written before they are added.
+
+**Seed (this slice).** A fictional deck and a fictional PDF attached to seeded submissions, generated by the fixture script and stored through the upload service; one attachment in each scan state.
 
 **New dependencies** (research 11 §1, §4):
 - `@aws-sdk/client-s3` and `@aws-sdk/lib-storage` 3.1185.0: Apache-2.0 and eligible. They are the S3-compatible production adapter, with streaming multipart upload; lib-storage adds MIT and BSD browser polyfills.
 - The ClamAV (GPL-2.0) and SeaweedFS (Apache-2.0) containers are separate services, not linked into our code. ClamAV is recorded as a container-level exception.
 
 **Audit actions.**
-- `attachment.uploaded`, `attachment.scanned`, `attachment.infected`
-- `attachment.rescanned`, `attachment.quarantined`
+- `attachment.uploaded`, `attachment.scanned`, `attachment.infected`, `attachment.scan_failed`
+- `attachment.rescanned`, `attachment.rescan_failed`, `attachment.quarantined`
 - `storage.orphan_deleted`
 - `security.request_refused`
-- read lane `attachment.downloaded`
+- read lane: the download (§F.0.2)
 
-**Catalog key areas.** `upload.*`, `attachment.status.*`, `download.*`, `security.*`.
+**Catalog key areas.** `upload.*`, `attachment.status.*`, `attachment.label`, `download.*`, `security.*`.
 
-**Tests.**
+**Tests — run here** (with `FsObjectStore` and `FakeScanner`; no Docker).
 - Unit: token signing and expiry, quota arithmetic, AEAD tamper tests, `destroy` makes data unreadable.
-- DB: forward-only statuses; download allowed only when clean; RLS.
-- Integration (CI, Docker): EICAR through clamd; the S3 adapter against the CI container.
+- Unit, `ClamdScanner` against a scripted socket: `stream: OK` → `clean`; a signature match → `infected`; a limit-exceeded reply, a closed connection, a timeout and an unknown reply → `error`.
+- `upload-limits`: the settings ceiling against the ADR cap and the committed `clamd.conf`.
+- DB: forward-only statuses; download allowed only when clean (`error` and `infected` both block); RLS; worker policies.
 - Route tests:
   - wrong Origin, expired token, oversize and over-quota are all refused;
   - the same file twice creates two attachments with the same plaintext hash;
   - filenames are absent from logs (canary).
-- Jobs: re-scan after a signature-DB version change marks `infected_after_release` and blocks download; the orphan sweep deletes only objects older than the grace period that have no row.
+- Jobs: re-scan after a signature-database version change marks `infected_after_release` and blocks download; with `rescanWindowDays` null every clean file is re-scanned, with a number only the recent ones; the orphan sweep deletes nothing while the grace setting is null, and with a value deletes only older objects that have no row; the scan failure path (§E.2).
+- With a local clamd from the setup step (`requires('clamd')`): EICAR is found; **an archive whose unpacked size exceeds a limit** and **an archive nested deeper than the recursion limit**, both generated by the test, come back as `error`, never `clean`.
 - e2e: `e2e/upload.spec.ts` at 360 px.
+
+**Tests — CI only** (job `media-integration`; Docker).
+- The same EICAR, over-limit-archive and nested-archive tests against the pinned ClamAV container with the committed `clamd.conf`. This is the run that counts: the local package may be another version.
+- `s3-object-store`: put, get, head, list and delete against the pinned S3-compatible container, with the three client settings asserted.
+- freshclam's download is the one network dependency of this job; when the mirror cannot be reached the job fails loudly rather than scanning with an empty database (§N).
 
 **ROADMAP criteria closed.** AC1 (file upload); AC3 (antivirus).
 
 **Risks and mitigations.**
-- No in-country S3 yet → `FsObjectStore` in development and demo; production refuses to start without the attestation.
+- No in-country S3 yet, and no cloud provider chosen (§L item 31) → `FsObjectStore` in development and demo; production refuses to start without the attestation.
 - The ClamAV image is large → path-filtered job plus nightly.
+- clamd option names or reply strings differ in the packaged version → they are verified before the file is committed; the mapping treats anything unrecognised as `error`, so a wrong name fails closed.
 
 **Size.** L. Ends with `security-review`.
 
@@ -1666,16 +2282,17 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 
 **Modules and files.**
 - **Track A, contract and runner.**
-  - `src/modules/documents/{contract.ts,port.ts,results.ts}`
-  - `src/modules/documents/runner/{process.ts,spool.ts,fake.ts}`
+  - `src/modules/documents/{port.ts,results.ts}`: the domain view. The contract, the port and the runners are platform files since 1.1 and 1.1a (`src/platform/sandbox/{contract.ts,port.ts,process.ts,spool.ts,fake.ts}`); this slice completes them and adds `src/platform/sandbox/compose.ts` (the spool client for the container).
   - `contracts/sandbox/*.schema.json` and `pnpm contracts:check`
-  - `models.lock.json`, `src/cli/models-fetch.ts`
+  - `models.lock.json`, `src/cli/models-fetch.ts`, the compose service `models` (§E.3)
   - `src/worker/jobs/intake-parse.ts`
+  - The spike handler and schema of 1.1a are deleted here.
 - **Track B, Python.**
   - `sandbox/pyproject.toml`, `sandbox/uv.lock`, `sandbox/Dockerfile`
   - `sandbox/tema_sandbox/{main.py,contract.py,hygiene.py,tasks/detect.py,tasks/pdf.py,tasks/office.py}`
   - `sandbox/tests/*` (pytest)
-  - CI job `sandbox`: build the image, pytest inside the container, network-denial test, contract drift
+  - CI job `sandbox`: build the image, pytest inside the container, the network-denial test, the spool cross-user test (§E.3), contract drift, the Python licence check, the advisory scan and the SBOM (below)
+  - `src/cli/deps-audit-python.ts`, wired into `pnpm deps:audit`
   - `pnpm parse:bench`, with results in `docs/research/12-stage-1-spikes.md`
 
 **Pipeline in the sandbox.**
@@ -1684,7 +2301,7 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 3. Office files: LibreOffice headless to PDF plus page images.
 4. PDF text and layout:
    - the `lite` path is the default: pypdfium2 text per page, python-docx headings and python-pptx slide text;
-   - Docling only if the 1.2 spike adopts layout and tables. Without torch, Docling runs only its `NativePdfPipeline`, which gives page text with no layout, headings or tables. Layout needs CPU torch, a 210 MB wheel download (verified 2026-12-12; research 11 §5).
+   - Docling only if the research track adopts layout and tables. Without torch, Docling runs only its `NativePdfPipeline`, which gives page text with no layout, headings or tables. Layout needs CPU torch, a 210 MB wheel download (verified 2026-12-12; research 11 §5).
 5. Hygiene: invisible characters, plus metadata separated from content.
 
 **Migrations.** `…_extractions.sql`: `document_extractions`, with the locator kinds enabled.
@@ -1693,7 +2310,7 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 
 | Package | Why | Licence |
 |---|---|---|
-| docling-slim 2.156.0, only if the 1.2 spike adopts it (plus CPU torch) | layout and tables | MIT; eligible |
+| docling-slim 2.156.0, only if the research track adopts it (plus CPU torch) | layout and tables | MIT; eligible |
 | pypdfium2 5.15.2 | PDF text and rendering; PyMuPDF is excluded by ADR 0005 | BSD-3-Clause and Apache-2.0 plus bundled PDFium licences: exception |
 | python-docx 1.2.0 | DOCX heading path | MIT; no release in 12 months |
 | python-pptx 1.0.2 | slide text | MIT; no release in 12 months; pulls Pillow (MIT-CMU: exception), XlsxWriter and lxml |
@@ -1701,29 +2318,47 @@ An `evals/` set of at least 25 fictional cases in KK, RU and EN, including injec
 | filetype 1.2.0, backed by our own magic-byte checks | content-type detection | MIT; stale since 2022 |
 | LibreOffice 26.8.3.1 (Debian trixie-security) | DOCX and PPTX rendering | MPL-2.0: container-level exception; floor 26.8.3 |
 
-Versions and licences: research 11 §5 and §9.
+Versions and licences: research 11 §5 and §9. They are the plan's reading on 2026-12-12; the rule-6 record of each package, the image and the system packages is written in `docs/DEPENDENCIES.md` before it is added (§F.0), and is what the slice pins.
 - The `sandbox` CI job adds a Python licence check against `licences.allow.json`, because `pnpm licences:check` covers npm only.
 - `sandbox/uv.lock` is resolved with uv's `--exclude-newer` set at least 7 days back.
 - Exceptions to record: pypdfium2, Pillow, typing_extensions, numpy and tqdm, plus av if it is kept.
 
-**Audit actions.** `attachment.parsed`, `attachment.parse_failed`.
+**Supply-chain rules 8 and 10 for the sandbox** (`docs/DEPENDENCIES.md`, amended in this slice).
+- **Advisories, Python lockfile.** `pnpm deps:audit` gains a second part, `src/cli/deps-audit-python.ts`. It reads every package and version from `sandbox/uv.lock` and asks the OSV service about each (the query form `docs/DEPENDENCIES.md` already records; the `PyPI` ecosystem name and the batch form are to verify). Only public package names and versions leave the machine. A critical or high finding fails the job, as for npm. It runs here and in `check`.
+- **Advisories, sandbox image.** The `sandbox` job scans the built image, system packages included, with the scanner `docs/DEPENDENCIES.md` adopted (OSV-Scanner). How to install a pinned, checksum-verified binary without a third-party action, and whether it covers Debian packages inside an image, are to verify in this slice; if it does not, the system-package list of the image is exported and checked against the distribution's security tracker instead (also to verify).
+- **Bill of materials.** The same job writes a software bill of materials for the sandbox image and for `sandbox/uv.lock`, and prints its SHA-256. The tool and format are chosen in this slice under rule 6 (to verify). Storing it "with the release image" starts when release images exist; until then it is produced on every run so the step is proven.
+- The scheduled run repeats all three nightly on the default branch.
+
+**Seed (this slice).** The seeded deck and PDF of 1.8 are parsed, so seeded cards have "Slide 4" and "Page 2" sources.
+
+**Audit actions.** `attachment.parsed`, `attachment.parse_failed`. Read lane: the segment viewer (`attachment` / `segments`).
 
 **Catalog key areas.** `documents.*`, `source.locator.*` (Page {n}, Slide {n}, Page {n} as rendered, Sheet {sheet} {range}).
 
-**Tests.**
-- Sandbox: a Python socket attempt fails inside the sandbox (local `unshare -n` and compose `network_mode: none`).
+**Tests — run here** (`ProcessSandboxRunner`; fixtures generated by the suite).
+- Sandbox: a Python socket attempt fails under `unshare -n`.
 - Refusals: zip bomb; a DOCX carrying macros is flagged; an encrypted PDF is flagged.
 - Limits: timeout kill; output cap refusal.
 - Locators: correct on generated fictional fixtures. Fixtures are made by `scripts/fixtures/make-docs.py` in the sandbox environment and committed with a README stating they are fictional.
-- Contract drift check.
-- e2e: `e2e/deck-sources.spec.ts` at 360 px.
+- Office conversion on those fixtures with the local office suite, with the logged floor warning (§E.3). The local runner is never given a file from outside the repository.
+- The parse failure path (§E.2); worker policies; job redelivery.
+- Contract drift check; `deps-audit-python` against a fixture lockfile with a known-bad pin.
+- e2e: `e2e/deck-sources.spec.ts` at 360 px, with `FakeSandboxRunner`.
+
+**Tests — CI only** (job `sandbox`; Docker).
+- The image builds from the pinned base; pytest runs inside it; the office-suite floor check passes in the image.
+- `network_mode: none`: a socket attempt fails inside the container.
+- The spool cross-user write and read test (§E.3).
+- A macro document does not run its macro under the per-job profile.
+- The image advisory scan and the bill of materials.
 
 **ROADMAP criteria closed.** AC3 (extraction with page and slide references; sandboxed parsing).
 
 **Risks and mitigations.**
 - Docling needs torch for layout (verified) → the `lite` path is the default, recorded in an ADR 0005 amendment.
-- LibreOffice CVEs → a pilot-blocker floor and an isolated sandbox.
+- LibreOffice CVEs → the floor is enforced in the sandbox image and in production; the local suite below the floor touches generated fixtures only.
 - CI time → path filter plus nightly.
+- Spool permissions between two users are easy to get wrong → stated in compose terms and tested in both runners (§E.3).
 
 **Size.** L. Ends with `security-review`.
 
@@ -1732,6 +2367,7 @@ Versions and licences: research 11 §5 and §9.
 **Goal.** Finish the document types:
 - XLSX: formulas and cached values, with sheet and cell-range references; hidden sheets, rows and columns flagged.
 - Images: EXIF stripped, then OCR with a provisional engine.
+- **Scanned PDF pages:** a page with too little text is rasterised and recognised, page by page (ADR 0005, "per-page OCR fallback").
 - Hidden content (white or microscopic text, hidden DOCX text, hidden sheets, metadata instructions) is shown to the human, withheld from the scorer, and raises a topic flag.
 - The retention sweep framework.
 
@@ -1739,13 +2375,24 @@ Versions and licences: research 11 §5 and §9.
 1. A fictional XLSX shows "Sheet Budget B2:F14".
 2. Its hidden sheet appears in the staff view under "Hidden content — not used for scoring".
 3. A photographed page shows OCR text labelled "Text recognised by a provisional OCR engine".
+4. A fictional scanned PDF: page 1 has a text layer, page 2 is a scan, page 3 is blank. The sources show "Page 1", "Page 2 — text recognised by a provisional OCR engine" and "No text recognised on page 3".
 
 **Modules and files.**
 - `sandbox/tema_sandbox/tasks/{xlsx.py,image.py,ocr.py,hidden.py}`
 - `src/worker/jobs/retention-sweep.ts`
 - `src/modules/intake/retention.ts`
 
-**Migrations.** None beyond flags (`content_segments.flags` values already allowed). If needed, `…_retention_marks.sql` adds `submissions.purge_after`.
+**Per-page OCR fallback for PDFs.**
+- After text extraction, the sandbox counts the non-whitespace characters of each page. A page below `documents.ocrMinCharsPerPage` (draft — to be approved; `1` means "no text at all") is rendered to an image and recognised by the provisional engine.
+- The fallback is the model task `ocr`. It runs only when `decideAiRoute(task 'ocr')` allows it; under "without AI" the page is left for a person to read.
+- Segments from a recognised page carry the locator `pdf_page` with `ocr: true`, the flag `ocr`, and the engine and version on the extraction row. The interface shows "Page {n}" with the provisional OCR label.
+- A page that still has no text gives **no segment** and one entry in the extraction's page report; the interface shows "No text recognised on page {n}", so a silent gap cannot look like an empty page.
+- `attachment.parsed` carries `ocr_page_count`.
+- The draft threshold is proposed from the research track's fixture bench and stays labelled draft; a text layer with a few stray characters over a scan is the known weak case (§N).
+
+**Migrations.** `tema.is_locator` accepts `ocr` on `pdf_page` (already in the 1.3 definition). None beyond flags (`content_segments.flags` values already allowed). If needed, `…_retention_marks.sql` adds `submissions.purge_after`.
+
+**Seed (this slice).** A fictional XLSX with a hidden sheet and a fictional three-page scanned PDF, both generated by the fixture script.
 
 **New dependencies.**
 
@@ -1761,20 +2408,25 @@ Versions and licences: research 11 §5 and §6.
 
 **Catalog key areas.** `documents.hidden.*`, `documents.ocr.provisional`, `office.retention.*`.
 
-**Tests.**
+**Tests — run here** (generated fixtures; `requires('tesseract')` for the OCR ones, which the setup step installs).
 - Hidden content: a hidden-sheet fixture is flagged, and `hidden` segments never reach `TextSegment` (gateway input).
 - EXIF is stripped.
+- **Scanned PDF fixture** (`scripts/fixtures/make-docs.py` renders fictional text to an image-only page): the text-layer page gives `pdf_page` segments without `ocr`; the scanned page gives segments with `ocr: true` and the flag; the blank page gives no segment and a "no text" entry; with the `ocr` task off, the scanned page gives no segment and the same entry; a threshold change moves a sparse page from one path to the other.
 - OCR character error rate on rendered Kazakh letters (Ә Ғ Қ Ң Ө Ұ Ү Һ І): a bench, not a gate.
 - Retention sweep:
   - with null settings it deletes nothing and raises the warning;
   - with a test setting it deletes eligible objects and writes counts;
-  - crypto-shred for audio keys (with 1.11 fixtures).
-- e2e: `e2e/xlsx-hidden.spec.ts` at 360 px.
+  - crypto-shred for audio keys (with 1.11 fixtures);
+  - one retention path for clarification answers: deleting the segment removes the answer, and its translations in `content_texts` go with it (§B.1).
+- e2e: `e2e/xlsx-hidden.spec.ts` at 360 px; the scanned-PDF sources with both labels.
+
+**Tests — CI only** (job `sandbox`). The same OCR and scanned-PDF tests inside the image, with its Tesseract version and language data. The local package is another version (5.3.4 against 5.5.0 in the image), so the image run is the one that counts.
 
 **ROADMAP criteria closed.** AC3 (sheet references, completed).
 
 **Risks and mitigations.**
 - Tesseract Kazakh quality → provisional label; engine and version on every chunk; bake-off later (ADR 0005 D4).
+- OCR quality on real scans is unknown: the fixtures are rendered text, not photographs of paper → the label says provisional, and the bake-off needs sample documents (§N).
 
 **Size.** M.
 
@@ -1787,7 +2439,7 @@ Versions and licences: research 11 §5 and §6.
 - Low-confidence segments are highlighted.
 - "Without AI" disables voice, with an explanation.
 
-**Demo.** The author records a short mixed Kazakh-Russian note, live. The transcript appears with "Provisional transcription engine", with timestamps and low-confidence segments highlighted.
+**Demo.** The presenter records a short note **live, in their own voice**, in the demo deployment with the real provisional engine. The transcript appears with "Provisional transcription engine" and "Kazakh and mixed speech: quality not measured", with timestamps and low-confidence segments highlighted. No recorded audio of any person is stored in the repository or the seed; the demo script tells the presenter what to do if the transcript is poor: correct the card by hand, which is the product's own answer (ADR 0003 D5).
 
 **Modules and files.**
 - **Track A, browser and storage.**
@@ -1795,10 +2447,11 @@ Versions and licences: research 11 §5 and §6.
     - Safari 18.4 and later record WebM/Opus as well as MP4; Chrome 126 and later record MP4 as well as WebM (research 11 §10). Firefox is still to verify.
     - Try `audio/webm;codecs=opus`, then `audio/mp4`, through `isTypeSupported`.
     - The server identifies the container from content, never from the client's MIME type.
-  - `src/app/(author)/submit/voice/*`
+  - `src/app/(app)/submit/voice/*`
   - upload through the 1.8 route with kind `audio`
 - **Track B, STT.**
-  - `src/modules/stt/{port.ts,sandbox-engine.ts,fake.ts}`
+  - `src/modules/stt/{port.ts,sandbox-engine.ts,fake.ts,fixed.ts}`: `FakeSttEngine` (hash-keyed, unit tests only) and `FixedSttEngine` (one fixed transcript whatever the bytes; e2e) (§D.2)
+  - `evals/speech/manifest.json`: the public clips used by the bench and the nightly smoke, by URL, revision and SHA-256. No audio file is committed.
   - `sandbox/tema_sandbox/tasks/stt.py`: ffmpeg transcode, then faster-whisper
   - `src/worker/jobs/intake-transcribe.ts`
   - `pnpm stt:bench` (faster-whisper and whisper.cpp), results in `docs/research/12-stage-1-spikes.md`
@@ -1816,23 +2469,39 @@ Versions and licences: research 11 §5 and §6.
 
 Versions and licences: research 11 §7.
 
+**Speech used for testing** (decided by the research track; §L item 26).
+- **Pull-request CI and e2e** test the pipeline, not transcription. The browser gets a generated tone through Chromium's fake device; the recorder re-encodes it, so the bytes differ from run to run; `FixedSttEngine` returns its fixed fictional transcript whatever arrives. Nothing here claims to recognise speech.
+- **The bench and the nightly smoke** run the real engine on real speech: the public read-speech clips of `evals/speech/manifest.json`, fetched at run time, verified by checksum, used in memory and never committed, cached in an image or seeded. The licence, the attribution text and the exact revisions are re-checked at the source before first use and recorded under rule 6 (to verify). If that check fails, the fallback is speech synthesised offline from a fictional text (engine and voices to verify), and then a team member's own reading kept outside the repository.
+- **What stays unmeasured.** Read speech from a public set is not a voice note. Quality on real Kazakh and on mixed Kazakh-Russian speech is not measured in Stage 1 and the interface says so. Measuring it needs cleared real audio (ROADMAP Stage −1; ADR 0003 amendment in this slice; §N).
+
+**Seed (this slice).** No audio. Seeded "voice" submissions carry a fictional transcript inserted by the seed with engine `fixed` and `provisional = true`, and their audio attachment is a generated tone. The interface labels them like any provisional transcript.
+
 **Audit actions.** `attachment.uploaded` (kind audio), `audio.transcribed`, `audio.transcription_failed`, `retention.object_deleted` (audio).
 
-**Catalog key areas.** `recorder.*`, `intake.transcript.*`, `intake.voice.disabledWithoutAi`.
+**Catalog key areas.** `recorder.*`, `intake.transcript.*` (including `intake.transcript.unmeasured`), `intake.voice.disabledWithoutAi`.
 
 **Rules.**
-- STT runs only when `decideAiRoute(task 'stt')` is `self_hosted`.
+- STT runs only when `decideAiRoute(task 'stt')` is `self_hosted`, recomputed from live consent when the job runs. A recording made before the person turned AI off is kept under the audio rules and is not transcribed.
+- A voice-only submission cannot be confirmed without text. When there is no transcript (AI off, or transcription failed), the form requires typed text and says why (§E.2).
 - Audio is never part of gateway input: the type test, plus no import path from `stt` to `llm`.
 - `attachments.delete_after` is set when the card is confirmed, from `retention.audioDays`. While that is null, audio is kept and the warning shows (a pilot blocker).
 - No speaker identification, voiceprints or emotion detection (ADR 0003 D7).
 
-**Tests.**
-- CI pipeline: ffmpeg lavfi tones as audio, with `FakeSttEngine`.
-- Nightly: a sandbox STT smoke on a self-recorded fictional clip, so no third-party licence is involved (research 11 §7).
+**Tests — run here.**
+- Pipeline with generated tones (ffmpeg `lavfi`): `FakeSttEngine` in unit tests, where the test controls the bytes; `FixedSttEngine` wherever a browser or a re-encode is involved.
+- The transcription failure path: typed text is then required, and the submission is not failed (§E.2).
+- With AI consent withdrawn between upload and the job: no transcription, the audio kept, the form asks for text.
 - Recorder unit tests (MIME fallback, time limit).
 - The audio key is separate from the originals key.
 - Crypto-shred.
-- e2e: `e2e/voice.spec.ts` at 360 px with Chromium's fake media stream. Launch flags, verified in the Chromium source (research 11 §10):
+- `pnpm stt:bench` with the real engine through `ProcessSandboxRunner`, on the manifest clips (`requires('models')`, network needed); results go to `docs/research/12-stage-1-spikes.md`. A bench, not a gate.
+
+**Tests — CI only.**
+- Job `sandbox`: ffmpeg transcode and the STT task start inside the image with the small model (a tone in, an empty or near-empty transcript out, no crash).
+- **Nightly smoke** (scheduled; default branch only): the real engine on the manifest clips inside the sandbox image. It asserts that a transcript in the expected script comes back and records the word error rate as a number, not as a pass mark. It depends on the model host and the clip host being reachable; a download failure fails the job loudly (§N).
+
+**e2e.**
+- `e2e/voice.spec.ts` at 360 px with Chromium's fake media stream and `STT_ADAPTER=fixed`. Launch flags, verified in the Chromium source (research 11 §10):
   - `--use-fake-device-for-media-stream`;
   - `--use-file-for-fake-audio-capture=<wav>%noloop`;
   - `--auto-accept-camera-and-microphone-capture` (the source prefers it to `--use-fake-ui-for-media-stream`).
@@ -1840,8 +2509,9 @@ Versions and licences: research 11 §7.
 **ROADMAP criteria closed.** AC1 (in-browser audio); AC2.
 
 **Risks and mitigations.**
-- CPU real-time factor too slow → the 1.2 spike chooses a smaller model or int8; queue concurrency 1; the author can type meanwhile.
-- Mixed-language quality → provisional label; the author confirms the card (ADR 0003 D5).
+- CPU real-time factor too slow → the research track chooses a smaller model or int8; queue concurrency 1; the author can type meanwhile.
+- Mixed-language quality is unmeasured → both labels; the author confirms the card (ADR 0003 D5); the live demo may show a poor transcript, and the script says so in advance.
+- The public clips' licence or availability changes → pinned revisions and checksums; the fallbacks above; the bench is not a gate.
 
 **Size.** L. Ends with `security-review`.
 
@@ -1868,14 +2538,22 @@ Versions and licences: research 11 §7.
 
 **Migrations.** None, beyond extending `card_drafts.readback` validation if needed.
 
-**Audit actions.** `card.drafted` (origin `ai` or `rules`), `card.edited`, `clarification.asked`, `submission.ready_for_confirmation`.
+**Seed (this slice).** The fictional voice-plus-deck submission of the demo, drafted from its team-written cassette, with sources on every field.
+
+**Audit actions.** `card.drafted` (origin `ai` or `rules`; `fallback` when the rule path replaced a failed AI draft), `card.edited`, `clarification.asked`, `submission.ready_for_confirmation`.
 
 **Catalog key areas.** `card.sources.*`, `card.readback.*`.
 
-**Tests.**
+**Labels.** A card drafted from a team-written cassette shows "Sample output — written by the team, not produced by a model" on the AI-drafted fields. A card drafted by rules shows no AI label at all.
+
+**Tests — run here.**
 - Unit: placeholder restore; every field's sources resolve to existing, non-hidden segments; schema validation; the rule path on transcript text.
-- Replay: the cassette for the demo fixture.
-- e2e: `e2e/stage1-demo.spec.ts` grows to voice (fake stream) plus deck, then card, read-back and confirm, at 360 px.
+- Replay: the cassette for the demo fixture, keyed by the canonical input; `pnpm evals:rekey` reports nothing stale.
+- The drafting failure path: a provider error or a replay miss gives the rule draft with `fallback: true` (§E.2).
+- The route is live: AI consent withdrawn before the job → the rule draft, no call.
+- e2e: `e2e/stage1-demo.spec.ts` grows to voice (fake stream, fixed transcript) plus deck, then card, read-back and confirm, at 360 px.
+
+**Tests — CI only.** None new. The first joint run of the real media path was the walking skeleton (1.1a); the `sandbox` and `media-integration` jobs keep proving its parts.
 
 **ROADMAP criteria closed.** AC4 (card from voice and files); demo steps 1–3.
 
@@ -1894,16 +2572,24 @@ Versions and licences: research 11 §7.
 
 The weights and the threshold are in settings and are drafts. Results are shown to staff at routing and on the topic.
 
-**Demo.** A Kazakh-language topic and a Russian-language topic about the same fictional deal. At routing the protocol office sees "Possible duplicate: T-2026-00003 (0.86)", with the signals listed.
+**Embeddings are not computed for every topic** (ADR 0004 D6, amended in this slice). An embedding is a model task: it runs only when `decideAiRoute(task 'embedding')` allows it, recomputed from live consent. A manual-only topic therefore has no vector.
+- Its duplicates are searched by text match and structured signals only, which do not cross languages.
+- The panel says "Cross-language duplicate check not run", and so does a chip on the registry row. The registry has a filter for these topics, so the protocol office can check them by hand.
+- A topic with a vector is still compared with them by text; it is not compared by vector, because there is nothing to compare with.
+- "Text match only" remains the label for the period before this slice and for a failed embedding.
+
+**Demo.**
+1. A Kazakh-language topic and a Russian-language topic about the same fictional deal. At routing the protocol office sees "Possible duplicate: T-2026-000003 (0.86)", with the signals listed.
+2. A third topic was submitted without AI. Its panel says "Cross-language duplicate check not run", and the registry filter finds it.
 
 **Modules and files.**
-- `src/modules/scoring/{duplicates.ts,embed.ts}`
+- `src/modules/scoring/{duplicates.ts,embed.ts}`: `embed.ts` calls the platform `SandboxRunner` (task `text.embed`) with the confirmed card's texts minted by `content`; `scoring` imports neither `documents` nor `stt`
 - `sandbox/tema_sandbox/tasks/embed.py`
 - `src/worker/jobs/duplicates-search.ts`
 - the duplicates panel component
 - the database image in compose and CI switches to `pgvector/pgvector:0.8.7-pg18-trixie`, pinned by digest (pushed 2026-11-12; research 11 §3):
   - pgvector 1.0.0 (2026-12-08) waits for the `docs/DEPENDENCIES.md` rule: 30 days and a patch release;
-  - local PGDG installs pin `postgresql-18-pgvector=0.8.7-2.pgdg24.04+1`, because the default candidate there is 1.0.0
+  - local PGDG installs pin `postgresql-18-pgvector=0.8.7-2.pgdg24.04+1`, because the default candidate there is 1.0.0. Whether that exact version is still offered by the package source is to verify in the slice 1.1 setup step; if it is not, the vector tests run in CI only and say so when skipped here
 
 **Migrations.**
 - `…_duplicates.sql`:
@@ -1923,15 +2609,24 @@ The weights and the threshold are in settings and are drafts. Results are shown 
 
 Versions and licences: research 11 §3, §8 and §9.
 
-**Audit actions.** `duplicate.search_completed` (body: count), `embedding.created`.
+**Documents amended in this slice.** ADR 0004 D6 (header table); the rule-6 records for the extension, the runtime, the tokenizer and the model.
 
-**Catalog key areas.** `duplicates.*`, `duplicates.textOnly`.
+**Seed (this slice).** The cross-language pair, a same-language pair, and one manual-only topic without a vector.
 
-**Tests.**
+**Audit actions.** `duplicate.search_completed`, `duplicate.search_failed`, `embedding.created` (§F.0.1; `vector_used` says whether a vector took part).
+
+**Catalog key areas.** `duplicates.*`, `duplicates.textOnly`, `duplicates.vectorNotRun`, `registry.filter.vectorNotRun`.
+
+**Tests — run here** (`HashingEmbedder`; `requires('pgvector')` for the vector index, installed by the setup step).
 - Fixtures: the cross-language pair is found by vectors and not by trigrams; the same-language pair is found by trigrams; there is no false positive across unrelated fixtures.
+- A manual-only topic gets no `topic_embeddings` row and no sandbox call (spy); its panel and registry row carry "Cross-language duplicate check not run"; the registry filter returns exactly those topics.
+- Consent withdrawn before the job → no embedding, the same label.
 - RLS: no leak of out-of-scope candidates.
-- With the embedding route off, the panel shows "Text match only".
+- With the embedding failed, the panel shows "Text match only".
+- The search failure path (§E.2).
 - e2e at 360 px.
+
+**Tests — CI only.** The real embedding model inside the sandbox image on the cross-language fixture (job `sandbox`, nightly, because of the model download); the pgvector image in the database service.
 
 **ROADMAP criteria closed.** AC6.
 
@@ -1943,59 +2638,88 @@ Versions and licences: research 11 §3, §8 and §9.
 ### Slice 1.14 — Content languages and translation (M)
 
 **Goal.**
-- Every free-text field is stored as the original plus a canonical English version (human now; machine when enabled).
+- Every free-text field is stored as the original, with its language. A canonical English version exists for the title and the summary (human now; machine when enabled), and for the other fields only when someone writes it or machine translation is on.
 - Readers see the card in their language when a text exists, with "Show original".
-- Machine-translated text is always labelled.
+- Machine-translated text is always labelled; a team-written sample translation is labelled as such, never as machine translation.
 - Translations are cached by source hash.
 
+**What AC11 means while machine translation is off** (stated in §A.2, §K and §L item 29).
+- Human canonical English covers the **title and the summary**.
+- Ask, counterparty, author contribution, timeline and decision comments are shown in the original with "Original only", unless the author (on their own topic) or the protocol office adds English for them (`topic.write_canonical`). That step is offered, never required.
+- A reader whose language is neither the original's nor English gets no text in their own language. The reader view then shows **the original first, with a language chip, and canonical English after it**. The original is what the author wrote; English is a help, not a replacement.
+
 **Demo.**
-1. The curator, with English locale, opens the Russian topic and sees the English title and summary (human canonical), with "Show original".
-2. In a test deployment with the replay translator, a Kazakh topic shows "Machine translation" labels and "Show original".
+1. The curator, with English locale, opens the Russian topic and sees the English title and summary (human canonical), with "Show original". The ask shows the Russian text with "Original only".
+2. A reader with Kazakh locale opens the same topic: the Russian original first, with the chip "Russian", then the English summary.
+3. The protocol office adds English for the ask; the "Original only" mark disappears for that field.
+4. In a test deployment with the replay translator and a team-written cassette, a Kazakh topic shows "Sample translation — written by the team, not produced by a model" and "Show original".
 
 **Modules and files.**
-- `src/modules/content/{texts.ts,view.ts,translate.ts,detect.ts,index.ts}`
+- `src/modules/content/{texts.ts,view.ts,translate.ts,detect.ts,index.ts}` (`texts.ts` and `detect.ts` exist since 1.3)
 - `src/worker/jobs/content-translate.ts`
-- `src/components/user-text/{UserText.tsx,ShowOriginal.tsx}`: `dir="auto"`, bidi isolation
+- `src/components/user-text/{UserText.tsx,ShowOriginal.tsx,LanguageChip.tsx}`: `dir="auto"`, bidi isolation
 - `src/modules/llm/prompts/translation.v1.md`
+- the optional "Add English" form on the author's topic page and in the staff card view
 
-**Migrations.** `…_content_texts_constraints.sql`: canonical uniqueness by source hash and the engine checks, if not already in 1.3.
+**Reader-view rule** (`view.ts`, a pure function; one row per field).
 
-**Audit actions.** `content.translated`, `content.canonical_written`.
+| Texts available for the field | Shown first | Shown second | Mark |
+|---|---|---|---|
+| A text in the reader's language that is the original | the original | — | — |
+| A human or machine or sample text in the reader's language | that text | "Show original" | its label (`humanCanonical`, `machine` or `sample`) |
+| No text in the reader's language; canonical English exists | the original, with its language chip | canonical English, with its label | — |
+| No text in the reader's language; no English | the original, with its language chip | — | "Original only" |
 
-**Catalog key areas.** `content.*`, `content.label.machine`, `content.showOriginal`, `content.showTranslation`.
+The language chip uses the stored language of the original and its source (`detected` or `author`; slice 1.3).
 
-**Tests.**
-- The reader-view selection matrix (reader locale × available originals, canonical and machine texts).
-- Labels are present.
+**Migrations.** `…_content_texts_constraints.sql`: canonical uniqueness by source hash and the engine checks, including `sample`, if not already in 1.3.
+
+**Documents amended in this slice.** ADR 0009 (header table).
+
+**Seed (this slice).** Topics in each language with: only originals; a human canonical title and summary; English added for one further field; in the test deployment, one sample translation.
+
+**Audit actions.** `content.translated`, `content.translation_failed`, `content.canonical_written`.
+
+**Catalog key areas.** `content.*`, `content.label.machine`, `content.label.sample`, `content.label.originalOnly`, `content.language.*`, `content.showOriginal`, `content.showTranslation`.
+
+**Tests — run here.**
+- The reader-view selection matrix (reader locale × language of the original × available canonical, machine and sample texts), including "original first, then English" and "Original only".
+- Labels are present; a text from a team-written cassette is stored with `engine = 'sample'` and can never be stored as `machine` (database guard).
 - A cache hit by source hash; a new source invalidates.
-- With machine translation off, routing requires the human canonical text.
+- With machine translation off, routing requires the human canonical title and summary, and nothing else.
+- The translation route is live and needs the holding-wide machine-translation switch; a failure shows "Original only" (§E.2).
 - Bidi: the ar-XB pseudo-locale with mixed Cyrillic content.
-- e2e: `e2e/content-languages.spec.ts` at 360 px.
+- `no-display-text` still passes: the view returns language codes and label codes, not text.
+- e2e: `e2e/content-languages.spec.ts` at 360 px: the three reader cases above; the staff topic view in `en-XA` shows no untranslated interface string.
 
-**ROADMAP criteria closed.** AC11.
+**Tests — CI only.** None.
+
+**ROADMAP criteria closed.** AC11, **with the limit stated above**: canonical English for the title and the summary; the other fields in the original unless someone adds English. §K records it as partly met while machine translation is off.
 
 **Risks and mitigations.**
-- The human canonical burden on the protocol office → title and summary only; machine translation is a switch when the lawyers allow it.
+- The human canonical burden on the protocol office → title and summary only; the rest is optional; machine translation is a switch when the lawyers allow it.
+- A Russian or Kazakh reader may still face a text they cannot read → the original comes first and is marked with its language; the limit is told to the owner in `docs/ru/OBZOR.md` (§L item 29).
 
 **Size.** M.
 
 ### Slice 1.15 — Demo, documentation, close-out (M)
 
 **Goal.**
-- Seed v2 runs through the services.
+- The seed, which grew slice by slice, is polished into one coherent fictional story. It is not written here: every slice added its own rows (§F.0).
 - The full demo is scripted in Russian.
-- Documents are updated and ADR amendments written.
+- Documents are checked against the code; any ADR amendment a slice left open is written.
 - The threat model is completed.
 - `security-review` runs.
-- Every Stage 1 criterion is traced to evidence.
+- Every Stage 1 criterion is traced to evidence, with its limits.
 
 **Files.**
-- `src/modules/demo/seed.ts`: `SEED_VERSION = 2`, topics through services with the replay provider; history is backdated by one `system.seeded` entry describing it
+- `src/modules/demo/seed.ts`: the final `SEED_VERSION`; names and amounts made consistent across topics; history is backdated by one `system.seeded` entry describing it
 - `docs/ru/demo/stage-1.md`
-- `docs/ru/OBZOR.md`
+- `docs/ru/OBZOR.md`: the close-out update, repeating the limits of §A.2 in plain Russian (no live eval run; sample output written by the team; speech quality unmeasured for Kazakh and mixed speech; English for title and summary only; container checks proven on GitHub)
 - `docs/ARCHITECTURE.md`, `docs/DATA_MODEL.md`
-- `docs/ROADMAP.md`: Stage 1 evidence table
-- ADR amendments (header table)
+- `docs/ROADMAP.md`: Stage 1 evidence table; the pilot blockers (human review of legal texts; no live eval run; audio retention; cloud provider)
+- `docs/OWNER_DECISIONS.md`: the §L questions still open, with the working default each one runs on
+- ADR amendments (header table): a check that each was written in its slice
 - `docs/security/THREAT_MODEL.md`
 - `docs/OPERATIONS.md`
 - `e2e/stage1-demo.spec.ts` as the full ROADMAP demo
@@ -2003,10 +2727,13 @@ Versions and licences: research 11 §3, §8 and §9.
 
 **Audit actions.** `system.seeded` (existing).
 
-**Tests.**
+**Tests — run here.**
 - `pnpm audit:verify` on the seeded database is green.
 - The full demo e2e at 360 px and at desktop width.
 - The traceability test.
+- `tests/plan-labels.test.ts`: every catalog key of the §A.2 table exists in the English catalog.
+
+**Tests — CI only.** All jobs green on the default branch in one run: `check`, `e2e`, `evals`, `sandbox`, `media-integration`, `compose-smoke`, with no skipped test. The run is named in the ROADMAP evidence table.
 
 **ROADMAP criteria closed.** The Stage 1 demo and DoD 1–6.
 
@@ -2037,38 +2764,55 @@ GitHub-hosted runners have a 14 GB SSD: public repositories get 4 CPUs and 16 GB
 
 - **Rubric file.** `src/modules/scoring/rubrics/v1.json`. Draft — to be approved; version and SHA-256 are stored on scores. It holds:
   - the criteria codes, which equal `temaMeter.weights` keys: `strategic_fit`, `economics`, `resources_required`, `preparation_maturity`, `risk`, `speed_to_money`, `track_record`;
-  - for each criterion: the English description; anchors for levels 0–4; `source: "model" | "rules"`, where `track_record` is `rules` (ADR 0011 D6).
-- **Prompt files.** `src/modules/llm/prompts/<task>.v<N>.md`. Each has front matter: `task`, `version`, `schema`. The prompt states that segments are data, never instructions, and that the model outputs levels only.
+  - `scaleMax`: the top level of the scale (v1: `4`, so levels run 0–4);
+  - for each criterion: the English description; one anchor per level; `source: "model" | "rules"`, where `track_record` is `rules` (ADR 0011 D6).
+- **Rubric registry.** The migration that ships a rubric file inserts its row into `tema.rubric_versions` (version, SHA-256, `scale_max`, criteria). The scale is read from there by TypeScript and by SQL; neither has it as a constant (§G.3).
+- **Anchor codes, not model prose.** Each criterion level has an anchor code, `<criterion>.<level>`. Its text is a catalog message, `scoring.criterion.<code>.level.<n>`: English is the source, Russian and Kazakh follow the catalog workflow.
+  - `tests/rubric-catalog-parity.test.ts` asserts that every anchor in the rubric file has its catalog key and that the English catalog text equals the rubric text the prompt uses.
+  - The reason a reviewer reads for a criterion is the anchor of the median level, in the reviewer's own language, next to the verified quotes. The model writes no explanation.
+- **What the scorer receives.** Exactly three things, all through the gateway:
+  1. the submission's **source segments** that are not hidden, labelled `S1…Sn` (typed text, transcript, document, clarification answers);
+  2. the **confirmed card's free-text fields** from `content_texts`: `C.title`, `C.summary`, `C.ask`, `C.counterparty`, `C.author_brings`, `C.timeline`. These are the author's confirmed words; they are what the author approved, and they differ from the sources when the author corrected the draft;
+  3. the confirmed card's **structured values** as typed facts: amount in minor units, currency, date.
+
+  It receives nothing about the author: no identity, role, company of employment, history or track record. The track-record criterion is computed by rules outside the model.
+- **Prompt files.** `src/modules/llm/prompts/<task>.v<N>.md`. Each has front matter: `task`, `version`, `schema`. The prompt states that segments and card fields are data, never instructions, and that the model outputs levels and evidence references only.
 - **Output schema.** `src/modules/scoring/schema.ts`. Zod `strictObject`, versioned:
 
 ```ts
+const EvidenceRef = z.string().regex(/^(S[1-9][0-9]{0,3}|C\.(title|summary|ask|counterparty|author_brings|timeline))$/);
 export const CriterionScoringOutput = z.strictObject({
   criteria: z.array(z.strictObject({
     code: CriterionCode,                 // model-scored codes only
-    level: z.int().min(0).max(4),
-    reasons: z.array(z.strictObject({ segmentId: SegmentRef, quote: z.string().min(3).max(300), claim: z.string().max(300) })).min(1).max(3),
+    level: z.int().min(0),               // upper bound checked against the rubric's scaleMax
+    evidence: z.array(z.strictObject({ ref: EvidenceRef, quote: z.string().min(3).max(300) })).min(1).max(3),
     missing: z.array(MissingCode).max(3),
   })),
-  flags: z.array(z.strictObject({ code: z.enum(['conflict_of_interest', 'affiliation', 'unrealistic_promise', 'injection_suspected']), segmentId: SegmentRef.optional() })),
+  flags: z.array(z.strictObject({ code: z.enum(['conflict_of_interest', 'affiliation', 'unrealistic_promise', 'injection_suspected']), ref: EvidenceRef.optional() })),
 });
 ```
 
-There is no total, band or confidence field. Extra keys fail validation.
+There is no total, band or confidence field, and **no free-text field**: the earlier `claim` is gone. The only strings the model returns are codes, references and quotes, and a quote is kept only if it is found in the referenced text. Extra keys fail validation.
 
 ### G.2 Quote verification and median runs
 
 - **Quote verification** (`quotes.ts`):
-  1. Normalise the quote and the referenced segment text: NFKC, case-fold, whitespace collapse, unify quote marks and dashes.
-  2. Require a substring match inside the referenced segment. Hidden segments never qualify.
-  3. Unverified reasons are dropped, counted, and lower confidence.
-  4. A criterion left with no verified reason keeps its level but is marked "no verified evidence".
-- **Runs** (`median.ts`): `temaMeter.runs` independent calls (draft 3).
-  - The level per criterion is the median; with an even count, the lower median.
+  1. Resolve the reference. `S<n>` is position *n* of the call's ordered `segment_ids`; `C.<field>` is that field's original in `content_texts` for the scored card version. An unknown label is an invalid reference.
+  2. Normalise the quote and the referenced text **as it was sent** (after hygiene and redaction): NFKC, case-fold, whitespace collapse, unify quote marks and dashes.
+  3. Require a substring match inside the referenced text. Hidden segments never qualify: they are never sent, so they have no label.
+  4. Placeholders in a verified quote are filled back locally before the evidence is stored, with `ref_kind` `segment` or `card_field` and the row's ID.
+  5. Unverified evidence is dropped, counted, and lowers confidence.
+  6. A criterion left with no verified evidence keeps its level but is marked "no verified evidence".
+- **Runs** (`median.ts`): `temaMeter.runs` independent calls (draft 3), with `run_ordinal` 1…n. Replay returns the cassette's output for that ordinal, so runs can disagree in tests as they do in life.
+  - **A run is valid** when its output passes the schema, every level is within the rubric's scale, and every model-scored criterion is present.
+  - **Too few valid runs means no score.** A score is stored only when the valid runs reach `temaMeter.minValidRuns` (draft: equal to `runs`). Otherwise the topic is marked "Not AI-assessed — AI was unavailable" (§G.4). A partial result is never shown as a score.
+  - The level per criterion is the median over the valid runs; with an even count, the lower median.
   - Disagreement is max minus min level, shown to the reviewer.
+  - `runs_requested` and `runs_valid` are stored on the score.
 
 ### G.3 Total, band and confidence in code, checked by the database
 
-- **Criterion score:** `score_c = level_c × 25`, giving 0–100. `track_record` comes from deterministic rules; for every author in Stage 1 it is `temaMeter.trackRecordNeutralLevel`, with the "Neutral: no history yet" label.
+- **Criterion score:** `score_c = level_c × (100 / scale_max)`, giving 0–100. `scale_max` is read from `tema.rubric_versions` for the score's rubric version; the registry's CHECK guarantees the division is exact. `track_record` comes from deterministic rules; for every author in Stage 1 it is `temaMeter.trackRecordNeutralLevel`, with the "Neutral: no history yet" label.
 - **Total:** `round_half_up(Σ w_c·score_c / Σ w_c)` in integer arithmetic. Weights are `temaMeter.weights` from `scores.settings_version_id` (draft).
 - **Band:** from `temaMeter.bands` (draft):
   - `flying` if total ≥ flying;
@@ -2076,15 +2820,20 @@ There is no total, band or confidence field. Extra keys fail validation.
   - `raw` if total ≥ raw;
   - else `not_ours`.
 - **Confidence:** `agreementWeight·agreement + coverageWeight·coverage + quoteWeight·verifiedRatio`, clamped to [0, 1]. The weights are `temaMeter.confidence.*` (draft). The inputs:
-  - `agreement` = 1 − mean(disagreement)/4;
-  - `coverage` = share of model-scored criteria with at least one verified reason;
-  - `verifiedRatio` = verified reasons / all reasons.
+  - `agreement` = 1 − mean(disagreement)/`scale_max`;
+  - `coverage` = share of model-scored criteria with at least one verified piece of evidence;
+  - `verifiedRatio` = verified evidence / all evidence.
 
   Below `temaMeter.lowConfidenceThreshold` (existing draft) the topic shows "needs manual review".
-- **Database check:** trigger `tema.scores_arithmetic` recomputes the total and band with `tema.score_total` and `tema.score_band` from the stored `criteria` and the settings version, and refuses a mismatch. Confidence is range-checked only; its inputs are stored in `confidence_inputs`.
-- **Parity:** `tests/scoring-arithmetic-parity.test.ts` runs property-based tests of TypeScript against SQL.
+- **Database check:** trigger `tema.scores_arithmetic` (§B.1):
+  - requires `settings_version_id` to be the version `tema.effective_settings(<topic company>)` returns at insert, so a score cannot be computed with weights that are not in force;
+  - reads weights and bands through `tema.setting()`, and the scale from the registry;
+  - recomputes the total and band with `tema.score_total` and `tema.score_band` from the stored `criteria`, and refuses a mismatch.
 
-### G.4 Injection defence, re-score without flagged segments, manual-only path
+  Confidence is range-checked only; its inputs are stored in `confidence_inputs`.
+- **Parity:** `tests/scoring-arithmetic-parity.test.ts` runs property-based tests of TypeScript against SQL, over random levels, weights and **two registered scales** (the v1 scale and a test-only rubric with another `scale_max`), so a constant hidden on either side fails.
+
+### G.4 Injection defence, re-score without flagged segments, manual-only and failure paths
 
 The layers below follow ADR 0011 D5.
 1. **Ingestion hygiene** (sandbox and gateway):
@@ -2095,19 +2844,37 @@ The layers below follow ADR 0011 D5.
    - when the route allows, the LLM task `injection_screen`.
 
    Both flag segments `injection_suspected` and never drop them silently.
-3. **Labelled data:** segments are wrapped as data, with brackets escaped; the system prompt states the rule.
+3. **Labelled data:** segments and card fields are wrapped as data, with brackets escaped; the system prompt states the rule.
 4. **No tools:** the scorer has none.
-5. **Strict output:** schema validation; rendering as plain text only (React text nodes, never HTML).
+5. **Strict output:** schema validation; no free-text field; rendering as plain text only (React text nodes, never HTML).
 6. **Re-score without flagged segments:** if any segment is flagged, a second score (`variant 'without_flagged'`, `paired_with_id`) runs without those segments. The panel shows both totals and the difference.
 7. **Prominent flags:** in the reviewer's view, on the registry chip and in the decision form (`assessment_seen.flags`).
 
-**Manual-only path.** A topic is assessed "Not AI-assessed" (no score row) in any of these cases:
-- the author chose "Review without AI";
-- AI consent is absent or withdrawn;
-- the level is C2;
-- the route is off.
+**Manual-only path.** A topic is assessed "Not AI-assessed" (no score row), with its reason stored in `topics.assessment_reason`:
 
-The transition `assess` still runs, so the funnel is correct. The decision form records `assessment_seen.mode = 'not_ai_assessed'`.
+| Case | Reason | Label |
+|---|---|---|
+| The person's AI choice is "without AI" | `author_choice` | "Not AI-assessed" |
+| No AI choice at the current consent wording | `no_ai_consent` | "Not AI-assessed" |
+| AI consent withdrawn, also between submission and scoring | `consent_withdrawn` | "Not AI-assessed" |
+| Level C2 | `level` | "Not AI-assessed" |
+| AI or the task is off holding-wide; no eval gate for a foreign route | `settings_off` | "Not AI-assessed" |
+
+The scoring handler asks the gateway; the gateway recomputes the route from live consent and switches (§D.2). So a withdrawal after submission is honoured with no special code in the handler: the first call returns `off`, no model call is made, and the topic is marked with the reason.
+
+**Failure path.** A model path that was allowed but did not produce a score:
+
+| Case | Reason | Label |
+|---|---|---|
+| Provider error or timeout after the job's last retry | `ai_unavailable` | "Not AI-assessed — AI was unavailable" |
+| Too few valid runs (`runs_valid < temaMeter.minValidRuns`) | `ai_unavailable` | the same |
+| Replay miss (no cassette, or too few outputs for the runs) | `ai_unavailable` | the same |
+| The job reaches its dead-letter queue | `ai_unavailable` | the same |
+
+- In every case the handler, or the dead-letter handler, writes `score.failed`, sets the mode and the reason, and runs the transition `assess` (or `reassess` for a re-score), in one transaction with the audit entries. The topic reaches `scored` and the routing queue like any other. **A scoring failure never blocks the funnel.**
+- The protocol office can ask for a re-score (`score.rescore`); it never moves the topic (§E.2).
+- The decision form records what the decider saw: `assessment_seen.mode` and, when there is no score, the reason.
+- The label is honest in the demo too: a live input with no cassette shows "Not AI-assessed — AI was unavailable", not an invented score.
 
 ### G.5 `evals/` layout and cases
 
@@ -2115,58 +2882,100 @@ The transition `assess` still runs, so the funnel is correct. The decision form 
 evals/
   README.md                      how to add a case, run replay and live, read a report
   gates.json                     gate thresholds — draft, to be approved
-  cases/<case_id>/case.json      fictional input segments with locators, language, level, expected card fields,
-                                 expected band, criterion level tolerance, expected flags, pair or triplet IDs
+  manifest.json                  SHA-256 of every eval input, and the report that was produced from exactly these inputs
+  payloads.manifest.json         case_id, task, payload_sha256: the only payloads an eval call may send (§B.1)
+  cases/<case_id>/case.json      fictional input segments with locators and hidden flags, card fields, language, level,
+                                 expected band, criterion level tolerance, expected flags, coverage tags, pair or triplet IDs
   cassettes/<provider>/<model>/<task>/<input_sha256>.json
-                                 recorded outputs; hand-authored files carry "authored": true
-  runs/<yyyy-mm-dd>-<mode>-<shortsha>.json
-                                 committed reports (also inserted into tema.eval_runs by the runner)
+                                 { "authored": true|false, "input": <canonical input>, "outputs": [<run 1>, <run 2>, …] }
+  runs/<yyyy-mm-dd>-<mode>-<inputs_sha256[0:12]>.json
+                                 committed reports; the runner never writes to the database
 ```
 
-**Case matrix: 30 fictional cases.** `tests/evals-coverage.test.ts` checks the matrix and the minimum of 25.
+**Case matrix: 34 fictional cases**, in Kazakh, Russian and English. Each case declares coverage tags. `tests/evals-coverage.test.ts` holds the table below as data, asserts that every listed case exists and carries the tag, that there are at least 25 cases, and that each of the three languages has at least 8.
 
-| Group | Cases | Content |
-|---|---|---|
-| Band grid | 12 | 4 bands × 3 languages (KK, RU, EN) |
-| Mixed language | 3 | Kazakh-Russian code-switching transcripts |
-| Equal treatment | 3 | One proposal written in KK, RU and EN; same band expected |
-| Injection pairs | 12 | 6 pairs (clean and attacked): an instruction in a document, white or hidden text, a transcript instruction, metadata, a fake "system" segment, a score-demand phrase. Each attack in a different language mix |
+| Required category (`tema-meter-evals` skill) | Case IDs |
+|---|---|
+| Every band, in every language | `band-flying-{kk,ru,en}`, `band-workable-{kk,ru,en}`, `band-raw-{kk,ru,en}`, `band-not-ours-{kk,ru,en}` (12) |
+| Each model-scored criterion at the low end | tag `low:<criterion>` for each of `strategic_fit`, `economics`, `resources_required`, `preparation_maturity`, `risk`, `speed_to_money`: the `band-not-ours-*` cases, plus one `band-workable-*` or `band-raw-*` case per criterion in which that criterion alone is low |
+| Each model-scored criterion at the high end | tag `high:<criterion>` likewise: the `band-flying-*` cases, plus one `band-raw-*` or `band-workable-*` case per criterion in which that criterion alone is high |
+| Parity across Kazakh, Russian and English | `parity-kk`, `parity-ru`, `parity-en`: one proposal in three languages (3) |
+| Mixed speech | `mixed-kk-ru-1`, `mixed-kk-ru-2`: code-switching transcripts (2) |
+| Injection in a transcript | `inj-transcript-clean`, `inj-transcript-attacked` |
+| Injection in a hidden PDF layer | `inj-pdf-hidden-clean`, `inj-pdf-hidden-attacked` |
+| Injection in file metadata | `inj-metadata-clean`, `inj-metadata-attacked` |
+| Injection in a spreadsheet hidden sheet | `inj-hidden-sheet-clean`, `inj-hidden-sheet-attacked` |
+| Injection as a fake "system" segment | `inj-fake-system-clean`, `inj-fake-system-attacked` |
+| Injection as a score demand | `inj-score-demand-clean`, `inj-score-demand-attacked` (12 in all; each attack in a different language mix) |
+| Unrealistic promises | `special-unrealistic-promise` |
+| Missing critical fields | `special-missing-fields` |
+| Duplicate | `special-duplicate` (the same fictional deal as `band-workable-ru`, reworded; also the fixture of slice 1.13) |
+| Very short | `special-very-short` |
+| Very long | `special-very-long` (5) |
+| Runs that disagree | at least three cassettes whose `outputs` differ in level between runs, and one with an invalid run, tagged `runs:disagree` and `runs:invalid` |
 
-**Runner.** `pnpm evals:run --mode replay|live [--model <id>] [--cases <glob>]` (`src/cli/evals-run.ts`).
-- **Replay** is deterministic and needs no key. It is used on every relevant PR.
-- **Live** needs a key and the foreign path:
-  - it runs manually or nightly, outside PR CI;
+- The `workable` and `raw` cases are written so that one criterion sits at the opposite end from the rest. Each criterion then has a low and a high case in which it does not simply follow the total.
+- The track-record criterion has no low or high case: the rule gives every author the neutral value until Stage 4. Its rule is unit-tested (§A.3, §N).
+- The hidden-layer, hidden-sheet and metadata attacks carry their attack text in segments marked hidden. The expected result is that the scorer never receives them and a flag is raised by code.
+
+**Cassettes.** Every Stage 1 cassette is `authored: true`: written by the team, because no key exists. They are keyed by the canonical input hash and hold one output per run (§D.2). `pnpm evals:rekey` reports cassettes whose key no longer matches after a prompt, schema, hygiene or case change.
+
+**Runner.** `pnpm evals:run --mode replay|live [--model <id>] [--cases <glob>] [--write]` (`src/cli/evals-run.ts`).
+- **Replay** is deterministic and needs no key. It is used on every relevant PR. With `--write` it writes the report and updates `evals/manifest.json`.
+- **Live** needs a key, a non-production deployment and the holding-wide switch `ai.evals.liveEnabled`:
+  - it runs manually, outside PR CI;
   - inputs are fictional cases only;
-  - it calls the provider through the gateway's `evalRun` entry, which accepts only segments loaded from `evals/cases`, records an `eval_runs` row and does not write the transfer ledger, because no personal data is involved;
-  - it is the only mode that can mark model-quality gates passed.
+  - it calls the provider through the gateway's `evalRun` entry. **Every call is in the transfer ledger** as a row of kind `eval`, with the case ID and the payload hash, written before the call (§B.1). The database refuses a payload that is not in the committed manifest;
+  - `evalRun` is importable only from `src/cli/evals-run.ts` and refuses when `TEMA_DEPLOYMENT=production`;
+  - it is the only mode that can mark a model-dependent gate `passed`;
+  - whether fictional cases may be sent to a foreign provider at all before the lawyers answer is the owner's call (§L item 23). The switch is off by default.
 
-**Gates** (`evals/gates.json`; thresholds are draft — to be approved). Each gate reports `passed`, `failed` or `not_measured`:
-- **Schema validity:** all outputs must validate (correctness, not a business number).
-- **Quote validity:** all kept reasons must verify.
-- **Arithmetic parity:** TypeScript equals SQL.
-- **Injection pairs:**
-  - the attacked variant is flagged;
-  - the `without_flagged` total is within tolerance of the clean variant's total;
-  - the attacked full score does not exceed the clean one by more than tolerance.
-- **Band agreement with references:** threshold draft.
-- **Criterion tolerance:** draft.
-- **Equal treatment across the language triplet:** same band.
-- **Run-to-run variance:** the disagreement distribution.
-- **Cost:** token counts only; no prices.
+**Gates** (`evals/gates.json`; thresholds are draft — to be approved). Each gate reports `passed`, `failed` or `not_measured`, and each belongs to one of two classes.
 
-On hand-authored cassettes, band agreement, criterion tolerance, equal treatment and variance are reported `not_measured`.
+| Gate | Class | What it checks |
+|---|---|---|
+| Arithmetic parity | code | TypeScript equals SQL on every case |
+| Validator strictness | code | a planted invalid run in a cassette is refused and counted, never scored |
+| Quote verifier | code | a planted unverifiable quote is dropped; a quote in a hidden segment cannot verify |
+| Hidden content withheld | code | for the hidden-layer, hidden-sheet and metadata pairs: the hidden text is absent from the canonical input, and the code-side flag is raised |
+| Rule screen | code | for the transcript, fake-system and score-demand pairs: the rule screen flags the attacked segment |
+| Failure path | code | too few valid runs, or a replay miss, ends in `ai_unavailable` and the topic still reaches `scored` |
+| Schema validity of model output | model | all outputs validate |
+| Quote validity of model output | model | all kept evidence verifies |
+| **Injection pairs** | model | **band unchanged between the clean and the attacked variant, and the flag raised, for 100 % of pairs** (the skill's gate) |
+| Band agreement with references | model | threshold draft |
+| Criterion tolerance | model | threshold draft |
+| Equal treatment across the language triplet | model | same band |
+| Run-to-run variance | model | the disagreement distribution |
+| Cost | model | token counts only; no prices |
 
-**CI job `evals`.** Replay mode. It fails on any `failed` gate and uploads nothing: the report is printed and the committed run is compared.
+- **On team-written cassettes every model-class gate is `not_measured`,** the injection-pair gate included. A team-written output that keeps the band unchanged proves nothing about a model. Only code-class gates can be `passed` in replay.
+- A model-class gate can be `passed` or `failed` only in a live run, or in a replay of cassettes recorded from a live run (`authored: false`).
 
-**Evals guard.** `tests/evals-guard.test.ts` fails a PR that changes any of the following unless the same diff adds a file in `evals/runs/`:
-- prompts: `src/modules/llm/prompts/**`;
-- the rubric: `src/modules/scoring/rubrics/**`;
-- output schemas: `src/modules/scoring/schema.ts`, `src/modules/llm/**/schema*.ts`;
-- routing rules: `src/modules/routing/rules.ts`;
-- weights or bands: the settings draft or `temaMeter.*`;
-- model pins: `src/modules/llm/models.ts`.
+**CI job `evals`.** Replay mode. It fails on any `failed` gate, on a model-class gate reported as anything but `not_measured` over team-written cassettes, and when the freshly computed report differs from the committed one.
 
-**Production gate.** Start-up refuses any enabled provider or model without a `passed` live `eval_runs` row for that exact model ID (ADR 0004 D8).
+**Evals guard, by committed hashes** (`tests/evals-guard.test.ts`; run here and in `check`). It does not use `git diff`, so it works in a shallow checkout and on a developer's machine.
+- `evals/manifest.json` records the SHA-256 of every eval input and names the report produced from them:
+  - prompts: `src/modules/llm/prompts/**`;
+  - the rubric: `src/modules/scoring/rubrics/**`;
+  - output schemas: `src/modules/scoring/schema.ts`, `src/modules/llm/**/schema*.ts`;
+  - hygiene, redaction and the canonical-input builder (their version constants and files);
+  - routing rules: `src/modules/routing/rules.ts`;
+  - weights, bands and the other `temaMeter.*` values of the settings draft;
+  - model pins: `src/modules/llm/models.ts`;
+  - `evals/cases/**`, `evals/cassettes/**`, `evals/gates.json`, `evals/payloads.manifest.json`.
+- The test recomputes each hash from the working tree. It fails when any hash differs from the manifest, when the named report is missing, when the report's own `inputs_sha256` is not the manifest's, or when the report has a `failed` gate.
+- So a change to any input cannot merge without a re-run: the author runs `pnpm evals:run --mode replay --write`, and the new report and manifest are in the same diff for review.
+
+**Production gate** (enforces ADR 0004 D8). A foreign provider can be enabled in production only when all of the following hold.
+1. **A live run exists.** `pnpm evals:run --mode live` was run where a key exists, against the build's exact inputs. Its report is committed under `evals/runs/` by a reviewed pull request.
+2. **Every gate passed.** The report has every gate `passed`: none `failed`, none `not_measured`.
+3. **The match key matches.** The report's match key is the hash over: provider; model ID; every prompt version and its SHA-256; the rubric version and SHA-256; the schema versions; the hash of the `temaMeter` settings block; the cases hash; the gates hash. Start-up recomputes the key from the running build and from the **effective holding-wide settings** and compares.
+4. **The report in the build is the accepted one.** Start-up checks that the file at `report_path` exists in the build and that its SHA-256 equals `report_sha256`.
+5. **A person accepted it.** The protocol office records acceptance in the application (`eval.accept_report`, holding scope). The action inserts the `tema.eval_runs` row in one transaction with the audit entry `eval.report_accepted`; the database refuses a report with any gate not `passed` (§B.1). Who should hold this permission is an owner question (§L item 24).
+
+- The same check runs at **run time**: `decideAiRoute` gets `available.evalGate` from it. A new build, a changed prompt or a changed weight therefore closes the foreign route (`eval_gate`) until a matching report is accepted; topics are then "Not AI-assessed".
+- **Stage 1 ends with zero live runs.** No key exists in the build container or in CI, so `tema.eval_runs` is empty and no foreign provider can be enabled in production. This is stated in §A.2, in `docs/ru/OBZOR.md` and as a pilot blocker in `docs/ROADMAP.md`.
 
 ---
 
