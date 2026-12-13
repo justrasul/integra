@@ -7,7 +7,17 @@
 // threshold, weight or deadline; propose and approve from the settings screen.
 // Expected failures are DomainErrors whose code is a key in the `errors` catalog; invalid input is a
 // ConfigValidationError with one issue per field; a stale revision is a ConflictError.
+// Work calendar: `proposeCalendar`, `approveCalendar`, `listCalendarVersions`, and
+// `getEffectiveCalendar(tx)` inside an actor's transaction (src/platform/work-calendar.ts).
 
+export {
+  approveCalendar,
+  type CalendarVersion,
+  type EffectiveCalendar,
+  getEffectiveCalendar,
+  listCalendarVersions,
+  proposeCalendar,
+} from './calendar';
 export type { DictionaryRevision, ListOptions } from './dictionaries';
 export * as dictionaries from './dictionaries';
 export {

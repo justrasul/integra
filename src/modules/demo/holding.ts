@@ -1,5 +1,6 @@
 import type { DurationUnit } from '@/modules/config';
 import type { I18nName, RoleCode } from '@/platform/schema';
+import type { CalendarDocument } from '@/platform/work-calendar';
 
 // The fictional holding the seed creates (ROADMAP Stage 0 "seed script with a fictional holding").
 // Every name is a neutral label: no real person or company appears here (CLAUDE.md rule 6). The
@@ -279,3 +280,20 @@ export const DEMO_REJECTION_REASONS: readonly DemoRejectionReason[] = [
     },
   },
 ];
+
+/**
+ * Fictional work calendar (config_versions kind 'calendar'), draft — to be approved. The dates are made
+ * up for the demo and are not Kazakhstan's public holidays: the official source is still to verify
+ * (docs/plans/stage-1.md §M). A Saturday-and-Sunday weekend, one day off on a Monday, the Tuesday after
+ * it moved to a day off, and the Saturday that week made a working day in exchange.
+ */
+export const DEMO_CALENDAR: CalendarDocument = {
+  schemaVersion: 1,
+  weekendDays: [6, 7],
+  daysOff: [
+    { date: '2027-02-15', kind: 'public_holiday' },
+    { date: '2027-02-16', kind: 'transferred_day_off' },
+  ],
+  workingDays: [{ date: '2027-02-20' }],
+  source: { kind: 'fictional' },
+};

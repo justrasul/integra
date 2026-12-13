@@ -13,7 +13,7 @@ import {
   loadActor,
 } from '@/modules/access';
 import { appendAudit, canonicalize, type JsonValue } from '@/modules/audit';
-import { DRAFT_SETTINGS_V1, dictionaries } from '@/modules/config';
+import { DRAFT_SETTINGS_V1, dictionaries, proposeCalendar } from '@/modules/config';
 import { createDb, type Db, sql, type Tx } from '@/platform/db';
 import type { RoleCode } from '@/platform/schema';
 import {
@@ -25,6 +25,7 @@ import {
   resolveDemoPassword,
 } from './accounts';
 import {
+  DEMO_CALENDAR,
   DEMO_COMPANIES,
   DEMO_DRAFT_LABEL,
   DEMO_HOLDING_CODE,
@@ -51,7 +52,7 @@ import { hotp, storedTotp, totpFromStored, totpParams } from './totp';
 // independent verifier; a chain that does not verify fails the seed.
 
 /** Seed format version, recorded in the completion marker. */
-export const SEED_VERSION = 1;
+export const SEED_VERSION = 2;
 
 export interface SeedDatabaseUrls {
   owner: string;
@@ -82,6 +83,7 @@ export interface SeedCounts {
   slas: number;
   rejectionReasons: number;
   settingsVersions: number;
+  calendarVersions: number;
   users: number;
   staff: number;
   authors: number;
@@ -331,6 +333,14 @@ async function seedFresh(ctx: SeedContext): Promise<{ code: string; hint: string
     `dictionaries created by the protocol office: ${companies.size - 1} companies under the holding, ${units.size} business lines and departments, ` +
       `${stages.size} stages, ${DEMO_SLAS.length} stage deadlines and ${DEMO_REJECTION_REASONS.length} rejection reasons (${DEMO_DRAFT_LABEL})`,
   );
+  // The work calendar, proposed by the protocol office and left for a second person to approve.
+  await proposeCalendar(
+    ctx.app,
+    poActor,
+    DEMO_CALENDAR,
+    `Fictional demo calendar, not the official one (${DEMO_DRAFT_LABEL})`,
+  );
+  ctx.log(`work calendar version 1 proposed by the protocol office (fictional, ${DEMO_DRAFT_LABEL})`);
 
   // Staff, each made an employee by the system and given its role by the protocol office.
   const people = new Map<DemoAccountKey, string>([['protocol_office', poId]]);
@@ -687,7 +697,8 @@ async function countRows(owner: Db): Promise<SeedCounts> {
            (select count(*) from tema.stages)::int as "stages",
            (select count(*) from tema.slas)::int as "slas",
            (select count(*) from tema.rejection_reasons)::int as "rejectionReasons",
-           (select count(*) from tema.config_versions)::int as "settingsVersions",
+           (select count(*) from tema.config_versions where kind = 'settings')::int as "settingsVersions",
+           (select count(*) from tema.config_versions where kind = 'calendar')::int as "calendarVersions",
            (select count(*) from tema.users)::int as "users",
            (select count(distinct user_id) from tema.memberships where role_code <> 'author')::int as "staff",
            (select count(distinct user_id) from tema.memberships where role_code = 'author')::int as "authors",
@@ -741,7 +752,7 @@ export function formatSeedSummary(s: SeedSummary): string {
   const lines = [
     `TEMA demo seed: ${s.outcome === 'seeded' ? 'seeded' : 'already seeded, nothing written'} (fictional data only)`,
     `  companies ${c.companies}, business lines ${c.businessLines}, departments ${c.departments}`,
-    `  pipeline stages ${c.stages}, stage deadlines ${c.slas}, rejection reasons ${c.rejectionReasons}, settings versions ${c.settingsVersions} (${DEMO_DRAFT_LABEL})`,
+    `  pipeline stages ${c.stages}, stage deadlines ${c.slas}, rejection reasons ${c.rejectionReasons}, settings versions ${c.settingsVersions}, calendar versions ${c.calendarVersions} (${DEMO_DRAFT_LABEL})`,
     `  users ${c.users}: staff ${c.staff} with a second factor, authors ${c.authors}; memberships ${c.memberships}`,
     `  access codes ${c.accessCodes}, open ${c.openAccessCodes}`,
   ];

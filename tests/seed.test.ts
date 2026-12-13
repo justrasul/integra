@@ -100,6 +100,7 @@ describe('seed on a fresh database', () => {
       slas: 6,
       rejectionReasons: 6,
       settingsVersions: 1,
+      calendarVersions: 1,
       users: 8,
       staff: 7,
       authors: 1,
@@ -130,6 +131,8 @@ describe('seed on a fresh database', () => {
       'access_code.issued': 2,
       'access_code.redeemed': 1,
       'consent.recorded': 2,
+      // The fictional work calendar, proposed by the protocol office.
+      'config.proposed': 1,
     });
     const bySystem = await t.owner
       .selectFrom('audit.entries')
@@ -142,7 +145,7 @@ describe('seed on a fresh database', () => {
     expect(withAddress.rows[0]?.n).toBe(0);
   });
 
-  it('starts every dictionary row with its revision and keeps settings v1 as an unapproved draft', async () => {
+  it('starts every dictionary row with its revision and keeps settings v1 and the calendar as unapproved drafts', async () => {
     const revisions = await sql<{ missing: number }>`
       select count(*)::int as missing from (
         select id, 'company' as kind from tema.companies union all
@@ -154,10 +157,24 @@ describe('seed on a fresh database', () => {
       where not exists (select 1 from tema.dictionary_revisions r
                          where r.entity_id = d.id and r.kind = d.kind and r.revision = 1)`.execute(t.owner);
     expect(revisions.rows[0]?.missing).toBe(0);
-    const settings = await t.owner.selectFrom('tema.config_versions').selectAll().execute();
+    const settings = await t.owner
+      .selectFrom('tema.config_versions')
+      .selectAll()
+      .where('kind', '=', 'settings')
+      .execute();
     expect(settings).toHaveLength(1);
     expect(settings[0]).toMatchObject({ version: 1, company_id: null, created_by: null });
     expect(settings[0]?.note).toContain('draft — to be approved');
+    const calendars = await t.owner
+      .selectFrom('tema.config_versions')
+      .selectAll()
+      .where('kind', '=', 'calendar')
+      .execute();
+    expect(calendars).toHaveLength(1);
+    expect(calendars[0]).toMatchObject({ version: 1, company_id: null });
+    expect(calendars[0]?.created_by).not.toBeNull();
+    expect(calendars[0]?.note).toContain('draft — to be approved');
+    expect(calendars[0]?.content).toMatchObject({ source: { kind: 'fictional' } });
     const approvals = await t.owner.selectFrom('tema.config_approvals').select('id').execute();
     expect(approvals).toHaveLength(0);
   });
