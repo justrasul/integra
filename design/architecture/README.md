@@ -121,7 +121,15 @@ and path of the record. "Show on the model" on a card opens that attack in the D
 To change it, change the record first, then `security` in `content.mjs`, in all three languages.
 `tests/architecture-build.test.ts` fails if a defence has no source, an unknown status or a block
 that is not in the model, if a partial or unbuilt one states no limit, if the numbers by area do not
-add up to the totals, or if a number on the page differs from `content.mjs`.
+add up to the totals, or if a number on the page differs from `content.mjs`. It also fails if a
+proven or partial defence lights a block that is not built, or if the page (in any language) says
+that nobody can change the log unnoticed while a high finding is open. Its browser checks open the
+Defence mode at 360 × 740 with WebGL in all three languages, and without WebGL at 360 × 740,
+390 × 844 and 1440 × 900: on every step the card stays on the screen, the "Still open" row shows its
+label and first line without a scroll, the "More below" cue stands while the text goes on, and
+without WebGL the block where the attack is stopped is on the screen and not under the card. They
+need Playwright's Chromium (`pnpm exec playwright install chromium`) or `TEMA_TEST_CHROMIUM` set to
+another Chromium build, and are skipped without one, as in CI's unit-test job.
 
 ## Co-brand pack (optional)
 
@@ -162,7 +170,10 @@ the repository, in English, in every language of the page; the source list says 
 - The speech chart plots one published figure for zero-shot Whisper large-v3 on Kazakh (≈32.4 %,
   read from a chart). The research note records 31.1 %, ≈32.4 % and 38.6 % for the same model in
   three sources; the chart note gives all three.
-- Automatic stepping in the Defence mode is off until the reader presses play; a phone shows the
-  card with its own scroll, because the proof and the limit are longer than the free space.
+- Automatic stepping in the Defence mode is off until the reader presses play. A phone shows the
+  card with its own scroll, because the proof and the limit are longer than the free space; the
+  limit stands right under the attack, so its first lines are always in view, and "More below"
+  marks the rest. Without WebGL the card is fixed to the bottom of the screen, takes the place of
+  the "Defence" button and steps aside while the reader is in the one-pager.
 - The model shows the target design. Stage 1 parts are shown as being built and later stages as
   planned; the page must be rebuilt when `content.mjs` changes with the roadmap.

@@ -133,6 +133,13 @@ code {
   outline-offset: 2px;
 }
 
+/* Amber is the ring on the dark hero, the dark section and the footer. On the light sections it falls
+   under 3:1 (1.9:1 on white), so there the ring takes the action blue (5.1:1 on the section background,
+   5.8:1 on white). */
+.sec:not(.dark) :focus-visible {
+  outline-color: var(--action);
+}
+
 .wrap {
   max-width: 1160px;
   margin: 0 auto;
@@ -1002,6 +1009,52 @@ code {
   flex: none;
 }
 
+.defence-card .jc-top {
+  align-items: flex-start;
+}
+
+.dc-head {
+  min-width: 0;
+  padding-top: 6px;
+}
+
+/* The fixed line: every status in the card comes from an internal check, not an external test. */
+.dc-note {
+  margin-top: 1px;
+  color: var(--on-ink-soft);
+  font-size: 11.5px;
+  line-height: 15px;
+}
+
+/* The scrolling part of the card. It takes what the header and the controls leave, so the card never
+   grows past its height cap; the cue "More below" stands while the text goes on under its edge. */
+.dc-scroll {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dc-more {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 12px;
+  border: 1px solid rgb(242 178 51 / 0.75);
+  border-radius: 999px;
+  background: var(--ink-950);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.45);
+  color: var(--amber-hi);
+  font: 600 12px/18px var(--font-body);
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
 .dc-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -1137,14 +1190,8 @@ code {
   color: var(--on-ink-soft);
 }
 
-/* The card follows the animation once: the defence appears when the shield flashes, the proof after it.
-   Later loops only move the accent. Nothing is dimmed without the 3D model or with reduced motion. */
-.defence-card[data-seen='0'] .df,
-.defence-card[data-seen='1'] .df-p,
-.defence-card[data-seen='1'] .df-l {
-  opacity: 0.4;
-}
-
+/* The card marks the row the animation is at (app.js, onDefencePhase): the defence when the shield
+   flashes, the proof after it. No row is ever dimmed, so every row keeps its full contrast. */
 .defence-card[data-phase='1'] .df-d,
 .defence-card[data-phase='2'] .df-p {
   border-left-color: #4be3c5;
@@ -1299,6 +1346,30 @@ code {
 .hero.no-3d .defence-card {
   max-height: min(52vh, 460px);
   max-height: min(52svh, 460px);
+}
+
+/* While the Defence mode is open, its card is fixed to the bottom of the screen: the diagram scrolls
+   under it and app.js (markFallback) brings the block where the attack is stopped into the free part
+   above the card. The card steps aside while the reader is below the diagram, in the
+   one-pager (class "away", set by app.js). The card is opaque here, because the light one-pager can
+   pass under it, and it takes the place of the "Defence" button: its own × closes the mode. */
+.hero.no-3d.defending .hud {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 40;
+}
+
+.hero.no-3d.defending .controls {
+  visibility: hidden;
+}
+
+.hero.no-3d.defending .defence-card {
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  background: rgb(7 18 42);
+}
+
+.hero.no-3d.defending.away .hud {
+  visibility: hidden;
 }
 
 .fallback-svg a {

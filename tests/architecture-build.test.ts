@@ -10,9 +10,12 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { type Browser, chromium, type Page } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EXAMPLE_BRAND, makePng, writePack } from './helpers/cobrand-pack';
 
@@ -27,7 +30,11 @@ import { EXAMPLE_BRAND, makePng, writePack } from './helpers/cobrand-pack';
 //   commit, the source list); every source points into the repository;
 // - the Defence mode and the section "How it is protected" say only what the security check recorded:
 //   every defence has a source and one of three statuses, a partial one states its limit, the numbers
-//   shown are the numbers of content.mjs, and all of it is in the page without JavaScript;
+//   shown are the numbers of content.mjs, and all of it is in the page without JavaScript; a proven or
+//   partial defence lights only built blocks, and no text claims a log that nobody can change unnoticed
+//   while a high finding is open;
+// - in a browser (local check, skipped without Chromium) the Defence card shows what is still open on a
+//   360 px phone without a scroll, and without WebGL it stays on the screen beside the attacked block;
 // - the response headers allow no inline style and switch off camera, microphone, geolocation and payment;
 // - no home paths, bidi controls or the private brand name end up in the output, and the co-brand
 //   lockup appears only with a pack (fictional "Example Holding" here, CLAUDE.md rule 6).
@@ -148,7 +155,7 @@ interface Security {
 interface Content {
   meta: { defaultLang: string; asOf: string; langs: string[] };
   sources: Source[];
-  nodes: { id: string }[];
+  nodes: { id: string; status: string }[];
   charts: Tagged[];
   kpis: Tagged[];
   ui: Record<string, string[]>;
@@ -695,6 +702,38 @@ describe('plain build (no brand pack)', () => {
     }
   });
 
+  it('claims no log that nobody can change unnoticed while a high finding is open', async () => {
+    // The record's high finding (DL-F01) is that whoever runs the server can rewrite the log with its
+    // witness and the checker still answers "verified". Until it is closed, the page may say only what
+    // is built: changes by the application and by ordinary users are detected.
+    if (!content.security.openItems.some((o) => o.severity === 'high')) return;
+    const { strings, what } = await importModule<{ strings: unknown; what: unknown }>('strings.mjs');
+    const text = `${JSON.stringify([content, strings, what])}\n${plainText(html)}`;
+    const absolute = [
+      /nobody can (?:change|alter|edit|rewrite)\b[^."]*\bunnoticed/i,
+      /\bany (?:change|edit) (?:shows up|is caught)/i,
+      /никто не может[^."]*незаметно/i,
+      /нельзя незаметно (?:изменить|переписать)/i,
+      /білдірмей өзгертуге болмайтын/i,
+      /ешкім[^."]*білдірмей/i,
+    ];
+    expect(absolute.filter((re) => re.test(text)).map(String)).toEqual([]);
+  });
+
+  it('lights only built blocks in a defence that is proven or holds in part', () => {
+    // A planned or unfinished block next to a "Proven by test" or "Holds in part" shield would show
+    // something that does not exist yet as part of a working defence.
+    const status = new Map(content.nodes.map((n) => [n.id, n.status]));
+    const wrong = content.security.defences.flatMap((d) =>
+      d.status === 'not_built'
+        ? []
+        : [...d.nodeIds, d.from]
+            .filter((id) => id !== 'outside' && status.get(id) !== 'built')
+            .map((id) => `${d.id}: ${id} is ${status.get(id)}`),
+    );
+    expect(wrong).toEqual([]);
+  });
+
   it('has no home paths, bidi controls or byte-order marks in its own files', () => {
     expect(lineHits(out, OWN, HOME_PATH)).toEqual([]);
     expect(lineHits(out, OWN, BIDI_OR_BOM)).toEqual([]);
@@ -713,6 +752,213 @@ describe('plain build (no brand pack)', () => {
     expect(html).toMatch(/<link rel="icon" href="data:image\/svg\+xml;base64,/);
     expect(read(out, 'strings.js')).not.toMatch(/"brand\w*":/);
   });
+});
+
+// --- The Defence card in a browser (local check) ------------------------------------------------------------
+// On a phone the card must show what is still open without a scroll, and without WebGL it must stay on the
+// screen and leave the block where the attack is stopped visible. This needs Playwright's Chromium
+// (`pnpm exec playwright install chromium`) or TEMA_TEST_CHROMIUM pointing at another Chromium build; where
+// neither exists, as in CI's unit-test job, the block is skipped.
+
+function chromiumBinary(): string | null {
+  const own = chromium.executablePath();
+  if (existsSync(own)) return own;
+  const other = process.env.TEMA_TEST_CHROMIUM;
+  return other && existsSync(other) ? other : null;
+}
+const CHROMIUM = chromiumBinary();
+
+/** Serves a build folder with the headers of its vercel.json (the page's own CSP included). */
+function serve(dir: string): Promise<{ url: string; close: () => void }> {
+  const rules =
+    (
+      JSON.parse(read(dir, 'vercel.json')) as {
+        headers?: { source: string; headers: { key: string; value: string }[] }[];
+      }
+    ).headers ?? [];
+  const types: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript',
+    '.css': 'text/css',
+    '.json': 'application/json',
+    '.svg': 'image/svg+xml',
+    '.woff2': 'font/woff2',
+    '.png': 'image/png',
+    '.txt': 'text/plain',
+  };
+  const server = createServer((req, res) => {
+    const name = decodeURIComponent(new URL(req.url ?? '/', 'http://page').pathname);
+    const file = path.join(dir, name.endsWith('/') ? `${name}index.html` : name);
+    if (!file.startsWith(dir + path.sep) || !existsSync(file) || !statSync(file).isFile()) {
+      res.writeHead(404).end();
+      return;
+    }
+    for (const r of rules) {
+      if (new RegExp(`^${r.source.replace(/\(\.\*\)/g, '.*')}$`).test(name)) {
+        for (const h of r.headers) res.setHeader(h.key, h.value);
+      }
+    }
+    res.setHeader('Content-Type', types[path.extname(file)] ?? 'application/octet-stream');
+    res.end(readFileSync(file));
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo;
+      resolve({ url: `http://127.0.0.1:${port}`, close: () => server.close() });
+    });
+  });
+}
+
+interface CardState {
+  step: string;
+  no3d: boolean;
+  cardTop: number;
+  cardBottom: number;
+  viewport: number;
+  /** Pixels of the "Still open" row inside the visible part of the card; null without a limit. */
+  limitShown: number | null;
+  scrolls: boolean;
+  cue: boolean;
+  play: string;
+  target: { top: number; bottom: number; underCard: boolean } | null;
+}
+
+/** Opens the Defence mode and reads the card at each of its steps. */
+async function stepThrough(page: Page, touch: boolean, count: number): Promise<CardState[]> {
+  const press = (sel: string) => (touch ? page.locator(sel).tap() : page.locator(sel).click());
+  const states: CardState[] = [];
+  await press('#defence-btn');
+  for (let i = 0; i < count; i += 1) {
+    if (i > 0) await press('#dc-next');
+    // Let the layout and any scroll of the page settle.
+    await page.waitForTimeout(150);
+    states.push(
+      await page.evaluate(() => {
+        const box = (sel: string) => document.querySelector(sel)?.getBoundingClientRect() ?? null;
+        const card = box('#dcard') as DOMRect;
+        const body = box('#dc-body') as DOMRect;
+        const limit = box('#dc-body .df-l');
+        const at = box('#fallback-svg a.fb-at');
+        const scroller = document.querySelector('#dc-body') as HTMLElement;
+        const top = Math.max(body.top, card.top, 0);
+        const bottom = Math.min(body.bottom, card.bottom, innerHeight);
+        return {
+          step: document.querySelector('#dc-step')?.textContent ?? '',
+          no3d: document.querySelector('.hero')?.classList.contains('no-3d') ?? false,
+          cardTop: card.top,
+          cardBottom: card.bottom,
+          viewport: innerHeight,
+          limitShown: limit ? Math.max(0, Math.min(limit.bottom, bottom) - Math.max(limit.top, top)) : null,
+          scrolls: scroller.scrollHeight > scroller.clientHeight + 8,
+          cue: !(document.querySelector('#dc-more') as HTMLElement).hidden,
+          play: document.querySelector('#dc-play')?.getAttribute('aria-label') ?? '',
+          target: at && {
+            top: at.top,
+            bottom: at.bottom,
+            underCard: !(
+              at.right <= card.left ||
+              at.left >= card.right ||
+              at.bottom <= card.top ||
+              at.top >= card.bottom
+            ),
+          },
+        };
+      }),
+    );
+  }
+  return states;
+}
+
+describe.skipIf(!CHROMIUM)('the Defence card in a browser (local check)', () => {
+  const out = outDir();
+  const LIMIT_LINE = 34; // the "Still open" label and the first line of its text
+  let site: { url: string; close: () => void };
+  let withGl: Browser;
+  let withoutGl: Browser;
+  let playLabel: Record<string, string>;
+  const errors: string[] = [];
+  let defences = 0;
+
+  beforeAll(async () => {
+    expect(build(out).status).toBe(0);
+    site = await serve(out);
+    const executablePath = CHROMIUM ?? undefined;
+    withGl = await chromium.launch({
+      executablePath,
+      args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+    });
+    withoutGl = await chromium.launch({ executablePath, args: ['--disable-gpu', '--disable-3d-apis'] });
+    const { strings } = await importModule<{ strings: { playDefence: Text3 } }>('strings.mjs');
+    const [en, ru, kk] = strings.playDefence;
+    playLabel = { en, ru, kk };
+    defences = (await importModule<Content>('content.mjs')).security.defences.length;
+  }, 120_000);
+
+  afterAll(async () => {
+    await withGl?.close();
+    await withoutGl?.close();
+    site?.close();
+  });
+
+  async function open(browser: Browser, width: number, height: number, lang: string, reduce = false) {
+    const touch = width < 600;
+    const context = await browser.newContext({
+      viewport: { width, height },
+      hasTouch: touch,
+      isMobile: touch,
+      reducedMotion: reduce ? 'reduce' : 'no-preference',
+    });
+    const page = await context.newPage();
+    const where = `${width}x${height} ${lang}`;
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(`${where}: ${m.text()}`);
+    });
+    page.on('pageerror', (e) => errors.push(`${where}: ${e.message}`));
+    await page.goto(`${site.url}/?lang=${lang}`, { waitUntil: 'networkidle' });
+    return { page, touch, close: () => context.close() };
+  }
+
+  it('shows what is still open on a 360 × 740 phone without a scroll, in every language', async () => {
+    for (const lang of ['ru', 'kk', 'en']) {
+      const { page, touch, close } = await open(withGl, 360, 740, lang);
+      const states = await stepThrough(page, touch, defences);
+      await close();
+      for (const s of states) {
+        const at = `${lang} ${s.step}`;
+        if (s.limitShown !== null) expect(s.limitShown, at).toBeGreaterThanOrEqual(LIMIT_LINE);
+        expect(s.cardTop, at).toBeGreaterThanOrEqual(0);
+        expect(s.cardBottom, at).toBeLessThanOrEqual(s.viewport);
+        // Where the text goes on under the edge of the card, the cue "More below" says so.
+        if (s.scrolls) expect(s.cue, at).toBe(true);
+        expect(s.play, at).toBe(playLabel[lang]);
+      }
+    }
+    expect(errors).toEqual([]);
+  }, 120_000);
+
+  it('keeps the card on the screen and the attacked block above it without WebGL', async () => {
+    for (const [width, height] of [
+      [360, 740],
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      const { page, touch, close } = await open(withoutGl, width, height, 'ru', true);
+      const states = await stepThrough(page, touch, defences);
+      await close();
+      for (const s of states) {
+        const at = `${width}x${height} ${s.step}`;
+        expect(s.no3d, at).toBe(true);
+        expect(s.cardTop, at).toBeGreaterThanOrEqual(0);
+        expect(s.cardBottom, at).toBeLessThanOrEqual(s.viewport);
+        if (s.limitShown !== null) expect(s.limitShown, at).toBeGreaterThanOrEqual(LIMIT_LINE);
+        expect(s.target, at).not.toBeNull();
+        expect(s.target?.top, at).toBeGreaterThanOrEqual(0);
+        expect(s.target?.bottom, at).toBeLessThanOrEqual(s.viewport);
+        expect(s.target?.underCard, at).toBe(false);
+      }
+    }
+    expect(errors).toEqual([]);
+  }, 120_000);
 });
 
 // --- Co-branded build ----------------------------------------------------------------------------------------
