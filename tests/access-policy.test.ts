@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ACTIONS,
-  type Action,
+  ROLE_ACTIONS as ACTIONS,
+  type RoleAction as Action,
   actingRole,
   authorize,
   can,

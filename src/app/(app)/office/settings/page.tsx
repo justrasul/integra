@@ -14,7 +14,8 @@ import {
   getEffectiveSettings,
   listSettingsVersions,
   NOTE_MAX_LENGTH,
-  type Settings,
+  proposalFrom,
+  type ReadableSettings,
 } from '@/modules/config';
 import { formatMoney, formatNumber, loadMessages } from '@/modules/i18n';
 import { db } from '@/platform/db';
@@ -50,7 +51,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-async function SettingsDocument({ content, locale }: { content: Settings; locale: string }) {
+async function SettingsDocument({ content, locale }: { content: ReadableSettings; locale: string }) {
   const t = await getTranslations('settings.document');
   const to = await getTranslations('office');
   const duration = (d: { value: number; unit: DurationUnit }) => to(`units.${d.unit}`, { count: d.value });
@@ -236,7 +237,7 @@ export default async function SettingsPage() {
                 {t('propose.title')}
               </h2>
               <ProposeForm
-                content={JSON.stringify(effective.content, null, 2)}
+                content={JSON.stringify(proposalFrom(effective.stored), null, 2)}
                 noteMaxLength={NOTE_MAX_LENGTH}
               />
             </section>

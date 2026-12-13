@@ -7,7 +7,16 @@ import { registerDefaultLocaleSource } from '@/modules/i18n';
 import { db as appDb, type Db, type Executor, sql, type Tx, withActor } from '@/platform/db';
 import { ConflictError, DomainError } from '@/platform/errors';
 import { actingRole, actorContext, assertId, holdingId, isUniqueViolation } from './context';
-import { DRAFT_SETTINGS_V1, type Settings, settingsSchema } from './settings-schema';
+import { AI_TASK_CODES, type AiTaskCode, HOLDING_ONLY_SWITCHES } from './settings-keys';
+import {
+  DRAFT_SETTINGS_V2,
+  type ReadableSettings,
+  type Settings,
+  type SettingsV2,
+  settingsSchema,
+  settingsV2Schema,
+  upgradeSettings,
+} from './settings-schema';
 import { parseInput } from './validation';
 
 // Versioned settings (DATA_MODEL "ConfigVersion"): every change is a new insert-only version that takes
@@ -27,7 +36,28 @@ export interface EffectiveSettings {
   companyId: string | null;
   /** `draft` until a version has been approved: every value is still "draft — to be approved". */
   status: 'approved' | 'draft';
-  content: Settings;
+  /** The document as stored (schema version 1 or 2); never rewritten. */
+  stored: Settings;
+  /**
+   * The stored document read as schema version 2 (upgradeSettings): a key a version 1 document lacks
+   * reads as its safe default, and a key with no safe default is missing.
+   */
+  content: ReadableSettings;
+}
+
+/**
+ * The AI switches in force (tema.ai_switches()): read only from the highest approved holding-wide
+ * settings version, each already combined with `ai.enabled`. Everything is off while no holding-wide
+ * version is approved; a company-level version never counts.
+ */
+export interface AiSwitches {
+  /** The approved holding-wide version they come from; null when none is approved. */
+  versionId: string | null;
+  aiEnabled: boolean;
+  foreignPathEnabled: boolean;
+  evalsLiveEnabled: boolean;
+  machineTranslationEnabled: boolean;
+  tasks: Record<AiTaskCode, boolean>;
 }
 
 export interface SettingsVersion {
@@ -112,21 +142,85 @@ export async function getEffectiveSettings(
       version: 0,
       companyId: null,
       status: 'draft',
-      content: structuredClone(DRAFT_SETTINGS_V1),
+      stored: structuredClone(DRAFT_SETTINGS_V2),
+      content: structuredClone(DRAFT_SETTINGS_V2),
     };
   }
+  const stored = settingsSchema.parse(row.content);
   return {
     versionId: row.config_version_id,
     version: row.version,
     companyId: row.company_id,
     status: row.approved ? 'approved' : 'draft',
-    content: settingsSchema.parse(row.content),
+    stored,
+    content: upgradeSettings(stored),
+  };
+}
+
+/** The AI switches in force for the whole holding (see AiSwitches). Works with or without an actor. */
+export async function getAiSwitches(db: Executor): Promise<AiSwitches> {
+  const r = await sql<{
+    config_version_id: string | null;
+    ai_enabled: boolean;
+    foreign_enabled: boolean;
+    evals_live_enabled: boolean;
+    machine_translation_enabled: boolean;
+    tasks: Record<string, unknown>;
+  }>`select * from tema.ai_switches()`.execute(db);
+  const row = r.rows[0];
+  if (!row) throw new Error('tema.ai_switches() returned no row');
+  // Fail closed: a task the database does not report as exactly true is off.
+  const tasks = Object.fromEntries(AI_TASK_CODES.map((code) => [code, row.tasks[code] === true])) as Record<
+    AiTaskCode,
+    boolean
+  >;
+  return {
+    versionId: row.config_version_id,
+    aiEnabled: row.ai_enabled === true,
+    foreignPathEnabled: row.foreign_enabled === true,
+    evalsLiveEnabled: row.evals_live_enabled === true,
+    machineTranslationEnabled: row.machine_translation_enabled === true,
+    tasks,
   };
 }
 
 /**
+ * No model has passed a live evaluation: no report can be accepted before slice 1.7 adds
+ * tema.eval_runs and the production gate (docs/plans/stage-1.md §G.5). Until a person accepts one, no
+ * settings version that switches the foreign path on is stored or approved, so the screen's "the
+ * foreign path cannot be switched on" holds in every deployment, not only in production.
+ */
+export function foreignPathLocked(): boolean {
+  return true;
+}
+
+function switchAt(content: unknown, key: string): unknown {
+  let node = content;
+  for (const part of key.split('.')) {
+    if (typeof node !== 'object' || node === null) return undefined;
+    node = (node as Record<string, unknown>)[part];
+  }
+  return node;
+}
+
+/**
+ * Rules a settings document must meet besides its shape: the foreign path stays off while it is
+ * locked, and a company-level version cannot switch on a holding-only switch (the database refuses it
+ * too: trigger tema.config_versions_holding_only).
+ */
+function assertSwitchRules(content: unknown, companyId: string | null): void {
+  if (foreignPathLocked() && switchAt(content, 'ai.foreignPath.enabled') === true) {
+    throw new DomainError('errors.config.foreign_path_locked');
+  }
+  if (companyId !== null && HOLDING_ONLY_SWITCHES.some((key) => switchAt(content, key) === true)) {
+    throw new DomainError('errors.config.holding_only');
+  }
+}
+
+/**
  * Stores `content` as the next version for the holding (or one company and its subsidiaries) and logs
- * `config.proposed`. The note is kept with the version, never copied into the audit log.
+ * `config.proposed`. The note is kept with the version, never copied into the audit log. A proposal is
+ * always schema version 2: stored version 1 documents stay as they are, and no new one is written.
  */
 export async function proposeSettings(
   db: Db,
@@ -135,7 +229,7 @@ export async function proposeSettings(
   note: string,
   opts: { companyId?: string } = {},
 ): Promise<SettingsVersion> {
-  const settings = parseInput(settingsSchema, content);
+  const settings: SettingsV2 = parseInput(settingsV2Schema, content);
   const text = parseInput(noteInput, note);
   if (opts.companyId !== undefined) assertId(opts.companyId);
   return withActor(db, actorContext(actor), async (tx) => {
@@ -144,6 +238,7 @@ export async function proposeSettings(
     const companyId = opts.companyId === undefined || opts.companyId === holding ? null : opts.companyId;
     const authorisedFor = companyId ?? holding;
     authorize(actor, 'config.propose', { companyId: authorisedFor });
+    assertSwitchRules(settings, companyId);
     const inserted = await tx
       .insertInto('tema.config_versions')
       .values({
@@ -207,6 +302,7 @@ export async function approveSettings(db: Db, actor: Actor, versionId: string): 
     const approvedUpTo = newest.rows[0]?.version ?? 0;
     if (approvedUpTo > version.version) throw new DomainError('errors.config.superseded');
     if (!settingsSchema.safeParse(version.content).success) throw new DomainError('errors.config.invalid');
+    assertSwitchRules(version.content, version.company_id);
 
     await tx
       .insertInto('tema.config_approvals')

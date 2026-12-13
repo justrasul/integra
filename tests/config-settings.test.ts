@@ -6,11 +6,13 @@ import {
   approveSettings,
   ConfigValidationError,
   DRAFT_SETTINGS_V1,
+  DRAFT_SETTINGS_V2,
   getEffectiveSettings,
   listSettingsVersions,
   proposeSettings,
-  type Settings,
+  type SettingsV2,
   settingsSchema,
+  upgradeSettings,
 } from '../src/modules/config';
 import { withActor } from '../src/platform/db';
 import { uuidv7 } from '../src/platform/ids';
@@ -33,8 +35,8 @@ const v = { baseline: '', holding2: '', a1: '' };
 const expectDomain = (code: string) => expect.objectContaining({ code });
 
 /** The draft with the band thresholds changed: a fictional proposal. */
-function withBands(flying: number, workable: number, raw: number): Settings {
-  const next = structuredClone(DRAFT_SETTINGS_V1);
+function withBands(flying: number, workable: number, raw: number): SettingsV2 {
+  const next = structuredClone(DRAFT_SETTINGS_V2);
   next.temaMeter.bands = { flying, workable, raw };
   return next;
 }
@@ -77,17 +79,20 @@ afterAll(async () => {
 describe('settings', () => {
   it('ships a draft that fits the schema and applies it while nothing is stored', async () => {
     expect(settingsSchema.safeParse(DRAFT_SETTINGS_V1).success).toBe(true);
+    expect(settingsSchema.safeParse(DRAFT_SETTINGS_V2).success).toBe(true);
     const effective = await getEffectiveSettings(t.app);
     expect(effective).toEqual({
       versionId: null,
       version: 0,
       companyId: null,
       status: 'draft',
-      content: DRAFT_SETTINGS_V1,
+      stored: DRAFT_SETTINGS_V2,
+      content: DRAFT_SETTINGS_V2,
     });
     // A copy: a caller that changes it does not change the shipped draft.
     effective.content.temaMeter.bands.flying = 99;
-    expect(DRAFT_SETTINGS_V1.temaMeter.bands.flying).toBe(75);
+    effective.stored.temaMeter.bands.flying = 98;
+    expect(DRAFT_SETTINGS_V2.temaMeter.bands.flying).toBe(75);
   });
 
   it('treats the stored first holding-wide version as the draft in force until something is approved', async () => {
@@ -107,7 +112,10 @@ describe('settings', () => {
     v.baseline = row.id;
     const effective = await getEffectiveSettings(t.app);
     expect(effective).toMatchObject({ versionId: v.baseline, version: 1, companyId: null, status: 'draft' });
-    expect(effective.content).toEqual(DRAFT_SETTINGS_V1);
+    // Stored as schema version 1 and read as version 2 with the safe defaults.
+    expect(effective.stored).toEqual(DRAFT_SETTINGS_V1);
+    expect(effective.content).toEqual(upgradeSettings(DRAFT_SETTINGS_V1));
+    expect(effective.content.ai.enabled).toBe(false);
     // A company with nothing of its own falls back to the holding.
     expect((await getEffectiveSettings(t.app, { companyId: c.a1 })).versionId).toBe(v.baseline);
   });
@@ -125,8 +133,16 @@ describe('settings', () => {
         { path: 'temaMeter.bands', code: 'errors.field.invalid_format', values: {} },
       ]),
     );
-    await expect(proposeSettings(t.app, officeHolding, DRAFT_SETTINGS_V1, '   ')).rejects.toBeInstanceOf(
+    await expect(proposeSettings(t.app, officeHolding, DRAFT_SETTINGS_V2, '   ')).rejects.toBeInstanceOf(
       ConfigValidationError,
+    );
+    // A new proposal is always schema version 2: no new version 1 document is written.
+    const v1 = await proposeSettings(t.app, officeHolding, DRAFT_SETTINGS_V1, 'old shape').catch(
+      (e: unknown) => e,
+    );
+    expect(v1).toBeInstanceOf(ConfigValidationError);
+    expect((v1 as ConfigValidationError).issues).toContainEqual(
+      expect.objectContaining({ path: 'schemaVersion' }),
     );
     expect(await settingsRows()).toEqual(before);
   });

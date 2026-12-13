@@ -1,4 +1,4 @@
-import { type Action, rolesFor } from '@/modules/access/policy';
+import { type RoleAction, rolesFor } from '@/modules/access/policy';
 import type { Actor } from '@/modules/access/types';
 import { type ActorContext, type Executor, sql } from '@/platform/db';
 import { DomainError } from '@/platform/errors';
@@ -20,7 +20,7 @@ export async function holdingId(tx: Executor): Promise<string> {
 }
 
 /** The role under which the actor was authorised for `companyId`, as recorded in the audit entry. */
-export function actingRole(actor: Actor, action: Action, companyId: string): RoleCode {
+export function actingRole(actor: Actor, action: RoleAction, companyId: string): RoleCode {
   const allowed = rolesFor(action);
   const grant = actor.roles.find((r) => allowed.includes(r.role) && r.scopeCompanyIds.includes(companyId));
   if (!grant) throw new Error(`${action} was authorised without a granting role`);

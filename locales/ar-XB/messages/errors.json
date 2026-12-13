@@ -29,7 +29,9 @@
     "self_approval": "‏‮The‬‏ ‏‮person‬‏ ‏‮who‬‏ ‏‮approves‬‏ ‏‮must‬‏ ‏‮be‬‏ ‏‮someone‬‏ ‏‮other‬‏ ‏‮than‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮who‬‏ ‏‮proposed‬‏ ‏‮the‬‏ ‏‮change.‬‏",
     "already_approved": "‏‮This‬‏ ‏‮version‬‏ ‏‮has‬‏ ‏‮already‬‏ ‏‮been‬‏ ‏‮approved.‬‏",
     "superseded": "‏‮A‬‏ ‏‮newer‬‏ ‏‮version‬‏ ‏‮is‬‏ ‏‮already‬‏ ‏‮approved,‬‏ ‏‮so‬‏ ‏‮this‬‏ ‏‮one‬‏ ‏‮can‬‏ ‏‮no‬‏ ‏‮longer‬‏ ‏‮take‬‏ ‏‮effect.‬‏",
-    "invalid": "‏‮This‬‏ ‏‮version‬‏ ‏‮does‬‏ ‏‮not‬‏ ‏‮match‬‏ ‏‮the‬‏ ‏‮current‬‏ ‏‮settings‬‏ ‏‮format‬‏ ‏‮and‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮approved.‬‏ ‏‮Propose‬‏ ‏‮a‬‏ ‏‮new‬‏ ‏‮version.‬‏"
+    "invalid": "‏‮This‬‏ ‏‮version‬‏ ‏‮does‬‏ ‏‮not‬‏ ‏‮match‬‏ ‏‮the‬‏ ‏‮current‬‏ ‏‮settings‬‏ ‏‮format‬‏ ‏‮and‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮approved.‬‏ ‏‮Propose‬‏ ‏‮a‬‏ ‏‮new‬‏ ‏‮version.‬‏",
+    "foreign_path_locked": "‏‮No‬‏ ‏‮model‬‏ ‏‮has‬‏ ‏‮passed‬‏ ‏‮a‬‏ ‏‮live‬‏ ‏‮evaluation,‬‏ ‏‮so‬‏ ‏‮the‬‏ ‏‮foreign‬‏ ‏‮path‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮switched‬‏ ‏‮on.‬‏ ‏‮Set‬‏ ‏‮ai.foreignPath.enabled‬‏ ‏‮to‬‏ ‏‮false.‬‏",
+    "holding_only": "‏‮Only‬‏ ‏‮a‬‏ ‏‮version‬‏ ‏‮for‬‏ ‏‮the‬‏ ‏‮whole‬‏ ‏‮holding‬‏ ‏‮can‬‏ ‏‮switch‬‏ ‏‮on‬‏ ‏‮AI,‬‏ ‏‮the‬‏ ‏‮foreign‬‏ ‏‮path,‬‏ ‏‮live‬‏ ‏‮evaluations‬‏ ‏‮or‬‏ ‏‮machine‬‏ ‏‮translation.‬‏"
   },
   "auth": {
     "sign_in_required": "‏‮Sign‬‏ ‏‮in‬‏ ‏‮to‬‏ ‏‮continue.‬‏",

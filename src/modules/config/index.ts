@@ -4,7 +4,10 @@
 // Dictionaries: `dictionaries.list(db, actor, 'department', { companyId })`, `.get`, `.create`,
 // `.update(db, actor, kind, id, changes, expectedRevision)`, `.deactivate`, `.reactivate`,
 // `.listRevisions`. Settings: `getEffectiveSettings(db, { companyId })` for any code that needs a
-// threshold, weight or deadline; propose and approve from the settings screen.
+// threshold, weight or deadline (its `content` is the stored document read as schema version 2, with
+// safe defaults for keys a version 1 document lacks); `getAiSwitches(db)` for the AI switches in
+// force, which count only from an approved holding-wide version; propose and approve from the
+// settings screen (proposals are schema version 2).
 // Expected failures are DomainErrors whose code is a key in the `errors` catalog; invalid input is a
 // ConfigValidationError with one issue per field; a stale revision is a ConflictError.
 // Work calendar: `proposeCalendar`, `approveCalendar`, `listCalendarVersions`, and
@@ -37,8 +40,11 @@ export {
 } from './dictionary-kinds';
 export { DURATION_UNITS, type DurationUnit, NAME_MAX_LENGTH } from './fields';
 export {
+  type AiSwitches,
   approveSettings,
   type EffectiveSettings,
+  foreignPathLocked,
+  getAiSwitches,
   getEffectiveSettings,
   listSettingsVersions,
   NOTE_MAX_LENGTH,
@@ -54,5 +60,17 @@ export {
   type SettingKey,
   type SettingKind,
 } from './settings-keys';
-export { DRAFT_SETTINGS_V1, type Settings, settingsSchema } from './settings-schema';
+export {
+  DRAFT_SETTINGS_V1,
+  DRAFT_SETTINGS_V2,
+  proposalFrom,
+  type ReadableSettings,
+  type Settings,
+  type SettingsV1,
+  type SettingsV2,
+  settingsSchema,
+  settingsV1Schema,
+  settingsV2Schema,
+  upgradeSettings,
+} from './settings-schema';
 export { ConfigValidationError, type FieldIssue } from './validation';
