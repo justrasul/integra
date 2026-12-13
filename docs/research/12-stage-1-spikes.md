@@ -56,9 +56,8 @@ which hard-links the verified binary over the placeholder. Checked here with a c
   job does not use `--wait`.
 - The path of the Node.js binary in the distroless `app` image, for an exec-form compose health check
   (plan, slice 1.1 "Compose health check"). Until then the runner-side poll is the check.
-- The path-filter facts of slice 1.1 "CI changes" that only a run on GitHub shows: that GitHub serves a base
-  commit fetched by its SHA, and `pull_request.base.sha` (no pull request is opened from this branch). The
-  documentation facts are checked in "Slice 1.1, Track B" below.
+- `pull_request.base.sha` as the path filter's base: no pull request is opened from this branch, so no run has
+  shown it. The other path-filter facts are checked in "Slice 1.1, Track B" below.
 
 ## Slice 1.1, Track A — database and worker rails
 
@@ -177,6 +176,12 @@ util-linux 2.39.3, Python 3.13.18, uv 0.11.32. These versions are the build cont
   calendar's IANA zone (Node.js 26.15.0, its bundled ICU): `tests/work-calendar.test.ts` checks a fixed
   UTC+5 zone across the local midnight and `Europe/Berlin` across the change to summer time on 2031-03-30
   (Friday 09:00 plus one working day is Monday 09:00 local, 07:00Z).
+
+### On GitHub
+
+| Run | Commit | Result |
+|---|---|---|
+| 49148395348 | `a48cec3` | **Green**, all four jobs. `changes`: `github.event.before` was `973e7be`, the branch head before this push of two commits; GitHub served that base fetched by its SHA at depth 1, the diff listed seven files and the heavy jobs ran ("more than documentation changed"). `check`: 1354 tests, 4 skipped, each declared in `tests/support/here-only.json` (the Chromium block, proved by `e2e`; the two private-pack checks, proved by no job); `requires()` printed the reason for each. `e2e`: Playwright 16 tests, 0 skipped; the architecture page's Vitest file 28 tests, 1 skipped (private pack), so the Chromium block ran there. `compose-smoke` green with the adapter variables in `compose.yaml` |
 
 ### Not verified
 
