@@ -34,6 +34,7 @@ Evidence: `docs/research/06-internationalisation.md`. Decision: `docs/adr/0009-i
 ```
 - [ ] 1. Add the key to the English catalog with a description for translators
 - [ ] 2. Add reviewed Russian and Kazakh texts; mark review state in the sidecar file
+  (write Russian texts in the information style of the `infostyle` skill, within its "Project overrides")
 - [ ] 3. Run the i18n lint (missing keys, placeholder parity, ICU syntax, untranslated copies)
 - [ ] 4. Check the screen in the pseudo-locale (text 40 % longer) and one right-to-left locale
 - [ ] 5. If the message is sent outside the messenger's 24-hour window, add or update the template (whatsapp-cloud-api skill)

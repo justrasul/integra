@@ -59,7 +59,9 @@ Stage 0 is built and CI passes on it, review fixes included (commit `97e12a4`). 
 
 Project skills in `.claude/skills/`: `owner-report-ru`, `kz-data-compliance`, `tema-meter-evals`,
 `audit-log`, `db-migrations`, `i18n-workflow`, `stt-multilingual`, `whatsapp-cloud-api`,
-`mobile-dashboard-ux`. Load the matching skill before working in its area.
+`mobile-dashboard-ux`, `infostyle` (third-party, pinned; see its `UPSTREAM.md`). Load the matching skill before working in
+its area. Every Russian text we write (owner reports, `docs/ru/`, Russian strings) goes through `infostyle` and its
+"Project overrides" section.
 
 ## Planned module layout (Stage 0 onwards)
 

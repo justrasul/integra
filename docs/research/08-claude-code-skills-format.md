@@ -192,6 +192,15 @@ claude plugin install typescript-lsp@claude-plugins-official --scope project   #
 
 Recommended baseline for this repo (proposed — pending owner approval): `skill-creator`, `typescript-lsp`, `frontend-design`, `security-guidance` from `claude-plugins-official` at project scope; `document-skills` from `anthropic-agent-skills`; everything else on demand. Project-specific procedures are written as our own skills in `.claude/skills/`.
 
+### 7.3 Third-party skills installed in this repository
+
+| Skill | Source and pin | Licence | Reviewed | Form |
+|---|---|---|---|---|
+| `infostyle` (edits Russian text in the information style) | `github.com/artgas1/infostyle-skill`, commit `623322d47ddf0bf10dc1208ed6de0d64856d4a38` (1.1.0) | MIT | 2026-12-13, all files read; no hooks, tools or scripts | Vendored copy in `.claude/skills/infostyle/` with `UPSTREAM.md` (checksums and two local changes) |
+
+A vendored copy at a pinned commit is used instead of a marketplace reference: the content cannot change under us, and the
+review covers exactly what loads.
+
 ## 8. Ready-to-copy SKILL.md template
 
 Path: `.claude/skills/<skill-name>/SKILL.md`. The frontmatter uses only fields verified in section 2; the first two satisfy the portable spec, the commented ones are Claude Code-only.

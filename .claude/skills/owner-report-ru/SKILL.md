@@ -27,6 +27,8 @@ produced in the repository is English; everything said to the owner is Russian.
 - Keep it short enough to read on a phone: no more than about 250 words unless the owner asks for detail.
 - Address the owner as «вы». No flattery, no filler, no emoji.
 - If something failed, lead with it.
+- Before sending, edit the Russian text with the `infostyle` skill (steps 3, 4 and 6, silently, as its "Project overrides"
+  section says): no stop words, clichés or officialese; every claim backed by a fact or a number that has a source.
 
 ## Keeping docs/ru/OBZOR.md current
 
