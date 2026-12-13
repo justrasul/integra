@@ -229,6 +229,9 @@ export async function proposeSettings(
   note: string,
   opts: { companyId?: string } = {},
 ): Promise<SettingsVersion> {
+  // Role gate before validation, so a person without the role learns nothing about the document's
+  // fields from the error (security check WEB-F09); the company is checked again below.
+  authorize(actor, 'config.propose');
   const settings: SettingsV2 = parseInput(settingsV2Schema, content);
   const text = parseInput(noteInput, note);
   if (opts.companyId !== undefined) assertId(opts.companyId);

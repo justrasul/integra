@@ -21,5 +21,20 @@
   "errors.access.code_locked": "A code is locked automatically after repeated wrong codes; the lock ends by itself.",
   "errors.access.level_too_high": "Confidentiality level: how secret the proposals are that a person may see (levels 1 to 3).",
   "office.sla.escalation": "A deadline followed by the role a late topic escalates to, e.g. \"3 working days → Chief of staff\". The arrow points in reading direction; keep it, and turn it round in right-to-left scripts.",
-  "settings.document.temaMeter.trackRecordPending": "Shown under the track-record weight while the owner has not decided between the two rules of the product description (docs/OWNER_DECISIONS.md, open questions of 2026-12-12)."
+  "settings.document.temaMeter.trackRecordPending": "Shown under the track-record weight while the owner has not decided between the two rules of the product description (docs/OWNER_DECISIONS.md, open questions of 2026-12-12).",
+  "privacy.nothingAbroad": "Shown while the foreign path is off: no text of a proposal leaves Kazakhstan. A plain statement of fact, not a promise for the future; keep it short.",
+  "office.settings.ai.noLiveEval": "Fixed line of the office settings AI section and the transfers screen. A live evaluation is a quality check of a model on fictional cases; the foreign path is sending redacted text to a model abroad. Keep both parts: the fact, then what it blocks.",
+  "office.settings.ai.inForceHint": "Explains why a switch in a proposal or in a company's version does not show as on: only an approved version for the whole holding counts.",
+  "office.settings.ai.on": "State of a switch, shown in a small badge.",
+  "office.settings.ai.off": "State of a switch, shown in a small badge.",
+  "office.settings.upgraded": "Shown when the settings in force were saved in the older format. Safe values: AI off, new limits at their lowest (no voice notes, no uploads), periods not set.",
+  "office.settings.limits.ocrMinCharsPerPage": "Row label; the value after it is a number of characters. A page with fewer characters than this is treated as a scan and recognised.",
+  "office.settings.limits.rescanWindowDays": "Row label; the value after it is a number of days, or the text for \"not set\".",
+  "office.settings.limits.orphanGraceHours": "Row label; the value after it is a number of hours, or the text for \"not set\".",
+  "office.settings.scoring.trackRecordNeutralLevel": "The track-record criterion has no history to use before Stage 4, so every author gets the same neutral level.",
+  "office.retention.unset": "Warning strip. The holding's lawyers have not set how long raw voice recordings are kept.",
+  "office.retention.keptUntilSet": "Value of a retention row when the lawyers have not set a period: nothing is deleted yet.",
+  "office.calendar.weekday": "ISO weekday number to its name: 1 is Monday, 7 is Sunday. Used in a comma-separated list.",
+  "office.calendar.sourceFictional": "The demo and test calendars use made-up dates. Must say clearly that this is not the official calendar.",
+  "office.calendar.sourceOfficial": "{date} is the date someone last checked the official source."
 }

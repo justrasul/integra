@@ -10,6 +10,7 @@ import ar_XB__demo from '../../../locales/ar-XB/messages/demo.json';
 import ar_XB__errors from '../../../locales/ar-XB/messages/errors.json';
 import ar_XB__nav from '../../../locales/ar-XB/messages/nav.json';
 import ar_XB__office from '../../../locales/ar-XB/messages/office.json';
+import ar_XB__privacy from '../../../locales/ar-XB/messages/privacy.json';
 import ar_XB__settings from '../../../locales/ar-XB/messages/settings.json';
 import en__locale from '../../../locales/en/locale.json';
 import en__audit from '../../../locales/en/messages/audit.json';
@@ -20,6 +21,7 @@ import en__demo from '../../../locales/en/messages/demo.json';
 import en__errors from '../../../locales/en/messages/errors.json';
 import en__nav from '../../../locales/en/messages/nav.json';
 import en__office from '../../../locales/en/messages/office.json';
+import en__privacy from '../../../locales/en/messages/privacy.json';
 import en__settings from '../../../locales/en/messages/settings.json';
 import en_XA__locale from '../../../locales/en-XA/locale.json';
 import en_XA__audit from '../../../locales/en-XA/messages/audit.json';
@@ -30,6 +32,7 @@ import en_XA__demo from '../../../locales/en-XA/messages/demo.json';
 import en_XA__errors from '../../../locales/en-XA/messages/errors.json';
 import en_XA__nav from '../../../locales/en-XA/messages/nav.json';
 import en_XA__office from '../../../locales/en-XA/messages/office.json';
+import en_XA__privacy from '../../../locales/en-XA/messages/privacy.json';
 import en_XA__settings from '../../../locales/en-XA/messages/settings.json';
 import kk__locale from '../../../locales/kk/locale.json';
 import kk__audit from '../../../locales/kk/messages/audit.json';
@@ -40,6 +43,7 @@ import kk__demo from '../../../locales/kk/messages/demo.json';
 import kk__errors from '../../../locales/kk/messages/errors.json';
 import kk__nav from '../../../locales/kk/messages/nav.json';
 import kk__office from '../../../locales/kk/messages/office.json';
+import kk__privacy from '../../../locales/kk/messages/privacy.json';
 import kk__settings from '../../../locales/kk/messages/settings.json';
 import ru__locale from '../../../locales/ru/locale.json';
 import ru__audit from '../../../locales/ru/messages/audit.json';
@@ -50,6 +54,7 @@ import ru__demo from '../../../locales/ru/messages/demo.json';
 import ru__errors from '../../../locales/ru/messages/errors.json';
 import ru__nav from '../../../locales/ru/messages/nav.json';
 import ru__office from '../../../locales/ru/messages/office.json';
+import ru__privacy from '../../../locales/ru/messages/privacy.json';
 import ru__settings from '../../../locales/ru/messages/settings.json';
 
 export const NAMESPACES = [
@@ -61,6 +66,7 @@ export const NAMESPACES = [
   'errors',
   'nav',
   'office',
+  'privacy',
   'settings',
 ] as const;
 
@@ -73,6 +79,7 @@ export const SOURCE_MESSAGES = {
   errors: en__errors,
   nav: en__nav,
   office: en__office,
+  privacy: en__privacy,
   settings: en__settings,
 };
 
@@ -88,6 +95,7 @@ export const LOCALE_FILES = {
       errors: ar_XB__errors,
       nav: ar_XB__nav,
       office: ar_XB__office,
+      privacy: ar_XB__privacy,
       settings: ar_XB__settings,
     },
   },
@@ -102,6 +110,7 @@ export const LOCALE_FILES = {
       errors: en__errors,
       nav: en__nav,
       office: en__office,
+      privacy: en__privacy,
       settings: en__settings,
     },
   },
@@ -116,6 +125,7 @@ export const LOCALE_FILES = {
       errors: en_XA__errors,
       nav: en_XA__nav,
       office: en_XA__office,
+      privacy: en_XA__privacy,
       settings: en_XA__settings,
     },
   },
@@ -130,6 +140,7 @@ export const LOCALE_FILES = {
       errors: kk__errors,
       nav: kk__nav,
       office: kk__office,
+      privacy: kk__privacy,
       settings: kk__settings,
     },
   },
@@ -144,6 +155,7 @@ export const LOCALE_FILES = {
       errors: ru__errors,
       nav: ru__nav,
       office: ru__office,
+      privacy: ru__privacy,
       settings: ru__settings,
     },
   },

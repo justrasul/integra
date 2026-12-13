@@ -65,7 +65,9 @@ for (const { tag, dir } of PSEUDO) {
   });
 }
 
-test('signed-in header and dictionary form fit a 390 px screen in both pseudo-locales', async ({ page }) => {
+test('signed-in header, dictionary form and settings fit a 390 px screen in both pseudo-locales', async ({
+  page,
+}) => {
   await signIn(page, 'protocol_office');
   await expect(page).toHaveURL(/\/home$/);
 
@@ -83,6 +85,19 @@ test('signed-in header and dictionary form fit a 390 px screen in both pseudo-lo
       );
       await expectInsideViewport(page.getByTestId('dictionary-create-form'), `${tag} dictionary form`);
       await expectNoSidewaysOverflow(page, `${tag} /office/dictionaries`);
+
+      await page.goto('/office/settings');
+      await expect(page.getByTestId('settings-nothing-abroad')).toHaveText(
+        message(tag, 'privacy', 'nothingAbroad'),
+      );
+      const sections = page.locator('details[data-testid^="settings-section-"]');
+      const count = await sections.count();
+      for (let i = 0; i < count; i++) {
+        const details = sections.nth(i);
+        if ((await details.getAttribute('open')) === null) await details.locator('summary').first().click();
+        await expect(details).toHaveAttribute('open', '');
+      }
+      await expectNoSidewaysOverflow(page, `${tag} /office/settings`);
       await page.goto('/home');
     });
   }

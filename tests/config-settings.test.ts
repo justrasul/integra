@@ -9,6 +9,7 @@ import {
   DRAFT_SETTINGS_V2,
   getEffectiveSettings,
   listSettingsVersions,
+  proposeCalendar,
   proposeSettings,
   type SettingsV2,
   settingsSchema,
@@ -209,6 +210,25 @@ describe('settings', () => {
     ).rejects.toBeInstanceOf(ForbiddenError);
     await expect(approveSettings(t.app, officeA, v.holding2)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(approveSettings(t.app, topExec, uuidv7())).rejects.toEqual(expectDomain('errors.not_found'));
+  });
+
+  it('refuses a person without the role before it checks the document, naming no field (WEB-F09)', async () => {
+    // Content that would fail the schema: the refusal must still be the no-access one.
+    const invalid = { schemaVersion: 2, temaMeter: 'not an object' };
+    const refusal = await proposeSettings(t.app, curatorA, invalid, 'curator idea').catch((e: unknown) => e);
+    expect(refusal).toBeInstanceOf(ForbiddenError);
+    expect(refusal).not.toBeInstanceOf(ConfigValidationError);
+    const calendarRefusal = await proposeCalendar(
+      t.app,
+      curatorA,
+      { schemaVersion: 7 },
+      'curator idea',
+    ).catch((e: unknown) => e);
+    expect(calendarRefusal).toBeInstanceOf(ForbiddenError);
+    // The role holder still gets the field errors.
+    await expect(proposeSettings(t.app, officeHolding, invalid, 'office idea')).rejects.toBeInstanceOf(
+      ConfigValidationError,
+    );
   });
 
   it('puts a version in force once another person approves it, and logs the approval', async () => {

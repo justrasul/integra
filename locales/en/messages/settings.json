@@ -71,7 +71,6 @@
       "raw": "Raw",
       "notOurs": "Not ours"
     },
-    "maxClarifyingQuestions": "Clarifying questions per submission, at most",
     "quietHours": {
       "title": "Quiet hours",
       "range": "From {from} to {to}",
@@ -86,8 +85,6 @@
       "escalationResponse": "Top executive’s response to an escalation",
       "stuckWithoutUpdate": "A topic in progress counts as stuck after no update for"
     },
-    "audioRetention": "Keep raw audio for",
-    "notSet": "Not set yet",
     "yes": "Yes",
     "no": "No"
   }

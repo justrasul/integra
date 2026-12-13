@@ -92,6 +92,8 @@ export async function proposeCalendar(
   content: unknown,
   note: string,
 ): Promise<CalendarVersion> {
+  // Role gate before validation, as for settings (security check WEB-F09).
+  authorize(actor, 'config.propose');
   const calendar = parseInput(calendarDocumentSchema, content);
   const text = parseInput(noteInput, note);
   return withActor(db, actorContext(actor), async (tx) => {
@@ -191,6 +193,15 @@ export async function listCalendarVersions(db: Db, actor: Actor): Promise<Calend
        order by v.version desc`.execute(tx);
     return r.rows.map(toVersion);
   });
+}
+
+/**
+ * The calendar in force for a person who may read the configuration (the settings screen): the same
+ * answer as getEffectiveCalendar, in the person's own transaction.
+ */
+export async function readEffectiveCalendar(db: Db, actor: Actor): Promise<EffectiveCalendar | null> {
+  authorize(actor, 'config.read');
+  return withActor(db, actorContext(actor), (tx) => getEffectiveCalendar(tx));
 }
 
 /**

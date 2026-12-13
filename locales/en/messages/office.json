@@ -83,5 +83,91 @@
     "empty": "No changes yet.",
     "entry": "Revision {revision, number} · {when}",
     "changedBy": "Changed by {who}"
+  },
+  "settings": {
+    "upgraded": "Version {version, number} was saved before the AI, limits, retention and languages settings existed. Until a newer version is approved, they read as their safe values: AI off, new limits at their lowest, periods not set.",
+    "proposeDraft": "Every value in a proposal is a draft — to be approved until a second person approves the version.",
+    "proposeFromV1": "The proposal below starts from version {version, number} and adds the new settings with their draft values. Check them before sending.",
+    "ai": {
+      "title": "AI",
+      "inForceHint": "Switches count only from an approved version for the whole holding. While AI is off, every task is off too.",
+      "enabled": "AI drafting and assessment",
+      "foreignPath": "Foreign path: redacted text sent to a model abroad",
+      "liveEvals": "Live evaluations on fictional cases",
+      "tasksTitle": "Tasks",
+      "tasks": {
+        "cardExtraction": "Draft the card from the submission",
+        "clarifyingSelection": "Choose clarifying questions",
+        "injectionScreen": "Check content for hidden instructions",
+        "criterionScoring": "Score the criteria",
+        "translation": "Translate content",
+        "stt": "Transcribe voice notes",
+        "ocr": "Recognise text in scans",
+        "embedding": "Compare topics to find duplicates"
+      },
+      "on": "On",
+      "off": "Off",
+      "noLiveEval": "No model has passed a live evaluation — the foreign path cannot be switched on",
+      "foreignOn": "The foreign path is on: redacted text can be sent to a model abroad."
+    },
+    "limits": {
+      "title": "Limits",
+      "maxClarifyingQuestions": "Clarifying questions per submission, at most",
+      "maxAudioSeconds": "Longest voice note",
+      "seconds": "{count, plural, one {# second} other {# seconds}}",
+      "noAudio": "None: voice notes are not accepted",
+      "acceptHigherLevelsManualOnly": "Accept confidential proposals (C2 and above) for manual review only",
+      "ocrMinCharsPerPage": "Recognise a PDF page as an image when it has fewer characters than",
+      "orphanGraceHours": "Delete an upload never attached to a submission after",
+      "orphanGraceUnset": "Not set: nothing is deleted, and a warning is shown",
+      "hours": "{count, plural, one {# hour} other {# hours}}",
+      "rescanWindowDays": "After a virus-database update, re-scan clean files uploaded within",
+      "rescanAll": "Not set: every clean file is re-scanned",
+      "days": "{count, plural, one {# day} other {# days}}"
+    },
+    "languages": {
+      "title": "Languages",
+      "contentLocales": "Languages a proposal may be written in",
+      "machineTranslation": "Machine translation of proposals",
+      "requireHumanCanonicalSummary": "A person writes the English title and summary",
+      "notSet": "Not set"
+    },
+    "scoring": {
+      "runs": "Scoring runs per assessment",
+      "minValidRuns": "Valid runs a score needs",
+      "rubricVersion": "Rubric version",
+      "trackRecordNeutralLevel": "Track-record level for an author with no history",
+      "missing": "Not set: no score is computed until a version sets it"
+    }
+  },
+  "retention": {
+    "title": "Retention",
+    "audioDays": "Keep raw audio for",
+    "unset": "Audio retention not set — legal input pending",
+    "transcriptDays": "Keep transcripts for",
+    "derivedTextDays": "Keep text extracted from files for",
+    "abandonedSubmissionDays": "Keep submissions abandoned before confirmation for",
+    "responseDays": "Answer a data-subject request within",
+    "keptUntilSet": "Not set — kept until the lawyers set a period",
+    "legalPending": "Not set — legal input pending",
+    "days": "{count, plural, one {# day} other {# days}}"
+  },
+  "calendar": {
+    "title": "Work calendar",
+    "version": "Version {version, number}",
+    "empty": "No work calendar yet. Deadlines in working days cannot be counted until a calendar is proposed and approved.",
+    "timeZone": "Dates count in the time zone {timeZone}",
+    "weekend": "Days off every week",
+    "weekday": "{day, select, 1 {Monday} 2 {Tuesday} 3 {Wednesday} 4 {Thursday} 5 {Friday} 6 {Saturday} 7 {Sunday} other {Weekday}}",
+    "daysOff": "Days off on weekdays",
+    "workingDays": "Working days on weekends",
+    "kind": {
+      "public_holiday": "Public holiday",
+      "transferred_day_off": "Transferred day off"
+    },
+    "none": "None",
+    "showDates": "{count, plural, one {Show # date} other {Show # dates}}",
+    "sourceFictional": "Fictional dates for demos and tests, not the official calendar",
+    "sourceOfficial": "Official source, checked on {date}"
   }
 }
