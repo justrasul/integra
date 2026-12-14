@@ -215,3 +215,18 @@ describe('nameIn', () => {
     expect(nameIn(null, 'en')).toBe('');
   });
 });
+
+describe('the names of the content languages', () => {
+  it('name each language in the reader’s catalog, not the reader’s language in each', () => {
+    // A transposed table (each catalog naming its own language in every reader's language) fails here.
+    expect([
+      t('en', 'content.language.en'),
+      t('en', 'content.language.ru'),
+      t('en', 'content.language.kk'),
+    ]).toEqual(['English', 'Russian', 'Kazakh']);
+    expect(t('ru', 'content.language.ru')).toBe('Русский');
+    expect(t('ru', 'content.language.kk')).toBe('Казахский');
+    expect(t('kk', 'content.language.kk')).toBe('Қазақ тілі');
+    expect(t('kk', 'content.language.ru')).toBe('Орыс тілі');
+  });
+});

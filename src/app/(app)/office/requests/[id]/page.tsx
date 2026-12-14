@@ -53,15 +53,14 @@ export default async function RequestPage({ params }: { params: Params }) {
     readDsrResponses(db(), actor, request.responseTextId ? [request.id] : []),
   ]);
   const company = companies.find((c) => c.id === request.companyId);
-  // The reasons a refusal may use (the database checks the same, TD004): active, visible to the person,
-  // holding-wide or of the request's company or one of its parents.
-  const lineage = new Set<string>();
-  for (let at: string | null | undefined = request.companyId; at && !lineage.has(at); ) {
-    lineage.add(at);
-    at = companies.find((c) => c.id === at)?.parentId;
-  }
+  // The reasons a refusal may use: active, visible to the person, and holding-wide or of the request's
+  // own company. The database also accepts a reason of a parent company (TD004), but the person could not
+  // read its name in Cabinet → Privacy (rejection_reasons_app_read follows memberships down, not up), so a
+  // refusal would reach them without its reason; those are left out (plan, slice 1.4 note).
   const reasons = allReasons
-    .filter((r) => r.active && r.visibleToAuthor && (r.companyId === null || lineage.has(r.companyId)))
+    .filter(
+      (r) => r.active && r.visibleToAuthor && (r.companyId === null || r.companyId === request.companyId),
+    )
     .map((r) => ({ id: r.id, name: localizedName(r.name, fmt.locale) }));
   const refusalReason = request.refusalReasonId
     ? allReasons.find((r) => r.id === request.refusalReasonId)

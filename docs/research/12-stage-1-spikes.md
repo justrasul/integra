@@ -750,3 +750,56 @@ is used by code: the number of minor digits of a currency, which turns "15 мл�
 
 - The prefill on real proposals: no cleared real text exists. The phrases of `tests/intake-prefill.test.ts`
   (76 test cases in three languages, with negatives) are fictional.
+
+## Slice 1.3, part B — screens, seed and end-to-end tests (2026-12-14)
+
+Part B adds the author's screens, the cabinet, the read-only routing queue, the refusal of a rights request,
+the web app manifest per locale, the seed topics and the end-to-end tests. No model is called. The plan marks
+one external fact of part B *to verify*: whether Next.js's metadata-file convention for the manifest can vary
+by locale.
+
+### Checked at the source (read 2026-12-14)
+
+- Next.js, "manifest.json" file convention:
+  https://nextjs.org/docs/app/api-reference/file-conventions/metadata/manifest (the site shows "Latest
+  v16.5.1"; the page says "Last updated March 3, 2026"). The copy bundled with the installed `next` 16.5.0
+  (`node_modules/next/dist/docs/app/api-reference/file-conventions/metadata/manifest.md`) has the same text.
+  The file goes "in the **root** of `app` directory", and "`manifest.js` is a special Route Handlers that is
+  cached by default unless it uses a Request-time API or dynamic config option."
+- Next.js, `generateMetadata`, field `manifest` (bundled `functions/generate-metadata.md`, same release):
+  "`manifest` links to a web app manifest. It accepts a URL string or a `URL` instance."
+
+**Result.** The convention gives one manifest route at the root of `app`. Our reading: it can differ by
+locale only by reading the request (a cookie or a header), which makes it uncached and gives one URL a
+different body per reader. The slice keeps the planned route handler: `/manifest/<locale>`
+(`src/app/manifest/[locale]/route.ts`) serves the manifest built from that locale's catalog, one URL per
+locale, and the root layout links the request's one through `generateMetadata`'s `manifest` field. The
+question is closed; no code depends on the metadata-file convention.
+
+### Checked here (build container, Node.js v26.15.0, Playwright 1.65.2, Chromium from /opt/pw-browsers, PostgreSQL 18.7)
+
+| Fact | How it was checked | Result |
+|---|---|---|
+| A Playwright web server can be declared without an address and be ready on a log line | Read `lib/runner/index.js` of `playwright` 1.65.2: `webServerPluginsForConfig` sets a URL only when `port` or `url` is given, and the plugin matches `wait.stdout` (a RegExp) against the collected output; the plugins' setup tasks run one after another, in the order of `webServer` | The worker is the third server, ready on `"msg":"worker started"`, stopped with SIGTERM. It starts after the app server's command has recreated and seeded `tema_e2e` |
+| Project `grep` and `grepInvert` match the file name and the tags as well as the title | `playwright test --list` with a placeholder spec, before the real specs were written | Project `app` runs every spec but `rtl-smoke` and the tests tagged `@pseudo-locale`; project `pseudo-locales` runs `rtl-smoke` and the tagged test of `submit-text` |
+| The worker scores a topic registered during a test | `e2e/submit-text.spec.ts` and `e2e/stage1-demo.spec.ts` wait for the topic page to read stage "Scored" with assessment `not_ai_assessed` and reason `settings_off`, and the log to hold `topic.registered` (author) then `topic.assessed` (system) | Both pass; see "End-to-end run" below |
+| The seed's four texts give the planned card values through the rule prefill | A scratch probe ran `prefill` and `detectLanguage` over the four texts and the demo text of the plan | Amount, currency, date, company and language as `tests/seed.test.ts` pins them; the demo text gives 15 000 000 KZT (1 500 000 000 minor units), 2027-03-31, the mining company, Russian |
+
+### End-to-end run (here, 2026-12-14)
+
+`pnpm e2e:prepare`, then `pnpm e2e` (production build, development server and worker): 25 passed, 1 skipped,
+1.7 minutes. The skipped test is `e2e/cobrand.spec.ts` "a logo the server may not read…": it skips itself when
+the process can read any file, as root can here; CI runs it as an ordinary user. The new tests:
+`e2e/submit-text.spec.ts` (the demo path at 360 px, the C3 refusal, and the `en-XA` path in the `pseudo-locales`
+project), `e2e/stage1-demo.spec.ts`, and the refusal test of `e2e/consent-v3.spec.ts`. The first run failed one
+existing check: `consent-v3` expected no visible field on `/submit`, which now holds the level choice; the
+check now allows the level radios and still refuses a tick.
+
+### Not verified
+
+- Phones and browsers other than Chromium at a 360 px viewport: the tests emulate the width in Chromium only.
+- The `en-XA` check (`untranslatedWords` in `e2e/support/intake.ts`) flags plain ASCII words outside user
+  content; a catalog message that is wrong but non-ASCII (for example a name in the wrong language) passes it.
+  `tests/web-intake.test.ts` pins the language names because such a mistake was found by reading, not by a test.
+- Installing the form as an app: no service worker was built (slice 1.15 note), and no browser's install
+  prompt was tried.

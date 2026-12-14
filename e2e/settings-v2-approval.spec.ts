@@ -5,12 +5,13 @@ import { account } from './support/state';
 import { horizontalOverflow, hydrated, signIn, switchLanguage } from './support/ui';
 
 // Slice 1.1 demo (docs/plans/stage-1.md, slice 1.1 "Demo"), on a phone at 360 px, with two people:
-// the protocol office sees the version 2 settings with every AI switch off, the draft label, "Nothing is
-// sent abroad" and "No model has passed a live evaluation", and proposes version 2; approving its own
-// proposal is refused; the top executive approves it, and the AI switches stay off.
+// the protocol office sees the version 2 settings with every AI switch off, "Nothing is sent abroad" and
+// "No model has passed a live evaluation", and proposes the next version; approving its own proposal is
+// refused; the top executive approves it, and the AI switches stay off.
 //
-// Expects a freshly prepared database (the seed's settings version 1, unapproved), as the other specs
-// do: restart the servers or run `pnpm e2e:prepare` before a second run.
+// Since slice 1.3 the seed puts version 2 in force (proposed by the protocol office, approved by the top
+// executive: the plan's §J.1), so the version proposed here is the next one after the newest, read from
+// the database; before slice 1.3 the seed left version 1 unapproved and this spec proposed version 2.
 
 const PHONE = { width: 360, height: 800 };
 const AI_TASKS = [
@@ -62,24 +63,27 @@ async function openEverySection(page: Page): Promise<void> {
   }
 }
 
-test('the protocol office proposes settings version 2 and the top executive approves it', async ({
+test('the protocol office proposes the next settings version and the top executive approves it', async ({
   page,
   browser,
 }) => {
   await page.setViewportSize(PHONE);
+  const [newest] = await queryE2e<{ version: number }>(
+    `select max(version)::int as version from tema.config_versions where kind = 'settings' and company_id is null`,
+  );
+  const next = (newest?.version ?? 0) + 1;
+  expect(next).toBeGreaterThanOrEqual(3);
 
-  await test.step('the protocol office sees version 2 with every AI switch off, as a draft', async () => {
+  await test.step('the protocol office sees version 2 in force with every AI switch off', async () => {
     await signIn(page, 'protocol_office');
     await page.goto('/office/settings');
-    await expect(page.getByTestId('settings-status')).toHaveText(message('en', 'settings', 'status.draft'));
+    await expect(page.getByTestId('settings-status')).toHaveText(message('en', 'settings', 'status.inForce'));
     await expect(page.getByTestId('settings-section-ai')).toHaveAttribute('open', '');
-    await expect(page.getByTestId('settings-section-ai-draft')).toHaveText(
-      message('en', 'settings', 'draftLabel'),
-    );
+    await expect(page.getByTestId('settings-section-ai-draft')).toHaveCount(0);
     await expectEverySwitchOff(page);
-    // The stored version 1 predates the new settings: they read as their safe values until a newer
-    // version is approved, and the screen says so.
-    await expect(page.getByTestId('settings-upgraded')).toBeVisible();
+    // Version 2 is in force: nothing reads as an upgraded version 1 any more. Its audio retention is
+    // still unset (carried over from version 1: the lawyers have not set it).
+    await expect(page.getByTestId('settings-upgraded')).toHaveCount(0);
     await expect(page.getByTestId('settings-audio-retention-unset')).toHaveText(
       message('en', 'office', 'retention.unset'),
     );
@@ -100,7 +104,7 @@ test('the protocol office proposes settings version 2 and the top executive appr
     await switchLanguage(page, 'en');
   });
 
-  await test.step('it proposes version 2 as prefilled', async () => {
+  await test.step('it proposes the next version as prefilled', async () => {
     const submit = page.getByTestId('settings-propose-submit');
     await hydrated(submit);
     const prefilled = JSON.parse(await page.getByTestId('settings-content').inputValue()) as {
@@ -110,28 +114,32 @@ test('the protocol office proposes settings version 2 and the top executive appr
     expect(prefilled.schemaVersion).toBe(2);
     expect(prefilled.ai.enabled).toBe(false);
     expect(prefilled.ai.foreignPath.enabled).toBe(false);
-    await page.getByTestId('settings-note').fill('Settings version 2 for Stage 1 (e2e)');
+    await page.getByTestId('settings-note').fill(`Settings version ${next} for Stage 1 (e2e)`);
     await submit.click();
     await expect(page.getByTestId('settings-propose-result')).toHaveAttribute('data-status', 'ok');
-    await expect(page.getByTestId('settings-version-2')).toBeVisible();
-    // Proposed, not yet in force.
-    await expect(page.getByTestId('settings-status')).toHaveText(message('en', 'settings', 'status.draft'));
+    await expect(page.getByTestId(`settings-version-${next}`)).toBeVisible();
+    // Proposed, not yet in force: version 2 still is.
+    await expect(page.getByTestId(`settings-version-${next}`)).not.toContainText(
+      message('en', 'settings', 'status.inForce'),
+    );
+    await expect(page.getByTestId('settings-status')).toHaveText(message('en', 'settings', 'status.inForce'));
     await expectEverySwitchOff(page);
   });
 
   await test.step('approving its own proposal is refused', async () => {
-    const approve = page.getByTestId('settings-approve-2');
+    const approve = page.getByTestId(`settings-approve-${next}`);
     await hydrated(approve);
     page.once('dialog', (dialog) => dialog.accept());
     await approve.click();
-    await expect(page.getByTestId('settings-approve-result-2')).toHaveText(
+    await expect(page.getByTestId(`settings-approve-result-${next}`)).toHaveText(
       message('en', 'errors', 'config.self_approval'),
     );
     const approvals = await queryE2e<{ n: number }>(
       `select count(*)::int as n
          from tema.config_approvals a
          join tema.config_versions v on v.id = a.config_version_id
-        where v.kind = 'settings' and v.company_id is null and v.version = 2`,
+        where v.kind = 'settings' and v.company_id is null and v.version = $1`,
+      [next],
     );
     expect(approvals).toEqual([{ n: 0 }]);
   });
@@ -142,14 +150,14 @@ test('the protocol office proposes settings version 2 and the top executive appr
       const executive = await other.newPage();
       await signIn(executive, 'top_executive');
       await executive.goto('/office/settings');
-      const approve = executive.getByTestId('settings-approve-2');
+      const approve = executive.getByTestId(`settings-approve-${next}`);
       await hydrated(approve);
       executive.once('dialog', (dialog) => dialog.accept());
       await approve.click();
       await expect(executive.getByTestId('settings-status')).toHaveText(
         message('en', 'settings', 'status.inForce'),
       );
-      await expect(executive.getByTestId('settings-version-2')).toContainText(
+      await expect(executive.getByTestId(`settings-version-${next}`)).toContainText(
         message('en', 'settings', 'status.inForce'),
       );
       await expect(executive.getByTestId('settings-section-ai-draft')).toHaveCount(0);
@@ -166,7 +174,8 @@ test('the protocol office proposes settings version 2 and the top executive appr
               a.approved_by
          from tema.config_versions v
          join tema.config_approvals a on a.config_version_id = v.id
-        where v.kind = 'settings' and v.company_id is null and v.version = 2`,
+        where v.kind = 'settings' and v.company_id is null and v.version = $1`,
+      [next],
     );
     expect(rows).toEqual([
       { schema_version: 2, ai_enabled: false, approved_by: account('top_executive').userId },

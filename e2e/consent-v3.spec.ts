@@ -102,7 +102,9 @@ test('an author joins at the current wording, turns AI review off, withdraws and
     await page.goto('/submit');
     await expect(page.getByTestId('submit-ai')).toHaveAttribute('data-ai', 'on');
     await expect(page.getByTestId('submit-ai')).toHaveText(message('en', 'privacy', 'ai.on'));
-    await expect(page.locator('main input:not([type="hidden"])')).toHaveCount(0);
+    // Slice 1.3 put the first step of the form here: the level choice is the only field, never a tick.
+    await expect(page.locator('main input[type="checkbox"]')).toHaveCount(0);
+    await expect(page.locator('main input:not([type="hidden"]):not([name="level"])')).toHaveCount(0);
     await expectNoSidewaysScroll(page, 'submission entry');
     await page.getByTestId('submit-change-ai').click();
     await expect(page).toHaveURL(/\/cabinet\/privacy$/);
@@ -346,7 +348,7 @@ test('the protocol office answers a request; the reads and the answer are logged
     await expect(
       page.locator('[data-testid="dsr-row"][data-kind="access"][data-status="answered"]'),
     ).toHaveCount(1);
-    // The request filed in the first step, open, with no due date and no Refuse button before slice 1.3.
+    // The request filed in the first step, open, with no due date.
     const filedRow = page.locator(`[data-testid="dsr-row"][href="/office/requests/${explanationId}"]`);
     await expect(filedRow).toHaveAttribute('data-kind', 'explanation');
     await expect(filedRow).toHaveAttribute('data-status', 'open');
@@ -369,8 +371,9 @@ test('the protocol office answers a request; the reads and the answer are logged
     requestId = new URL(page.url()).pathname.split('/').pop() ?? '';
     await expect(page.getByTestId('dsr-status')).toHaveAttribute('data-status', 'open');
     await expect(page.getByTestId('dsr-due')).toHaveAttribute('data-due', 'not_set');
-    // No refusal before slice 1.3: a refusal needs a reason the person sees.
-    await expect(page.getByTestId('dsr-refuse')).toHaveCount(0);
+    // Refuse (slice 1.3) sits closed under its own heading, apart from the answer.
+    await expect(page.getByTestId('dsr-refuse-open')).toBeVisible();
+    await expect(page.getByTestId('dsr-refuse-open')).not.toHaveAttribute('open', '');
     await expectNoSidewaysScroll(page, 'request');
     const answer = page.getByTestId('dsr-answer');
     await hydrated(answer);
@@ -402,5 +405,104 @@ test('the protocol office answers a request; the reads and the answer are logged
     );
     expect(decisions.map((d) => d.action)).toEqual(['dsr.received', 'dsr.answered']);
     expect(decisions[1]?.actor_id).toBe(office.userId);
+  });
+});
+
+test('the protocol office refuses a request with a dictionary reason and a reply; the author reads both', async ({
+  page,
+  browser,
+}) => {
+  const office = account('protocol_office');
+  const author = account('author');
+  const reply = 'Объяснение уже есть в уведомлении об ИИ на странице «Конфиденциальность» (e2e).';
+
+  let requestId = '';
+  await test.step('an author files a request for an explanation', async () => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 780 } });
+    try {
+      const authorPage = await context.newPage();
+      await signIn(authorPage, 'author', { next: '/cabinet/privacy' });
+      const send = authorPage.getByTestId('dsr-submit');
+      await hydrated(send);
+      await authorPage.getByTestId('dsr-kind-explanation').check();
+      await send.click();
+      await expect(authorPage.getByTestId('dsr-form-message')).toBeVisible();
+    } finally {
+      await context.close();
+    }
+    const [filed] = await queryE2e<{ id: string }>(
+      `select id::text from tema.data_subject_requests
+        where user_id = $1 and kind = 'explanation' and status = 'open'
+        order by received_at desc, id desc limit 1`,
+      [author.userId],
+    );
+    requestId = filed?.id ?? '';
+    expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  let reasonId = '';
+  await test.step('Refuse needs a reason from the dictionary; with one and a reply it closes the request', async () => {
+    await signIn(page, 'protocol_office', { next: `/office/requests/${requestId}` });
+    await expect(page.getByTestId('dsr-status')).toHaveAttribute('data-status', 'open');
+    await page.getByTestId('dsr-refuse-open').locator('summary').click();
+    const refuse = page.getByTestId('dsr-refuse');
+    await hydrated(refuse);
+    await expectNoSidewaysScroll(page, 'refuse form');
+
+    // Without a reason: refused by the server, nothing closed.
+    await page.getByTestId('dsr-refuse-text').fill(reply);
+    page.once('dialog', (dialog) => dialog.accept());
+    await refuse.click();
+    await expect(page.locator('#dsr-refuse-reason-msg')).toBeVisible();
+    await expect(page.getByTestId('dsr-status')).toHaveAttribute('data-status', 'open');
+
+    const options = page.getByTestId('dsr-refuse-reason').locator('option:not([value=""])');
+    expect(await options.count()).toBeGreaterThan(0);
+    reasonId = (await options.first().getAttribute('value')) ?? '';
+    await page.getByTestId('dsr-refuse-reason').selectOption(reasonId);
+    page.once('dialog', (dialog) => dialog.accept());
+    await refuse.click();
+    await expect(page.getByTestId('dsr-status')).toHaveAttribute('data-status', 'refused');
+    await expect(page.getByTestId('dsr-reason')).toBeVisible();
+    await expect(page.getByTestId('dsr-reply')).toContainText(reply);
+    await expect(page.getByTestId('dsr-refuse')).toHaveCount(0);
+    await expectNoSidewaysScroll(page, 'refused request');
+  });
+
+  await test.step('Privacy shows the author the reason and the reply', async () => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 780 } });
+    try {
+      const authorPage = await context.newPage();
+      await signIn(authorPage, 'author', { next: '/cabinet/privacy' });
+      const lang = (await authorPage.locator('html').getAttribute('lang')) ?? 'en';
+      const [reason] = await queryE2e<{ name_i18n: Record<string, string> }>(
+        'select name_i18n from tema.rejection_reasons where id = $1',
+        [reasonId],
+      );
+      const own = authorPage.locator(`[data-testid="own-request"][data-id="${requestId}"]`);
+      await expect(own).toHaveAttribute('data-status', 'refused');
+      await expect(own.getByTestId('own-request-reason')).toContainText(
+        reason?.name_i18n[lang] ?? reason?.name_i18n.en ?? '',
+      );
+      await expect(own.getByTestId('own-request-reply')).toContainText(reply);
+      await expectNoSidewaysScroll(authorPage, 'privacy with a refused request');
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test.step('the refusal is logged once, by the protocol office; the row keeps the reason', async () => {
+    const decisions = await queryE2e<{ action: string; actor_id: string | null }>(
+      `select action, actor_id::text from audit.entries
+        where subject_type = 'data_subject_request' and subject_id = $1 order by id`,
+      [requestId],
+    );
+    expect(decisions.map((d) => d.action)).toEqual(['dsr.received', 'dsr.refused']);
+    expect(decisions[1]?.actor_id).toBe(office.userId);
+    const [row] = await queryE2e<{ refusal_reason_id: string | null }>(
+      'select refusal_reason_id::text from tema.data_subject_requests where id = $1',
+      [requestId],
+    );
+    expect(row?.refusal_reason_id).toBe(reasonId);
   });
 });

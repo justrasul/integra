@@ -338,13 +338,17 @@ the start-up checks need (settings, consent text, office-suite version) for the 
 | `/home` | Every signed-in person: tools of the role, or the author's welcome with consent and AI choice |
 | `/account/security` | Every signed-in person: second factor, backup codes, passkeys |
 | `/consent` | Every signed-in person: re-acceptance of the current consent wording, both controls again, the AI choice unchosen (slice 1.2) |
-| `/submit` | Authors: the submission entry, guarded on the server (re-acceptance first); shows the live AI choice, never a second tick. The form arrives in slice 1.3 |
-| `/cabinet/privacy` | Every signed-in person: own consents, AI review on or off (turning it on shows the AI notice and the AI choice's wording first), own requests and a form to file one (slice 1.2) |
+| `/submit` | Authors: the submission entry, guarded on the server (re-acceptance first); shows the live AI choice, never a second tick. The first step (slice 1.3): the person's company and the level, C1 checked, C2 only where the settings and the person's level allow it, C3 shown with its explanation and refused; the person's unfinished submissions |
+| `/submit/<submissionId>` | The author of the submission: the typed text, the card review (a source chip on each prefilled field, the language chip of the original, an edit form), the clarifying questions and the confirmation, which registers the topic (slice 1.3) |
+| `/cabinet`, `/cabinet/<publicId>` | Authors: their own topics with stage and assessment; the topic page shows the card, the language of the original, "Not AI-assessed" with its reason and the stage history. Opening a topic is logged in the reads lane (`topic.viewed`, slice 1.3) |
+| `/cabinet/privacy` | Every signed-in person: own consents, AI review on or off (turning it on shows the AI notice and the AI choice's wording first), own requests and a form to file one (slice 1.2); a refused request shows its reason in the reader's language and the reply (slice 1.3) |
 | `/office/dictionaries`, `/office/dictionaries/<kind>/<id>` | Staff with `dictionary.read`; writes by the protocol office |
 | `/office/codes` | Protocol office, curators, auditor |
 | `/office/settings` | Staff with `config.read`; proposal by the protocol office, approval by a second person. Sections (slice 1.1): the settings document, AI (the switches in force from `tema.ai_switches()`), limits, retention, languages and the work calendar; collapsible for phones |
-| `/office/requests`, `/office/requests/<id>` | `dsr.read` (protocol office, auditor); answer by the protocol office (`dsr.handle`); refusal comes with its reason in slice 1.3. The due date shows only from approved settings. Opening the list and a request is logged in the reads lane (slice 1.2) |
+| `/office/requests`, `/office/requests/<id>` | `dsr.read` (protocol office, auditor); answer or refusal by the protocol office (`dsr.handle`). A refusal needs a dictionary reason the person can read and a reply (slice 1.3). The due date shows only from approved settings. Opening the list and a request is logged in the reads lane (slice 1.2) |
+| `/office/routing` | The protocol office (`routingQueueCompanies`): the read-only routing queue, topics grouped under `unassigned` or the proposed company, one company scope at a time; no action until slice 1.4. Opening it is logged in the reads lane (`routing.queue_viewed`, slice 1.3) |
 | `/audit` | Auditor, protocol office, top executive |
+| `/manifest/<locale>` | Public: the web app manifest of one locale, built from its catalog; the root layout links the request's one (slice 1.3) |
 
 ### Deployment shape
 

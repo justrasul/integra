@@ -196,6 +196,7 @@ export default async function PrivacyPage() {
                       key={r.id}
                       className="rounded-[12px] border border-line p-3"
                       data-testid="own-request"
+                      data-id={r.id}
                       data-kind={r.kind}
                       data-status={r.status}
                     >
