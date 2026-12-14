@@ -4,7 +4,7 @@ TEMA is the single protocol through which business proposals enter a Kazakhstan 
 voice and files, structured card, advisory AI score (Tema-meter), routing, transparent pipeline,
 immutable-by-evidence log, money and ratings.
 
-**Current stage: 1 (funnel MVP), slice 1.1 done.** The owner approved the plan on 2026-12-12 (`docs/OWNER_DECISIONS.md`).
+**Current stage: 1 (funnel MVP), slices 1.1, 1.1a and 1.2 done (1.2 closed 2026-12-14, CI run 49243183499).** The owner approved the plan on 2026-12-12 (`docs/OWNER_DECISIONS.md`).
 Work in vertical slices; each stage ends with the acceptance criteria in `docs/ROADMAP.md` met.
 Stage 0 is closed: CI passes on it, review fixes included (commit `97e12a4`), and the one-command container run
 passed on GitHub (job `compose-smoke`, run 49139940348). Stage 1 follows `docs/plans/stage-1.md`.
