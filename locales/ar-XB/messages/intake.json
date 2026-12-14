@@ -6,5 +6,11 @@
     "aiOffNote": "‏‮No‬‏ ‏‮AI‬‏ ‏‮task‬‏ ‏‮runs‬‏ ‏‮on‬‏ ‏‮your‬‏ ‏‮topic:‬‏ ‏‮a‬‏ ‏‮staff‬‏ ‏‮member‬‏ ‏‮reads‬‏ ‏‮it‬‏ ‏‮and‬‏ ‏‮fills‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮card.‬‏ ‏‮This‬‏ ‏‮takes‬‏ ‏‮longer.‬‏",
     "change": "‏‮Change‬‏ ‏‮in‬‏ ‏‮Cabinet‬‏ ‏‮←‬‏ ‏‮Privacy‬‏",
     "formNext": "‏‮The‬‏ ‏‮submission‬‏ ‏‮form‬‏ ‏‮opens‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮next‬‏ ‏‮release.‬‏ ‏‮Your‬‏ ‏‮consent‬‏ ‏‮and‬‏ ‏‮your‬‏ ‏‮AI‬‏ ‏‮choice‬‏ ‏‮are‬‏ ‏‮already‬‏ ‏‮saved.‬‏"
+  },
+  "clarify": {
+    "ask": "‏‮What‬‏ ‏‮exactly‬‏ ‏‮do‬‏ ‏‮you‬‏ ‏‮ask‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮to‬‏ ‏‮do‬‏ ‏‮or‬‏ ‏‮decide?‬‏",
+    "amount_minor": "‏‮What‬‏ ‏‮amount‬‏ ‏‮is‬‏ ‏‮involved,‬‏ ‏‮and‬‏ ‏‮in‬‏ ‏‮which‬‏ ‏‮currency?‬‏",
+    "timeline_date": "‏‮By‬‏ ‏‮when‬‏ ‏‮should‬‏ ‏‮this‬‏ ‏‮happen?‬‏",
+    "proposed_company_id": "‏‮Which‬‏ ‏‮company‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮is‬‏ ‏‮this‬‏ ‏‮proposal‬‏ ‏‮for?‬‏"
   }
 }

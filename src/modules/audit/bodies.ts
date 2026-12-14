@@ -19,6 +19,21 @@ export interface AuditBodySpec {
   after: readonly string[];
 }
 
+/** The `after` keys of card.drafted and card.edited. */
+const CARD_DRAFT_KEYS = [
+  'submission_id',
+  'card_draft_id',
+  'revision',
+  'origin',
+  'fallback',
+  'call_id',
+  'language',
+  'language_source',
+] as const;
+
+/** The `after` keys of clarification.asked and clarification.answered. */
+const CLARIFICATION_KEYS = ['submission_id', 'question_id', 'field', 'chosen_by', 'ordinal'] as const;
+
 export const AUDIT_BODY_SPECS = {
   'consent.recorded': {
     subjectType: 'consent',
@@ -58,6 +73,33 @@ export const AUDIT_BODY_SPECS = {
     subjectType: 'topic',
     before: ['mode', 'reason'],
     after: ['topic_id', 'submission_id', 'mode', 'reason', 'score_id', 'to_stage', 'revision'],
+  },
+  'submission.created': {
+    subjectType: 'submission',
+    before: [],
+    after: ['submission_id', 'confidentiality', 'manual_only', 'input_locale', 'settings_version_id'],
+  },
+  'submission.text_added': {
+    subjectType: 'submission',
+    before: [],
+    after: ['submission_id', 'segment_count'],
+  },
+  'card.drafted': {
+    subjectType: 'submission',
+    before: [],
+    after: CARD_DRAFT_KEYS,
+  },
+  'card.edited': {
+    subjectType: 'submission',
+    before: [],
+    after: CARD_DRAFT_KEYS,
+  },
+  'clarification.asked': { subjectType: 'submission', before: [], after: CLARIFICATION_KEYS },
+  'clarification.answered': { subjectType: 'submission', before: [], after: CLARIFICATION_KEYS },
+  'submission.ready_for_confirmation': {
+    subjectType: 'submission',
+    before: ['state'],
+    after: ['submission_id', 'state'],
   },
 } as const satisfies Partial<Record<AuditAction, AuditBodySpec>>;
 
@@ -214,5 +256,147 @@ export function topicAssessedBody(input: {
       to_stage: input.toStage,
       revision: input.revision,
     },
+  };
+}
+
+/**
+ * The author opened a submission (§B.1): its level, whether it is manual-only (C2, or no AI choice),
+ * the interface locale it was written from and the settings version in force (null: none stored).
+ */
+export function submissionCreatedBody(input: {
+  submissionId: string;
+  confidentiality: 1 | 2;
+  manualOnly: boolean;
+  inputLocale: string;
+  settingsVersionId: string | null;
+}): AuditBody<'submission.created'> {
+  return {
+    action: 'submission.created',
+    subject: { type: 'submission', id: input.submissionId },
+    before: null,
+    after: {
+      submission_id: input.submissionId,
+      confidentiality: input.confidentiality,
+      manual_only: input.manualOnly,
+      input_locale: input.inputLocale,
+      settings_version_id: input.settingsVersionId,
+    },
+  };
+}
+
+/** The author's typed text was stored as segments: their number only, never the text. */
+export function submissionTextAddedBody(input: {
+  submissionId: string;
+  segmentCount: number;
+}): AuditBody<'submission.text_added'> {
+  return {
+    action: 'submission.text_added',
+    subject: { type: 'submission', id: input.submissionId },
+    before: null,
+    after: { submission_id: input.submissionId, segment_count: input.segmentCount },
+  };
+}
+
+interface CardDraftBodyInput {
+  submissionId: string;
+  cardDraftId: string;
+  revision: number;
+  /** `fallback`: a rule draft written because no model drafted it (always so until slice 1.6). */
+  fallback: boolean;
+  /** The model call that drafted it (slice 1.6); null for rules and the author. */
+  callId: string | null;
+  language: string | null;
+  languageSource: 'detected' | 'author' | null;
+}
+
+function cardDraftAfter(
+  input: CardDraftBodyInput,
+  origin: 'rules' | 'ai' | 'author',
+): Record<string, JsonValue> {
+  return {
+    submission_id: input.submissionId,
+    card_draft_id: input.cardDraftId,
+    revision: input.revision,
+    origin,
+    fallback: input.fallback,
+    call_id: input.callId,
+    language: input.language,
+    language_source: input.languageSource,
+  };
+}
+
+/** A draft of the card was written by the rules (or, from slice 1.6, a model): its revision and language. */
+export function cardDraftedBody(
+  input: CardDraftBodyInput & { origin: 'rules' | 'ai' },
+): AuditBody<'card.drafted'> {
+  return {
+    action: 'card.drafted',
+    subject: { type: 'submission', id: input.submissionId },
+    before: null,
+    after: cardDraftAfter(input, input.origin),
+  };
+}
+
+/** The author edited the card: a new revision of origin `author`. Never the fields themselves. */
+export function cardEditedBody(input: CardDraftBodyInput): AuditBody<'card.edited'> {
+  return {
+    action: 'card.edited',
+    subject: { type: 'submission', id: input.submissionId },
+    before: null,
+    after: cardDraftAfter(input, 'author'),
+  };
+}
+
+interface ClarificationBodyInput {
+  submissionId: string;
+  questionId: string;
+  /** The card field the question is about. */
+  field: string;
+  chosenBy: 'rules' | 'ai';
+  ordinal: number;
+}
+
+function clarificationAfter(input: ClarificationBodyInput): Record<string, JsonValue> {
+  return {
+    submission_id: input.submissionId,
+    question_id: input.questionId,
+    field: input.field,
+    chosen_by: input.chosenBy,
+    ordinal: input.ordinal,
+  };
+}
+
+/** A clarifying question was asked: its field, who chose it and its number. The question is a catalog key. */
+export function clarificationAskedBody(input: ClarificationBodyInput): AuditBody<'clarification.asked'> {
+  return {
+    action: 'clarification.asked',
+    subject: { type: 'submission', id: input.submissionId },
+    before: null,
+    after: clarificationAfter(input),
+  };
+}
+
+/** The author answered a clarifying question; the answer is a segment, never in the log. */
+export function clarificationAnsweredBody(
+  input: ClarificationBodyInput,
+): AuditBody<'clarification.answered'> {
+  return {
+    action: 'clarification.answered',
+    subject: { type: 'submission', id: input.submissionId },
+    before: null,
+    after: clarificationAfter(input),
+  };
+}
+
+/** The submission is ready for the author's confirmation: the state before and after. */
+export function submissionReadyBody(input: {
+  submissionId: string;
+  before: string;
+}): AuditBody<'submission.ready_for_confirmation'> {
+  return {
+    action: 'submission.ready_for_confirmation',
+    subject: { type: 'submission', id: input.submissionId },
+    before: { state: input.before },
+    after: { submission_id: input.submissionId, state: 'awaiting_confirmation' },
   };
 }

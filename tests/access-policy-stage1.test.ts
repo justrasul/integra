@@ -29,9 +29,9 @@ import type { Actor, ActorRole } from '../src/modules/access/types';
 import type { RoleCode } from '../src/platform/schema';
 
 // The Stage 1 mechanism of the policy (docs/plans/stage-1.md §C.1; unit, runs here): resource
-// attributes, relation predicates and self actions. No action uses relations yet (RELATIONS is empty
-// in slice 1.1), so the mechanism is tested through policyWith() with a stand-in table that encodes
-// the §C.2 rules for deciding on a topic. Every predicate fails closed: an attribute a rule needs and
+// attributes, relation predicates and self actions. Slice 1.3 puts the first relations in force (the
+// protocol office's level on topic.read and attachment.read); the rest of the mechanism is tested
+// through policyWith() with a stand-in table that encodes the §C.2 rules for deciding on a topic. Every predicate fails closed: an attribute a rule needs and
 // that was not looked up (undefined) gives "no". All IDs are fictional.
 
 const H = '00000000-0000-7000-8000-000000000001';
@@ -221,8 +221,18 @@ describe('grants with relations', () => {
     }
   });
 
-  it('has no relation in force in slice 1.1, so can() still answers by the matrix alone', () => {
-    expect(RELATIONS).toEqual({});
+  it('has only the relations of slice 1.3 in force, so other actions still answer by the matrix alone', () => {
+    // Slice 1.3: the protocol office reads a topic and its sources up to its level (topics_app_read).
+    expect(RELATIONS).toEqual({
+      'topic.read': { protocol_office: [levelAllowed] },
+      'attachment.read': { protocol_office: [levelAllowed] },
+    });
+    const office = actor([role('protocol_office', H, { level: 1 })]);
+    for (const action of ['topic.read', 'attachment.read'] as const) {
+      expect(can(office, action, { companyId: A, confidentiality: 1 })).toBe(true);
+      expect(can(office, action, { companyId: A, confidentiality: 2 })).toBe(false);
+      expect(can(office, action, { companyId: A })).toBe(false);
+    }
     const curatorElsewhere = actor([role('curator', A, { line: LINE_2 })]);
     expect(can(curatorElsewhere, ACTION, { ...RECORD, routed: false, escalated: false })).toBe(true);
   });
@@ -289,7 +299,7 @@ describe('attributes that were not looked up fail closed', () => {
         expect(policy.can(who, action, resource)).toBe(false);
         expect(() => authorize(who, action, resource)).toThrow(ForbiddenError);
       }
-      expect(can(who, action, { companyId: A, ownerId: ME })).toBe(true);
+      expect(can(who, action, { companyId: A, ownerId: ME, confidentiality: 1 })).toBe(true);
     }
   });
 
@@ -329,7 +339,9 @@ describe('attributes that were not looked up fail closed', () => {
     expect(() => {
       (RELATIONS as Record<string, unknown>)['user.read'] = { curator: [] };
     }).toThrow(TypeError);
-    expect(RELATIONS).toEqual({});
+    expect(Object.keys(RELATIONS).sort()).toEqual(['attachment.read', 'topic.read']);
+    const officeRules = RELATIONS['topic.read']?.protocol_office as Predicate[];
+    expect(() => officeRules.push(() => true)).toThrow(TypeError);
     expect(() => (rolesFor('dictionary.write') as RoleCode[]).push('author')).toThrow(TypeError);
     expect(rolesFor('dictionary.write')).toEqual(['protocol_office']);
     // A table given to policyWith is frozen to its last array too.

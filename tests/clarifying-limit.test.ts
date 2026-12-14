@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DRAFT_SETTINGS_V1, DRAFT_SETTINGS_V2 } from '../src/modules/config';
+import { createSubmission, submitTypedText } from '../src/modules/intake';
+import { readIntakeSettings } from '../src/modules/intake/levels';
 import { sql, withActor } from '../src/platform/db';
+import { addCompany } from './config-fixtures';
 import { createTestDatabase, type TestDatabase } from './helpers/test-db';
 import {
   addAuthor,
@@ -17,8 +20,9 @@ import {
 // intake.maxClarifyingQuestions of the settings in force for the submission company through
 // tema.setting(): no settings, a missing key and a stored v1 row all work, and a missing key means zero
 // questions, never "no limit". The submission's row lock serialises concurrent questions. An answer is
-// a clarification segment naming the question, given once. All data is fictional; the limits set here
-// are test values.
+// a clarification segment naming the question, given once. The intake module reads the same limit and
+// asks exactly that many rule-chosen questions (src/modules/intake/levels.ts, clarify.ts). All data is
+// fictional; the limits set here are test values.
 
 let t: TestDatabase;
 let world: TopicWorld;
@@ -188,5 +192,38 @@ describe('answers', () => {
     await expect(
       sql`delete from tema.clarifying_questions where id = ${q.id}::uuid`.execute(t.owner),
     ).rejects.toMatchObject({ code: 'TS011' });
+  });
+});
+
+describe('the intake module asks no more than the trigger allows', () => {
+  // The module reads the limit the way the trigger does (src/modules/intake/levels.ts), so the rule-chosen
+  // questions never hit TS010. Company-level versions keep these cases apart from the holding's.
+  const TEXT = 'We could share one rail siding between two plants and save a loading crew.';
+  const cases: [string, Record<string, unknown>, number][] = [
+    [
+      'a v2 version with limit 1',
+      { ...DRAFT_SETTINGS_V2, intake: { ...DRAFT_SETTINGS_V2.intake, maxClarifyingQuestions: 1 } },
+      1,
+    ],
+    ['a stored v1 row with limit 2', { ...DRAFT_SETTINGS_V1, intake: { maxClarifyingQuestions: 2 } }, 2],
+    ['a stored v1 row without the key', (({ intake: _dropped, ...rest }) => rest)(DRAFT_SETTINGS_V1), 0],
+  ];
+  it.each(cases)('%s', async (label, content, limit) => {
+    const companyId = await addCompany(t, `co-limit-${limit}`, world.holding);
+    await addSettingsVersion(world, content, companyId);
+    const who = await addAuthor(t, `author-limit-${label.length}`, companyId);
+    expect(
+      (await withActor(t.app, { userId: who.id }, (tx) => readIntakeSettings(tx, companyId)))
+        .maxClarifyingQuestions,
+    ).toBe(limit);
+    expect(await acceptedQuestions(who, companyId)).toBe(limit);
+
+    const created = await createSubmission(t.app, who.actor, { companyId, inputLocale: 'en' });
+    const submitted = await submitTypedText(t.app, who.actor, {
+      submissionId: created.submissionId,
+      text: TEXT,
+    });
+    expect(submitted.questionCount).toBe(limit);
+    expect(submitted.state).toBe(limit > 0 ? 'awaiting_clarification' : 'awaiting_confirmation');
   });
 });

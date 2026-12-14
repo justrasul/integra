@@ -20,6 +20,13 @@ export const READ_VIEWS = {
   'dsr.register_viewed': { subjectType: 'dsr_register', view: 'list' },
   // One request opened: subject_id is the request ID.
   'dsr.viewed': { subjectType: 'data_subject_request', view: 'detail' },
+  // The author's own topic page: subject_id is the topic ID.
+  'topic.viewed': { subjectType: 'topic', view: 'own_card' },
+  // The segment viewer: the typed text of a submission (subject_id: the submission ID); the attachment
+  // subject type is added by the slice that extracts documents (1.9, §F.0.2).
+  'topic.sources_viewed': { subjectType: 'submission', view: 'segments' },
+  // The routing queue (a list): subject_id is the company ID of the scope.
+  'routing.queue_viewed': { subjectType: 'routing_queue', view: 'list' },
 } as const satisfies Partial<Record<AuditAction, ReadViewSpec>>;
 
 export type ReadView = keyof typeof READ_VIEWS;

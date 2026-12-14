@@ -43,6 +43,12 @@ export const ROLE_ACTIONS = [
   'membership.end',
   'dsr.read',
   'dsr.handle',
+  'submission.create',
+  'submission.read',
+  'submission.edit',
+  'submission.confirm',
+  'topic.read',
+  'attachment.read',
 ] as const;
 
 export type RoleAction = (typeof ROLE_ACTIONS)[number];
@@ -97,12 +103,30 @@ const MATRIX: Readonly<Record<RoleAction, readonly RoleCode[]>> = deepFreeze({
   // data_subject_requests_app_read and _app_update (20261214110000_data_subject_requests.sql).
   'dsr.read': ['protocol_office', 'auditor'],
   'dsr.handle': ['protocol_office'],
+  // Intake and topics (§C.2; slice 1.3). The author acts on their own submission and topic only
+  // (OWNER_ONLY_FOR), in the company of their author membership; authors need no second factor. In this
+  // slice only the protocol office reads topics and their sources besides the author, at most at its
+  // level (RELATIONS); the other staff rows of §C.2 arrive with routing in slice 1.4. RLS twins:
+  // submissions_app_*, topics_app_read, content_segments_app_author_read and _app_topic_read
+  // (20261214160000_intake.sql, 20261214170000_topics.sql).
+  'submission.create': ['author'],
+  'submission.read': ['author'],
+  'submission.edit': ['author'],
+  'submission.confirm': ['author'],
+  'topic.read': ['author', 'protocol_office'],
+  'attachment.read': ['author', 'protocol_office'],
 });
 
-/** Actions where a curator may act only on records they created (resource.ownerId). */
+/** Actions where a role may act only on records it owns (resource.ownerId): a curator's codes, an author's proposals. */
 const OWNER_ONLY_FOR: Readonly<Partial<Record<RoleAction, readonly RoleCode[]>>> = deepFreeze({
   'access_code.revoke': ['curator'],
   'access_code.list': ['curator'],
+  'submission.create': ['author'],
+  'submission.read': ['author'],
+  'submission.edit': ['author'],
+  'submission.confirm': ['author'],
+  'topic.read': ['author'],
+  'attachment.read': ['author'],
 });
 
 export interface Resource {
@@ -184,12 +208,16 @@ function deepFreeze<T>(value: T): T {
 }
 
 /**
- * The relations in force. Empty in slice 1.1: no action uses them yet. Each slice that adds a topic
- * action lists its predicates here (§C.2), with the SQL twin in its RLS policies and a row in
- * tests/access-policy-stage1.test.ts. Frozen to the last array: no code can add, drop or swap a rule
- * after start (review of slice 1.1).
+ * The relations in force. Each slice that adds a topic action lists its predicates here (§C.2), with
+ * the SQL twin in its RLS policies and a row in tests/access-policy-stage1.test.ts. Frozen to the last
+ * array: no code can add, drop or swap a rule after start (review of slice 1.1).
+ * - Slice 1.3: the protocol office reads a topic and its sources only up to its level (topics_app_read:
+ *   `confidentiality <= tema.actor_role_max_level(company_id, ARRAY['protocol_office'])`).
  */
-export const RELATIONS: RelationTable = deepFreeze({});
+export const RELATIONS: RelationTable = deepFreeze({
+  'topic.read': { protocol_office: [levelAllowed] },
+  'attachment.read': { protocol_office: [levelAllowed] },
+});
 
 export function rolesFor(action: RoleAction): readonly RoleCode[] {
   return MATRIX[action];

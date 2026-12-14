@@ -1,7 +1,8 @@
 import { formatReport, lintI18n } from '../modules/i18n/tooling/lint';
 
-// `pnpm i18n:lint`: checks catalogs, the locale registry, generated files and hard-coded strings in
-// components (rules in src/modules/i18n/tooling/lint.ts). Exit code 1 when there is any error;
+// `pnpm i18n:lint`: checks catalogs, the locale registry, generated files, hard-coded strings in
+// components and display text in migrations and server modules (rules in
+// src/modules/i18n/tooling/lint.ts). Exit code 1 when there is any error;
 // warnings are printed but do not fail the build.
 
 function main(): void {

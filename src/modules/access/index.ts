@@ -16,7 +16,8 @@
 //     setUserLocale: each authorises, writes and logs in one transaction.
 //   - getOwnConsents: the signed-in person's recorded consent choices (own rows only).
 //   - Consent v3 (slice 1.2): liveConsents / needsReacceptance (the re-acceptance gate before the
-//     submission form), grantConsent / withdrawConsent (Cabinet → Privacy, the re-acceptance screen),
+//     submission form); liveConsentsIn / currentPersonalDataConsentId in the caller's transaction (the
+//     intake module's second check, slice 1.3), grantConsent / withdrawConsent (Cabinet → Privacy, the re-acceptance screen),
 //     consentDraftNotices(locale) for the draft banners, consentReviewState() for start-up.
 //   - Rights register (slice 1.2): createDsr / listOwnDsr (the person), listDsrRegister / getDsr /
 //     answerDsr / closeDsr (protocol office; the auditor reads), dsrRegisterCompanies(actor). Since slice
@@ -71,10 +72,12 @@ export {
 } from './codes';
 export {
   type AiProcessingState,
+  currentPersonalDataConsentId,
   type GrantConsentInput,
   grantConsent,
   type LiveConsents,
   liveConsents,
+  liveConsentsIn,
   needsReacceptance,
   type WithdrawConsentResult,
   withdrawConsent,

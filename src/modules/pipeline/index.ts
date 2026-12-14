@@ -11,6 +11,12 @@
 //   lists (the same table as tema.topic_transition_allowed)
 //   the topic ID: formatTopicId, parseTopicId, topicYear, TOPIC_ID_RE
 //   card fields: cardFieldsSchema, isCardFields, splitCardFields and the field lists (as tema.is_card_fields)
+//   the read lane (§F.0.2; each loader writes its read event before it reads content):
+//     getOwnTopic(db, actor, topicId) -> OwnTopic             topic.viewed, own_card:own
+//     listRoutingQueue(db, actor, { companyId }) -> RoutingQueue   routing.queue_viewed, list:subtree
+//     listOwnTopics(db, actor) -> TopicListRow[]              own records, no read event
+//     routingQueueCompanies(actor), topicReader(actor, facts)
+//     topicReadAccess(tx, actor, topicId), topicOfSubmission(tx, submissionId): for the intake module
 
 export { type AssessManualInput, type AssessManualResult, assessManual } from './assess-manual';
 export {
@@ -27,6 +33,22 @@ export {
   isCardFields,
   splitCardFields,
 } from './card-fields';
+export {
+  getOwnTopic,
+  listOwnTopics,
+  listRoutingQueue,
+  type OwnTopic,
+  type QueueGroup,
+  type RoutingQueue,
+  routingQueueCompanies,
+  type TopicFacts,
+  type TopicListRow,
+  type TopicReader,
+  type TopicTransitionView,
+  topicOfSubmission,
+  topicReadAccess,
+  topicReader,
+} from './read';
 export {
   applyTransition,
   escalatedAfter,

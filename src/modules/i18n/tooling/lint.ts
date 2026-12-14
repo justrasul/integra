@@ -3,6 +3,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { type MessageFormatElement, TYPE } from '@formatjs/icu-messageformat-parser';
 import { localeDescriptorSchema } from '../descriptor';
+import { type DisplayTextOptions, scanDisplayText } from './display-text';
 import { scanErrorCodes } from './error-codes';
 import {
   flattenMessages,
@@ -39,6 +40,9 @@ import { LOCALE_TAG, NAMESPACE_NAME } from './import-map';
 // Components   no hard-coded user-facing text in src/app and src/components (see hardcoded.ts).
 // Error codes  every literal code in `new DomainError('errors.…')` / `new ConflictError(…)` under src/
 //              is a message key in the errors namespace (see error-codes.ts).
+// Display text no phrase of a human language in the functions and views of db/migrations or in the
+//              server modules (src/modules, src/worker): they return codes, IDs and ordinals; exceptions
+//              by file and line with a reason, stale exceptions fail too (see display-text.ts).
 
 export type Severity = 'error' | 'warning';
 
@@ -66,6 +70,8 @@ export interface LintOptions {
   scanDirectories?: readonly string[];
   /** Directories scanned for DomainError codes, relative to cwd (default ['src']); [] to skip. */
   errorCodeDirectories?: readonly string[];
+  /** The display-text scan of migrations and server modules (default: display-text.ts); false to skip. */
+  displayText?: DisplayTextOptions | false;
 }
 
 export interface LintResult {
@@ -537,6 +543,31 @@ function checkComponents(cwd: string, directories: readonly string[], out: Colle
   }
 }
 
+function checkDisplayText(cwd: string, options: DisplayTextOptions, out: Collector): void {
+  const scan = scanDisplayText(cwd, options);
+  for (const f of scan.findings) {
+    out.error(
+      'display-text',
+      f.file,
+      `"${f.text.slice(0, 80)}" reads as display text; return a code and render it from the catalogs, or add an exception with a reason (display-text.ts)`,
+      { line: f.line, column: f.column },
+    );
+  }
+  for (const e of scan.stale) {
+    out.error(
+      'display-text-stale',
+      e.file,
+      'The exception no longer matches a finding on this line; remove or move it',
+      {
+        line: e.line,
+      },
+    );
+  }
+  for (const where of scan.unexplained) {
+    out.error('display-text-reason', where, 'An exception or excluded path needs a reason');
+  }
+}
+
 // ----------------------------------------------------------------------------------------------- run
 
 export function lintI18n(options: LintOptions): LintResult {
@@ -554,6 +585,7 @@ export function lintI18n(options: LintOptions): LintResult {
     checkErrorCodes(cwd, options.errorCodeDirectories ?? ['src'], source, out);
   }
   checkComponents(cwd, options.scanDirectories ?? SCANNED_DIRECTORIES, out);
+  if (options.displayText !== false) checkDisplayText(cwd, options.displayText ?? {}, out);
 
   const issues = out.issues.sort(
     (a, b) =>

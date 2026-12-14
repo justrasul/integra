@@ -53,6 +53,22 @@ export const AUDIT_ACTIONS = {
   'topic.registered': { version: 1, lane: 'decision' },
   'topic.assessed': { version: 1, lane: 'decision' },
 
+  // Intake (subject: submission; body fields in bodies.ts, plan §F.0.1): the author's steps before a
+  // topic exists, on the submission company's chain, role `author`. Never the typed text: counts, IDs,
+  // field codes and catalog keys only.
+  'submission.created': { version: 1, lane: 'decision' },
+  'submission.text_added': { version: 1, lane: 'decision' },
+  'card.drafted': { version: 1, lane: 'decision' },
+  'card.edited': { version: 1, lane: 'decision' },
+  'clarification.asked': { version: 1, lane: 'decision' },
+  'clarification.answered': { version: 1, lane: 'decision' },
+  'submission.ready_for_confirmation': { version: 1, lane: 'decision' },
+  // Read-lane labels of slice 1.3 (§F.0.2; views in read-views.ts): the author's own topic page, the
+  // segment viewer and the protocol office's routing queue.
+  'topic.viewed': { version: 1, lane: 'read' },
+  'topic.sources_viewed': { version: 1, lane: 'read' },
+  'routing.queue_viewed': { version: 1, lane: 'read' },
+
   // Dictionaries (subject_type = dictionary kind: company, business_line, department, stage, sla,
   // rejection_reason)
   // Version 2 (2026-12-12): the label is bound as label_sha256 (version 1 had label_changed: true).

@@ -206,6 +206,26 @@ export async function readOriginals(
   return rows.map(toContentText);
 }
 
+/**
+ * The originals of several owners of one type, optionally of some fields only (a list screen: the titles
+ * of the topics it shows), in owner and field order. Row-level security as readOriginals.
+ */
+export async function readOriginalsOf(
+  db: Executor,
+  owners: { ownerType: ContentOwnerType; ownerIds: readonly string[]; fields?: readonly string[] },
+): Promise<ContentText[]> {
+  if (owners.ownerIds.length === 0) return [];
+  let query = db
+    .selectFrom('tema.content_texts')
+    .select(COLUMNS)
+    .where('owner_type', '=', owners.ownerType)
+    .where('owner_id', 'in', [...owners.ownerIds])
+    .where('is_original', '=', true);
+  if (owners.fields) query = query.where('field', 'in', [...owners.fields]);
+  const rows = (await query.orderBy('owner_id').orderBy('field').execute()) as Row[];
+  return rows.map(toContentText);
+}
+
 /** One text by ID, or null when it does not exist or the caller may not read it. */
 export async function readContentText(db: Executor, id: string): Promise<ContentText | null> {
   const row = (await db

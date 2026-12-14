@@ -67,5 +67,15 @@
     "own_request": "You cannot answer your own request. Another member of the protocol office answers it.",
     "refusal_needs_reason": "To refuse, choose a reason and write the reply the person will read.",
     "reason_invalid": "This reason cannot be chosen. Choose an active reason that the person can see."
+  },
+  "intake": {
+    "level_c3": "Strictly confidential (C3) proposals are not accepted yet. They may be processed only on the system's own servers in Kazakhstan, and that path is not ready.",
+    "level_not_accepted": "Confidential (C2) proposals are not accepted at the moment. Choose C1 if your proposal holds nothing confidential.",
+    "level_above_own": "You cannot submit at a confidentiality level higher than your own.",
+    "level_fixed": "The confidentiality level is set when the submission starts and cannot be changed here.",
+    "wrong_state": "This step is no longer available for this submission. Reload the page to see where it stands.",
+    "language_not_offered": "Choose one of the languages offered for proposals.",
+    "question_limit": "No more clarifying questions can be asked for this submission.",
+    "already_answered": "This question has already been answered."
   }
 }

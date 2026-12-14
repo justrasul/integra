@@ -108,6 +108,31 @@ export async function liveConsents(
 }
 
 /**
+ * tema.live_consents of the actor in the caller's transaction (bound to the actor with withActor): the
+ * submission step checks the consent again inside its own transaction (§D.2, slice 1.3).
+ */
+export async function liveConsentsIn(tx: Executor, userId: string): Promise<LiveConsents> {
+  return readLive(tx, userId);
+}
+
+/**
+ * The actor's own latest personal-data consent at the current wording, when it is given and not
+ * withdrawn; null otherwise. The consent a new submission names (tema.submissions_consent_guard checks
+ * the same). Read in the caller's transaction, bound to the actor; row-level security shows own rows only.
+ */
+export async function currentPersonalDataConsentId(tx: Executor, userId: string): Promise<string | null> {
+  const result = await sql<{ id: string; granted: boolean; withdrawn_at: Date | null }>`
+    select k.id, k.granted, k.withdrawn_at
+      from tema.consents k
+     where k.user_id = ${userId}::uuid and k.purpose = 'personal_data'
+       and k.text_version = tema.current_consent_text_version()
+     order by k.given_at desc, k.id desc
+     limit 1`.execute(tx);
+  const row = result.rows[0];
+  return row?.granted && row.withdrawn_at === null ? row.id : null;
+}
+
+/**
  * True when the person must see the re-acceptance screen before the submission form: no live
  * personal-data consent at the current text version (an older wording, or a withdrawal), or no AI
  * choice at the current version. The earlier AI choice is not carried over (§L item 28).

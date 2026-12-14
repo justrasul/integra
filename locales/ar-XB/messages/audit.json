@@ -107,7 +107,9 @@
     },
     "topic": {
       "registered": "‏‮Topic‬‏ ‏‮registered‬‏",
-      "assessed": "‏‮Topic‬‏ ‏‮assessment‬‏ ‏‮recorded‬‏"
+      "assessed": "‏‮Topic‬‏ ‏‮assessment‬‏ ‏‮recorded‬‏",
+      "viewed": "‏‮Topic‬‏ ‏‮page‬‏ ‏‮viewed‬‏",
+      "sources_viewed": "‏‮Topic‬‏ ‏‮sources‬‏ ‏‮viewed‬‏"
     },
     "dictionary": {
       "created": "‏‮Dictionary‬‏ ‏‮entry‬‏ ‏‮created‬‏",
@@ -126,6 +128,22 @@
     },
     "system": {
       "seeded": "‏‮Demo‬‏ ‏‮data‬‏ ‏‮loaded‬‏"
+    },
+    "submission": {
+      "created": "‏‮Submission‬‏ ‏‮started‬‏",
+      "text_added": "‏‮Proposal‬‏ ‏‮text‬‏ ‏‮added‬‏",
+      "ready_for_confirmation": "‏‮Submission‬‏ ‏‮ready‬‏ ‏‮for‬‏ ‏‮confirmation‬‏"
+    },
+    "card": {
+      "drafted": "‏‮Card‬‏ ‏‮draft‬‏ ‏‮prepared‬‏",
+      "edited": "‏‮Card‬‏ ‏‮edited‬‏ ‏‮by‬‏ ‏‮the‬‏ ‏‮author‬‏"
+    },
+    "clarification": {
+      "asked": "‏‮Clarifying‬‏ ‏‮question‬‏ ‏‮asked‬‏",
+      "answered": "‏‮Clarifying‬‏ ‏‮question‬‏ ‏‮answered‬‏"
+    },
+    "routing": {
+      "queue_viewed": "‏‮Routing‬‏ ‏‮queue‬‏ ‏‮viewed‬‏"
     }
   },
   "subjects": {

@@ -6,10 +6,17 @@ import {
   type AuditBody,
   assertNoPersonalData,
   type BodiedAction,
+  cardDraftedBody,
+  cardEditedBody,
+  clarificationAnsweredBody,
+  clarificationAskedBody,
   consentRecordedBody,
   consentWithdrawnBody,
   dsrClosedBody,
   dsrReceivedBody,
+  submissionCreatedBody,
+  submissionReadyBody,
+  submissionTextAddedBody,
   topicAssessedBody,
   topicRegisteredBody,
 } from '../src/modules/audit';
@@ -21,8 +28,9 @@ import { READ_VIEWS } from '../src/modules/audit/read-views';
 // the checks appendAudit applies (buildEntryBody), and its key sets equal AUDIT_BODY_SPECS. An action
 // added to the registry after Stage 0 without a builder (decision lane) or a view (read lane) fails.
 // The real audit.append of each action, with the verifier over the chain, is in tests/consent-v3.test.ts
-// (consent.*, dsr.received, dsr.answered), tests/topics-db.test.ts (topic.registered, topic.assessed) and
-// tests/content-texts-db.test.ts (dsr.refused).
+// (consent.*, dsr.received, dsr.answered), tests/topics-db.test.ts (topic.registered, topic.assessed),
+// tests/content-texts-db.test.ts (dsr.refused) and tests/intake-flow-db.test.ts (submission.*, card.*,
+// clarification.*).
 
 /** The registry as Stage 0 closed it (commit 97e12a4); written out so that a new action cannot hide. */
 const STAGE_0_ACTIONS = [
@@ -121,6 +129,64 @@ const BODIES: AuditBody[] = [
     toStage: 'scored',
     revision: 2,
   }),
+  ...([1, 2] as const).flatMap((confidentiality) =>
+    [true, false].map((manualOnly) =>
+      submissionCreatedBody({
+        submissionId: ID,
+        confidentiality,
+        manualOnly,
+        inputLocale: 'ru',
+        settingsVersionId: confidentiality === 1 ? COMPANY : null,
+      }),
+    ),
+  ),
+  submissionTextAddedBody({ submissionId: ID, segmentCount: 3 }),
+  cardDraftedBody({
+    submissionId: ID,
+    cardDraftId: COMPANY,
+    revision: 1,
+    origin: 'rules',
+    fallback: true,
+    callId: null,
+    language: 'ru',
+    languageSource: 'detected',
+  }),
+  cardDraftedBody({
+    submissionId: ID,
+    cardDraftId: COMPANY,
+    revision: 2,
+    origin: 'rules',
+    fallback: true,
+    callId: null,
+    language: null,
+    languageSource: null,
+  }),
+  cardEditedBody({
+    submissionId: ID,
+    cardDraftId: COMPANY,
+    revision: 3,
+    fallback: false,
+    callId: null,
+    language: 'kk',
+    languageSource: 'author',
+  }),
+  clarificationAskedBody({
+    submissionId: ID,
+    questionId: COMPANY,
+    field: 'ask',
+    chosenBy: 'rules',
+    ordinal: 1,
+  }),
+  clarificationAnsweredBody({
+    submissionId: ID,
+    questionId: COMPANY,
+    field: 'amount_minor',
+    chosenBy: 'rules',
+    ordinal: 2,
+  }),
+  ...(['processing', 'awaiting_clarification'] as const).map((before) =>
+    submissionReadyBody({ submissionId: ID, before }),
+  ),
 ];
 
 describe('audit bodies (§F.0.1)', () => {
@@ -207,6 +273,28 @@ describe('audit bodies (§F.0.1)', () => {
     expect(
       dsrReceivedBody({ requestId: ID, kind: 'access', dueAt: '2026-12-24T09:30:00+05:00' }).after.due_at,
     ).toBe('2026-12-24T04:30:00.000Z');
+  });
+
+  it('logs the intake steps by IDs, codes and counts: never the typed text, a card field or an answer', () => {
+    const edited = cardEditedBody({
+      submissionId: ID,
+      cardDraftId: COMPANY,
+      revision: 3,
+      fallback: false,
+      callId: null,
+      language: 'kk',
+      languageSource: 'author',
+    });
+    expect(edited).toMatchObject({ action: 'card.edited', after: { origin: 'author', revision: 3 } });
+    expect(Object.keys(edited.after)).not.toContain('fields');
+    expect(submissionReadyBody({ submissionId: ID, before: 'processing' })).toMatchObject({
+      before: { state: 'processing' },
+      after: { state: 'awaiting_confirmation' },
+    });
+    expect(submissionTextAddedBody({ submissionId: ID, segmentCount: 2 }).after).toEqual({
+      submission_id: ID,
+      segment_count: 2,
+    });
   });
 
   it('records a received request as open and a closed one as the outcome, from open', () => {

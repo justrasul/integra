@@ -7,10 +7,14 @@
 //   writeOriginal(tx, { ownerType, ownerId, field, locale, text }) -> ContentText
 //   writeCardOriginals(tx, { cardVersionId, locale, texts }) -> ContentText[]
 //   writeDsrResponse(tx, { requestId, text, locale }) -> content text ID (a DsrResponseWriter)
-//   readOriginals(db, { ownerType, ownerId }), readContentText(db, id)
+//   readOriginals(db, { ownerType, ownerId }), readOriginalsOf(db, { ownerType, ownerIds, fields }),
+//   readContentText(db, id)
 //   toTextSegment(text): the second mint, for a model task (originals of card, decision, segment)
 //   assertStorableText(text, field)
+//   detectLanguage(text, offered) -> { language, letters }: a proposal over the offered content locales
+//   chooseLanguage(proposal, authorChoice) -> { language, languageSource }: the author's choice wins
 
+export { chooseLanguage, detectableLanguages, detectLanguage, type LanguageProposal } from './detect';
 export {
   assertStorableText,
   CARD_CONTENT_FIELDS,
@@ -19,6 +23,7 @@ export {
   type OriginalOwnerType,
   readContentText,
   readOriginals,
+  readOriginalsOf,
   toTextSegment,
   writeCardOriginals,
   writeDsrResponse,
