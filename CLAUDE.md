@@ -73,7 +73,7 @@ functions, never through each other's tables.
 
 ## Commands
 
-Node 26 and pnpm 12 (pinned in `package.json`). Outside containers, copy `.env.example` to `.env.local` first.
+Node 26 and pnpm 12 (pinned in `package.json`). Outside containers, create `.env.local` with `install -m 600 .env.example .env.local` first: it holds every database password.
 
 - `pnpm install` — install from the lockfile (CI: `pnpm install --frozen-lockfile`).
 - `./scripts/dev-up.sh` — one-command local run: writes `.env.compose.local` with random secrets once, then `docker compose up --build` (database, setup, app on http://127.0.0.1:3000, worker).
