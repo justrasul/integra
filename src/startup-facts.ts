@@ -52,6 +52,8 @@ export async function readPilotFacts(db: Executor): Promise<PilotFacts> {
     select tema.current_consent_text_version() as version`.execute(db);
   const switches = await sql<{ foreign_enabled: boolean; tasks: Record<string, boolean> }>`
     select foreign_enabled, tasks from tema.ai_switches()`.execute(db);
+  const encoding = await sql<{ encoding: string }>`
+    select current_setting('server_encoding') as encoding`.execute(db);
   const s = settings.rows[0];
   const w = switches.rows[0];
   if (!w) throw new Error('tema.ai_switches() returned no row');
@@ -71,6 +73,7 @@ export async function readPilotFacts(db: Executor): Promise<PilotFacts> {
     // No eval report can be accepted before slice 1.7 builds the gate, so every enabled task that would
     // go abroad is without one.
     foreignTasksWithoutEvalGate: FOREIGN_CAPABLE_TASKS.filter((t) => w.tasks[t] === true),
+    databaseEncoding: encoding.rows[0]?.encoding ?? 'unknown',
   };
 }
 

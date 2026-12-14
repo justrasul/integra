@@ -45,6 +45,7 @@ const READY: PilotFacts = {
   dsrResponseDays: 10,
   foreignPathEnabled: false,
   foreignTasksWithoutEvalGate: [],
+  databaseEncoding: 'UTF8',
 };
 
 function production(over: Partial<StartupInput> = {}, pilot: Partial<PilotFacts> = {}): StartupInput {
@@ -207,6 +208,11 @@ describe('production start-up', () => {
     expect(state.placeholders.length).toBeGreaterThan(0);
   });
 
+  it('refuses a database that is not UTF-8 (slice 1.3 review: SQL_ASCII stores bytes, not characters)', () => {
+    expect(codes(production({}, { databaseEncoding: 'SQL_ASCII' }))).toEqual(['database_not_utf8']);
+    expect(codes(production({}, { databaseEncoding: 'UTF8' }))).toEqual([]);
+  });
+
   it('refuses unset retention.audioDays and dataSubjectRequests.responseDays', () => {
     expect(codes(production({}, { retentionAudioDays: null }))).toEqual(['retention_audio_days_unset']);
     expect(codes(production({}, { dsrResponseDays: null }))).toEqual(['dsr_response_days_unset']);
@@ -330,6 +336,8 @@ describe('with the database (runs here)', () => {
     // The build and its migrations agree on the consent text version (review of slice 1.2).
     expect(facts.databaseConsentTextVersion).toBe(ACCESS_DEFAULTS.consentTextVersion);
     expect(facts.consentTextVersion).toBe(ACCESS_DEFAULTS.consentTextVersion);
+    // Every test database is created UTF-8 (createDatabase; slice 1.3 review).
+    expect(facts.databaseEncoding).toBe('UTF8');
   });
 
   it('refuses a production start of this build, naming each open blocker', async () => {

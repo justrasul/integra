@@ -31,6 +31,9 @@ const CARD_DRAFT_KEYS = [
   'language_source',
 ] as const;
 
+/** The structured card values an author's edit records before and after (never the free text). */
+const CARD_EDIT_VALUE_KEYS = ['amount_minor', 'currency', 'proposed_company_id', 'timeline_date'] as const;
+
 /** The `after` keys of clarification.asked and clarification.answered. */
 const CLARIFICATION_KEYS = ['submission_id', 'question_id', 'field', 'chosen_by', 'ordinal'] as const;
 
@@ -51,10 +54,11 @@ export const AUDIT_BODY_SPECS = {
     before: ['status'],
     after: ['kind', 'status', 'due_at'],
   },
+  // Version 2 (slice 1.3 review): the dictionary reason of the refusal, an ID. The reply stays out.
   'dsr.refused': {
     subjectType: 'data_subject_request',
     before: ['status'],
-    after: ['kind', 'status', 'due_at'],
+    after: ['kind', 'status', 'due_at', 'refusal_reason_id'],
   },
   'topic.registered': {
     subjectType: 'topic',
@@ -89,13 +93,24 @@ export const AUDIT_BODY_SPECS = {
     before: [],
     after: CARD_DRAFT_KEYS,
   },
+  // Version 2 (slice 1.3 review): the revision edited and the structured values before and after.
   'card.edited': {
     subjectType: 'submission',
-    before: [],
-    after: CARD_DRAFT_KEYS,
+    before: ['card_draft_id', 'revision', 'language', 'language_source', ...CARD_EDIT_VALUE_KEYS],
+    after: [...CARD_DRAFT_KEYS, ...CARD_EDIT_VALUE_KEYS],
   },
   'clarification.asked': { subjectType: 'submission', before: [], after: CLARIFICATION_KEYS },
   'clarification.answered': { subjectType: 'submission', before: [], after: CLARIFICATION_KEYS },
+  'submission.processing_started': {
+    subjectType: 'submission',
+    before: ['state'],
+    after: ['submission_id', 'state'],
+  },
+  'submission.clarification_requested': {
+    subjectType: 'submission',
+    before: ['state'],
+    after: ['submission_id', 'state'],
+  },
   'submission.ready_for_confirmation': {
     subjectType: 'submission',
     before: ['state'],
@@ -180,19 +195,28 @@ export function dsrReceivedBody(input: {
 }
 
 /** `dsr.answered` or `dsr.refused`: the request moved from `before` to the matching status. */
-export function dsrClosedBody(input: {
-  requestId: string;
-  kind: DsrKind;
-  outcome: 'answered' | 'refused';
-  before: 'open';
-  dueAt: Date | string | null;
-}): AuditBody<'dsr.answered' | 'dsr.refused'> {
-  return {
-    action: input.outcome === 'answered' ? 'dsr.answered' : 'dsr.refused',
-    subject: { type: 'data_subject_request', id: input.requestId },
-    before: { status: input.before },
-    after: { kind: input.kind, status: input.outcome, due_at: iso(input.dueAt) },
-  };
+export function dsrClosedBody(
+  input: {
+    requestId: string;
+    kind: DsrKind;
+    before: 'open';
+    dueAt: Date | string | null;
+  } & ({ outcome: 'answered' } | { outcome: 'refused'; refusalReasonId: string }),
+): AuditBody<'dsr.answered' | 'dsr.refused'> {
+  const after = { kind: input.kind, status: input.outcome, due_at: iso(input.dueAt) };
+  return input.outcome === 'answered'
+    ? {
+        action: 'dsr.answered',
+        subject: { type: 'data_subject_request', id: input.requestId },
+        before: { status: input.before },
+        after,
+      }
+    : {
+        action: 'dsr.refused',
+        subject: { type: 'data_subject_request', id: input.requestId },
+        before: { status: input.before },
+        after: { ...after, refusal_reason_id: input.refusalReasonId },
+      };
 }
 
 /**
@@ -337,13 +361,52 @@ export function cardDraftedBody(
   };
 }
 
-/** The author edited the card: a new revision of origin `author`. Never the fields themselves. */
-export function cardEditedBody(input: CardDraftBodyInput): AuditBody<'card.edited'> {
+/** The structured values of a card draft an edit records; the free-text fields never enter the log. */
+export interface CardEditValues {
+  /** Minor units as a decimal string. */
+  amount_minor?: string | null;
+  currency?: string | null;
+  proposed_company_id?: string | null;
+  timeline_date?: string | null;
+}
+
+function cardEditValues(fields: CardEditValues): Record<string, JsonValue> {
+  return {
+    amount_minor: fields.amount_minor ?? null,
+    currency: fields.currency ?? null,
+    proposed_company_id: fields.proposed_company_id ?? null,
+    timeline_date: fields.timeline_date ?? null,
+  };
+}
+
+/**
+ * The author edited the card: a new revision of origin `author` (entry version 2). `before` is the
+ * revision edited with its language and structured values, `after` the new one with its own: amount
+ * (minor units as a string), currency, proposed company and date. Never the free-text fields.
+ */
+export function cardEditedBody(
+  input: CardDraftBodyInput & {
+    fields: CardEditValues;
+    previous: {
+      cardDraftId: string;
+      revision: number;
+      language: string | null;
+      languageSource: 'detected' | 'author' | null;
+      fields: CardEditValues;
+    };
+  },
+): AuditBody<'card.edited'> {
   return {
     action: 'card.edited',
     subject: { type: 'submission', id: input.submissionId },
-    before: null,
-    after: cardDraftAfter(input, 'author'),
+    before: {
+      card_draft_id: input.previous.cardDraftId,
+      revision: input.previous.revision,
+      language: input.previous.language,
+      language_source: input.previous.languageSource,
+      ...cardEditValues(input.previous.fields),
+    },
+    after: { ...cardDraftAfter(input, 'author'), ...cardEditValues(input.fields) },
   };
 }
 
@@ -389,6 +452,30 @@ export function clarificationAnsweredBody(
 }
 
 /** The submission is ready for the author's confirmation: the state before and after. */
+/** The typed text is in: the submission moved from draft to processing (the rules draft the card next). */
+export function submissionProcessingStartedBody(input: {
+  submissionId: string;
+}): AuditBody<'submission.processing_started'> {
+  return {
+    action: 'submission.processing_started',
+    subject: { type: 'submission', id: input.submissionId },
+    before: { state: 'draft' },
+    after: { submission_id: input.submissionId, state: 'processing' },
+  };
+}
+
+/** Clarifying questions were asked: the submission moved from processing to awaiting_clarification. */
+export function submissionClarificationRequestedBody(input: {
+  submissionId: string;
+}): AuditBody<'submission.clarification_requested'> {
+  return {
+    action: 'submission.clarification_requested',
+    subject: { type: 'submission', id: input.submissionId },
+    before: { state: 'processing' },
+    after: { submission_id: input.submissionId, state: 'awaiting_clarification' },
+  };
+}
+
 export function submissionReadyBody(input: {
   submissionId: string;
   before: string;

@@ -331,13 +331,18 @@ export async function closeDsr(
     }
     await appendAudit(tx, {
       companyId: row.company_id,
-      ...dsrClosedBody({
-        requestId: row.id,
-        kind: row.kind,
-        outcome: input.outcome,
-        before: 'open',
-        dueAt: row.due_at,
-      }),
+      ...dsrClosedBody(
+        input.outcome === 'refused'
+          ? {
+              requestId: row.id,
+              kind: row.kind,
+              outcome: 'refused',
+              refusalReasonId: input.reasonId as string,
+              before: 'open',
+              dueAt: row.due_at,
+            }
+          : { requestId: row.id, kind: row.kind, outcome: 'answered', before: 'open', dueAt: row.due_at },
+      ),
       actor: { id: actor.userId, role: role.role },
       requestId: actor.requestId ?? null,
     });

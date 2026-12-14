@@ -175,6 +175,13 @@ async function checkRoleLogin(role: string, url: string): Promise<void> {
   }
 }
 
+/**
+ * Creates a database owned by tema_owner, always in UTF-8. Without a template it starts from template0 with
+ * encoding UTF8 (template1 carries the cluster's default, which may be SQL_ASCII, where length() counts
+ * bytes and a Cyrillic text holds half the characters its CHECK promises). A template must be UTF-8 itself,
+ * since a copy keeps its encoding. The locale stays the cluster's; one that cannot hold UTF-8 is refused by
+ * the server. Migration 20261214200000 refuses any other encoding as well.
+ */
 export async function createDatabase(
   adminUrl: string,
   name: string,
@@ -184,7 +191,18 @@ export async function createDatabase(
   await client.connect();
   try {
     const id = client.escapeIdentifier(name);
-    const template = opts.template ? ` template ${client.escapeIdentifier(opts.template)}` : '';
+    let template = ` encoding 'UTF8' template template0`;
+    if (opts.template) {
+      const r = await client.query<{ enc: string }>(
+        'select pg_encoding_to_char(encoding) as enc from pg_database where datname = $1',
+        [opts.template],
+      );
+      const enc = r.rows[0]?.enc;
+      if (enc !== 'UTF8') {
+        throw new Error(`template database ${opts.template} is ${enc ?? 'missing'}, not UTF8`);
+      }
+      template = ` template ${client.escapeIdentifier(opts.template)}`;
+    }
     await client.query(`create database ${id} owner tema_owner${template}`);
     await client.query(`revoke all on database ${id} from public`);
     await client.query(`grant connect on database ${id} to ${LOGIN_ROLES.join(', ')}`);

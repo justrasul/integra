@@ -108,6 +108,8 @@ async function writeDraft(
     fieldSources: Record<string, string[]>;
     language: string | null;
     languageSource: LanguageSource | null;
+    /** The revision an author's edit replaces (card.edited records it before and after). */
+    previous?: DraftRow;
   },
 ): Promise<DraftRow> {
   const id = await insertDraft(tx, {
@@ -133,9 +135,26 @@ async function writeDraft(
     language: d.language,
     languageSource: d.languageSource,
   };
+  let entry: ReturnType<typeof cardDraftedBody> | ReturnType<typeof cardEditedBody>;
+  if (d.origin === 'rules') {
+    entry = cardDraftedBody({ ...body, origin: 'rules' });
+  } else {
+    if (!d.previous) throw new Error('writeDraft: an author edit needs the revision it replaces');
+    entry = cardEditedBody({
+      ...body,
+      fields: d.fields,
+      previous: {
+        cardDraftId: d.previous.id,
+        revision: d.previous.revision,
+        language: d.previous.language,
+        languageSource: d.previous.language_source,
+        fields: d.previous.fields,
+      },
+    });
+  }
   await appendAudit(tx, {
     companyId: s.company_id,
-    ...(d.origin === 'rules' ? cardDraftedBody({ ...body, origin: 'rules' }) : cardEditedBody(body)),
+    ...entry,
     actor: { id: actor.userId, role: 'author' },
     requestId: actor.requestId ?? null,
   });
@@ -213,6 +232,7 @@ export async function editCard(db: Db, actor: Actor, input: EditCardInput): Prom
       fieldSources,
       language,
       languageSource,
+      previous,
     });
     return {
       cardDraftId: draft.id,

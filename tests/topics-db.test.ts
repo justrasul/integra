@@ -240,11 +240,13 @@ describe('registerTopic', () => {
     await expect(insert(authorA)).rejects.toMatchObject({ code: 'TT002' });
     await expect(
       withActor(t.app, { userId: authorA.id }, async (tx) => {
-        await tx
-          .updateTable('tema.submissions')
-          .set({ state: 'confirmed' })
-          .where('id', '=', open.submissionId)
-          .execute();
+        for (const state of ['processing', 'awaiting_confirmation', 'confirmed'] as const) {
+          await tx
+            .updateTable('tema.submissions')
+            .set({ state })
+            .where('id', '=', open.submissionId)
+            .execute();
+        }
         await sql`select set_config('tema.actor_id', ${authorB.id}, true)`.execute(tx);
         await tx
           .insertInto('tema.topics')

@@ -3,6 +3,7 @@ import {
   appendAudit,
   clarificationAnsweredBody,
   clarificationAskedBody,
+  submissionClarificationRequestedBody,
   submissionReadyBody,
 } from '@/modules/audit';
 import type { CardFieldKey, CardFields } from '@/modules/pipeline';
@@ -131,6 +132,12 @@ export async function askQuestions(
   if (chosen.length > 0) {
     await setState(tx, s.id, 'awaiting_clarification');
     s.state = 'awaiting_clarification';
+    await appendAudit(tx, {
+      companyId: s.company_id,
+      ...submissionClarificationRequestedBody({ submissionId: s.id }),
+      actor: { id: actor.userId, role: 'author' },
+      requestId: actor.requestId ?? null,
+    });
     return { count: chosen.length, state: 'awaiting_clarification' };
   }
   await markReady(tx, actor, s);

@@ -78,9 +78,10 @@ async function readLive(tx: Executor, userId: string): Promise<LiveConsents> {
 /**
  * Takes the person's consent lock (tema.lock_consents), the first statement of every grant and
  * withdrawal: a change reads the live state after every change of the same person that committed before
- * it, and two changes cannot interleave (a withdrawal concurrent with a re-acceptance waits for it).
+ * it, and two changes cannot interleave (a withdrawal concurrent with a re-acceptance waits for it). The
+ * intake steps take it too before they check the consent (src/modules/intake/shared.ts).
  */
-async function lockConsents(tx: Executor, userId: string): Promise<void> {
+export async function lockConsents(tx: Executor, userId: string): Promise<void> {
   await sql`select tema.lock_consents(${userId}::uuid)`.execute(tx);
 }
 

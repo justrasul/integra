@@ -1,4 +1,12 @@
-import { type Actor, authorize } from '@/modules/access';
+import {
+  type Actor,
+  authorize,
+  currentPersonalDataConsentId,
+  type LiveConsents,
+  liveConsentsIn,
+  lockConsents,
+  needsReacceptance,
+} from '@/modules/access';
 import type { CardFields } from '@/modules/pipeline';
 import { sql, type Tx } from '@/platform/db';
 import { ConflictError, DomainError } from '@/platform/errors';
@@ -58,6 +66,7 @@ export function mapIntakeError(error: unknown): never {
     case 'TS002':
       throw new DomainError('errors.forbidden');
     case 'TS003':
+    case 'TT019':
       throw new DomainError('errors.consent.personal_data_required');
     case 'TS004':
       throw new DomainError('errors.intake.level_not_accepted');
@@ -78,9 +87,38 @@ export function mapIntakeError(error: unknown): never {
 }
 
 /**
+ * The author's consent, checked again in the step's own transaction: a personal-data consent at the
+ * current wording, given and not withdrawn, and an AI choice made at that wording. The entry page checked
+ * it once; a withdrawal in Cabinet → Privacy or a new wording since then ends the right to go on, also
+ * from a tab opened before. Takes the person's consent lock first, so a withdrawal waits for the step to
+ * commit or the step sees it. The database checks the same consent on every write of the step (TS003,
+ * TT019; migrations 20261214210000 and 20261214220000). Returns the consent's ID and the live state.
+ * Errors: errors.consent.reacceptance_incomplete (a new wording, or no AI choice at it),
+ * errors.consent.personal_data_required (withdrawn, or never given).
+ */
+export async function requireLiveConsent(
+  tx: Tx,
+  userId: string,
+): Promise<{ consentId: string; live: LiveConsents }> {
+  await lockConsents(tx, userId);
+  const live = await liveConsentsIn(tx, userId);
+  if (!live.personalData) {
+    const newWording = live.acceptedVersion !== null && live.acceptedVersion !== live.textVersion;
+    throw new DomainError(
+      newWording ? 'errors.consent.reacceptance_incomplete' : 'errors.consent.personal_data_required',
+    );
+  }
+  if (needsReacceptance(live)) throw new DomainError('errors.consent.reacceptance_incomplete');
+  const consentId = await currentPersonalDataConsentId(tx, userId);
+  if (!consentId) throw new DomainError('errors.consent.personal_data_required');
+  return { consentId, live };
+}
+
+/**
  * The actor's own submission, authorised for `action` and required to be in one of `states`; locked
  * for the step (FOR UPDATE: two steps on one submission run one after the other) unless `lock` is
- * false (a read). Another person's submission reads as not found: row-level security hides it and
+ * false (a read). A step (edit or confirm) also needs the author's live consent (requireLiveConsent);
+ * a read does not. Another person's submission reads as not found: row-level security hides it and
  * nothing tells it exists.
  */
 export async function lockOwnSubmission(
@@ -111,6 +149,7 @@ export async function lockOwnSubmission(
   if (!row) throw new DomainError('errors.not_found');
   authorize(actor, action, { companyId: row.company_id, ownerId: row.author_id });
   if (!states.includes(row.state)) throw new DomainError(WRONG_STATE);
+  if (action !== 'submission.read') await requireLiveConsent(tx, actor.userId);
   return row;
 }
 

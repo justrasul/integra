@@ -252,6 +252,21 @@ describe('the submission row', () => {
 
   it('is confirmed by its author only, and never without its topic (TT017 at commit)', async () => {
     const open = await openSubmission(t, authorA, { companyId: world.coA });
+    // Confirmed only from awaiting_confirmation (TS005, migration 20261214210000).
+    await expect(
+      withActor(t.app, { userId: authorA.id }, (tx) =>
+        tx
+          .updateTable('tema.submissions')
+          .set({ state: 'confirmed' })
+          .where('id', '=', open.submissionId)
+          .execute(),
+      ),
+    ).rejects.toMatchObject({ code: 'TS005' });
+    await withActor(t.app, { userId: authorA.id }, async (tx) => {
+      for (const state of ['processing', 'awaiting_confirmation'] as const) {
+        await tx.updateTable('tema.submissions').set({ state }).where('id', '=', open.submissionId).execute();
+      }
+    });
     await expect(
       sql`update tema.submissions set state = 'confirmed' where id = ${open.submissionId}::uuid`.execute(
         t.owner,

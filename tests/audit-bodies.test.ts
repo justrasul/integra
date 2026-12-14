@@ -14,7 +14,9 @@ import {
   consentWithdrawnBody,
   dsrClosedBody,
   dsrReceivedBody,
+  submissionClarificationRequestedBody,
   submissionCreatedBody,
+  submissionProcessingStartedBody,
   submissionReadyBody,
   submissionTextAddedBody,
   topicAssessedBody,
@@ -99,7 +101,14 @@ const BODIES: AuditBody[] = [
     dsrReceivedBody({ requestId: ID, kind, dueAt: null }),
     dsrReceivedBody({ requestId: ID, kind, dueAt: AT }),
     dsrClosedBody({ requestId: ID, kind, outcome: 'answered', before: 'open', dueAt: AT }),
-    dsrClosedBody({ requestId: ID, kind, outcome: 'refused', before: 'open', dueAt: null }),
+    dsrClosedBody({
+      requestId: ID,
+      kind,
+      outcome: 'refused',
+      refusalReasonId: COMPANY,
+      before: 'open',
+      dueAt: null,
+    }),
   ]),
   ...([1, 2] as const).map((confidentiality) =>
     topicRegisteredBody({
@@ -169,7 +178,17 @@ const BODIES: AuditBody[] = [
     callId: null,
     language: 'kk',
     languageSource: 'author',
+    fields: { amount_minor: '150000000000', currency: 'KZT', proposed_company_id: COMPANY },
+    previous: {
+      cardDraftId: USER,
+      revision: 2,
+      language: 'ru',
+      languageSource: 'detected',
+      fields: { amount_minor: '1500000000', currency: 'KZT', timeline_date: '2027-12-31' },
+    },
   }),
+  submissionProcessingStartedBody({ submissionId: ID }),
+  submissionClarificationRequestedBody({ submissionId: ID }),
   clarificationAskedBody({
     submissionId: ID,
     questionId: COMPANY,
@@ -284,9 +303,51 @@ describe('audit bodies (§F.0.1)', () => {
       callId: null,
       language: 'kk',
       languageSource: 'author',
+      fields: { amount_minor: '200000000', currency: 'USD', proposed_company_id: null },
+      previous: {
+        cardDraftId: USER,
+        revision: 2,
+        language: 'ru',
+        languageSource: 'detected',
+        fields: { amount_minor: '1500000000', currency: 'KZT', timeline_date: '2027-12-31' },
+      },
     });
-    expect(edited).toMatchObject({ action: 'card.edited', after: { origin: 'author', revision: 3 } });
+    // Entry version 2 (slice 1.3 review): the edit records the revision it replaced and the structured
+    // values before and after, amounts as strings in minor units; never the free-text fields.
+    expect(edited).toMatchObject({
+      action: 'card.edited',
+      before: {
+        card_draft_id: USER,
+        revision: 2,
+        language: 'ru',
+        language_source: 'detected',
+        amount_minor: '1500000000',
+        currency: 'KZT',
+        proposed_company_id: null,
+        timeline_date: '2027-12-31',
+      },
+      after: {
+        origin: 'author',
+        revision: 3,
+        amount_minor: '200000000',
+        currency: 'USD',
+        proposed_company_id: null,
+        timeline_date: null,
+      },
+    });
+    expect(AUDIT_ACTIONS['card.edited'].version).toBe(2);
     expect(Object.keys(edited.after)).not.toContain('fields');
+    expect(Object.keys(edited.after)).not.toContain('title');
+    expect(submissionProcessingStartedBody({ submissionId: ID })).toMatchObject({
+      action: 'submission.processing_started',
+      before: { state: 'draft' },
+      after: { submission_id: ID, state: 'processing' },
+    });
+    expect(submissionClarificationRequestedBody({ submissionId: ID })).toMatchObject({
+      action: 'submission.clarification_requested',
+      before: { state: 'processing' },
+      after: { submission_id: ID, state: 'awaiting_clarification' },
+    });
     expect(submissionReadyBody({ submissionId: ID, before: 'processing' })).toMatchObject({
       before: { state: 'processing' },
       after: { state: 'awaiting_confirmation' },
@@ -303,13 +364,22 @@ describe('audit bodies (§F.0.1)', () => {
       requestId: ID,
       kind: 'access',
       outcome: 'refused',
+      refusalReasonId: COMPANY,
       before: 'open',
       dueAt: null,
     });
+    // Entry version 2 (slice 1.3 review): the dictionary reason's ID; the reply stays out of the log.
     expect(refused).toMatchObject({
       action: 'dsr.refused',
       before: { status: 'open' },
-      after: { status: 'refused' },
+      after: { status: 'refused', refusal_reason_id: COMPANY },
     });
+    expect(AUDIT_ACTIONS['dsr.refused'].version).toBe(2);
+    expect(
+      Object.keys(
+        dsrClosedBody({ requestId: ID, kind: 'access', outcome: 'answered', before: 'open', dueAt: null })
+          .after,
+      ),
+    ).not.toContain('refusal_reason_id');
   });
 });

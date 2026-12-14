@@ -1,13 +1,10 @@
+import { type Actor, authorize, can, maxLevelFor } from '@/modules/access';
 import {
-  type Actor,
-  authorize,
-  can,
-  currentPersonalDataConsentId,
-  liveConsentsIn,
-  maxLevelFor,
-  needsReacceptance,
-} from '@/modules/access';
-import { appendAudit, submissionCreatedBody, submissionTextAddedBody } from '@/modules/audit';
+  appendAudit,
+  submissionCreatedBody,
+  submissionProcessingStartedBody,
+  submissionTextAddedBody,
+} from '@/modules/audit';
 import { getAiSwitches } from '@/modules/config';
 import { AI_TASKS, type AiRoute, consentsFrom, decideAiRoute, switchesFor } from '@/modules/llm';
 import { type CardFields, topicOfSubmission } from '@/modules/pipeline';
@@ -27,6 +24,7 @@ import {
   mapIntakeError,
   OPEN_STATES,
   readIntakeChoices,
+  requireLiveConsent,
   setState,
 } from './shared';
 
@@ -101,11 +99,7 @@ export async function createSubmission(
       ownMaxLevel,
     });
 
-    const live = await liveConsentsIn(tx, actor.userId);
-    if (!live.personalData) throw new DomainError('errors.consent.personal_data_required');
-    if (needsReacceptance(live)) throw new DomainError('errors.consent.reacceptance_incomplete');
-    const consentId = await currentPersonalDataConsentId(tx, actor.userId);
-    if (!consentId) throw new DomainError('errors.consent.personal_data_required');
+    const { consentId, live } = await requireLiveConsent(tx, actor.userId);
 
     const switches = await getAiSwitches(tx);
     const consents = consentsFrom({
@@ -207,6 +201,12 @@ export async function submitTypedText(db: Db, actor: Actor, input: SubmitTextInp
     await appendAudit(tx, {
       companyId: s.company_id,
       ...submissionTextAddedBody({ submissionId: s.id, segmentCount: segments.length }),
+      actor: { id: actor.userId, role: 'author' },
+      requestId: actor.requestId ?? null,
+    });
+    await appendAudit(tx, {
+      companyId: s.company_id,
+      ...submissionProcessingStartedBody({ submissionId: s.id }),
       actor: { id: actor.userId, role: 'author' },
       requestId: actor.requestId ?? null,
     });

@@ -162,8 +162,9 @@ describe('answers', () => {
       .executeTakeFirstOrThrow();
     expect(row.answer_segment_id).toBe(segmentId);
     expect(row.answered_at).not.toBeNull();
-    // A second answer: the segment's position is taken; a new segment is refused by the question.
-    await expect(answer(q.id)).rejects.toMatchObject({ code: '23505' });
+    // A second answer, at the same position or another: the question takes one answer segment
+    // (TS011, migration 20261214210000; before it, the position's unique key refused the first case).
+    await expect(answer(q.id)).rejects.toMatchObject({ code: 'TS011' });
     await expect(answer(q.id, 2)).rejects.toMatchObject({ code: 'TS011' });
     const other = await openSubmission(t, author, { companyId: world.coA });
     // A clarification naming a question of another submission is refused.

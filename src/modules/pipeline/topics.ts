@@ -62,8 +62,10 @@ function sqlState(error: unknown): string | undefined {
  * Errors: ConflictError (the draft is not the submission's latest revision), errors.not_found (no such
  * draft for this submission, or not readable by the actor), errors.field.required (field language: the
  * draft has no language of the original), errors.dictionary.reference_inactive (field
- * proposed_company_id: the proposed company was deactivated). Database refusals the caller should not
- * reach (a submission not confirmed, TT002; another person's, TT003) surface as the driver's error.
+ * proposed_company_id: the proposed company was deactivated), errors.consent.personal_data_required (the
+ * author's personal-data consent at the current wording is not live, TT019). Database refusals the caller
+ * should not reach (a submission not confirmed, TT002; another person's, TT003; no text, TT022; a
+ * language other than the draft's, TT021; a second card version, TT018) surface as the driver's error.
  */
 export async function registerTopic(tx: Tx, input: RegisterTopicInput): Promise<RegisteredTopic> {
   const draft = await tx
@@ -110,6 +112,8 @@ export async function registerTopic(tx: Tx, input: RegisterTopicInput): Promise<
     if (sqlState(error) === 'TT004') {
       throw new DomainError('errors.dictionary.reference_inactive', { field: 'proposed_company_id' });
     }
+    // The author's personal-data consent ended before the registration (migration 20261214220000).
+    if (sqlState(error) === 'TT019') throw new DomainError('errors.consent.personal_data_required');
     throw error;
   }
 

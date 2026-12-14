@@ -67,6 +67,12 @@ export interface PilotFacts {
   foreignPathEnabled: boolean;
   /** Model tasks that would go to a foreign provider and have no accepted eval report for this build. */
   foreignTasksWithoutEvalGate: readonly string[];
+  /**
+   * The database's server encoding (current_setting('server_encoding')). Anything but UTF8 refuses: a
+   * SQL_ASCII database stores bytes, so length limits count bytes and text is not checked (slice 1.3
+   * review). Migration 20261214200000 refuses the same database before it gets any table.
+   */
+  databaseEncoding: string;
 }
 
 export interface StartupInput {
@@ -95,6 +101,7 @@ export type StartupCode =
   | 'retention_audio_days_unset'
   | 'dsr_response_days_unset'
   | 'foreign_path_without_eval_gate'
+  | 'database_not_utf8'
   | 'pilot_facts_unavailable';
 
 export interface StartupFinding {
@@ -203,6 +210,12 @@ export function evaluateStartup(input: StartupInput): StartupResult {
       }
       if (p.dsrResponseDays === null) {
         refuse('dsr_response_days_unset', 'dataSubjectRequests.responseDays is not set in approved settings');
+      }
+      if (p.databaseEncoding !== 'UTF8') {
+        refuse(
+          'database_not_utf8',
+          `the database encoding is ${p.databaseEncoding}, not UTF8: recreate it as UTF8`,
+        );
       }
       if (p.foreignPathEnabled && p.foreignTasksWithoutEvalGate.length > 0) {
         refuse(

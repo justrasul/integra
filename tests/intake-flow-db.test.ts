@@ -278,8 +278,10 @@ describe('the demo path: typed text to topic', () => {
     expect(entries.map((e) => e.action)).toEqual([
       'submission.created',
       'submission.text_added',
+      'submission.processing_started',
       'card.drafted',
       'clarification.asked',
+      'submission.clarification_requested',
       'clarification.answered',
       'card.drafted',
       'submission.ready_for_confirmation',
@@ -425,6 +427,7 @@ describe('clarifying questions, edits and states', () => {
     expect(entries.map((e) => e.action)).toEqual([
       'submission.created',
       'submission.text_added',
+      'submission.processing_started',
       'card.drafted',
       'submission.ready_for_confirmation',
     ]);
@@ -651,13 +654,20 @@ describe('audit in the same transaction for every intake action', () => {
     });
   });
 
-  for (const action of ['submission.text_added', 'card.drafted', 'clarification.asked'] as const) {
+  const textActions = [
+    'submission.text_added',
+    'submission.processing_started',
+    'card.drafted',
+    'clarification.asked',
+    'submission.clarification_requested',
+  ] as const;
+  for (const action of textActions) {
     it(`${action} (adding the text)`, async () => {
       const id = await newSubmission(author, world.coA);
       await expectAuditSameTx({
         owner: t.owner,
         action,
-        actions: ['submission.text_added', 'card.drafted', 'clarification.asked'],
+        actions: [...textActions],
         rows: textRows,
         act: () => submitTypedText(t.app, author.actor, { submissionId: id, text: DEMO_TEXT }),
       });
@@ -670,7 +680,12 @@ describe('audit in the same transaction for every intake action', () => {
     await expectAuditSameTx({
       owner: t.owner,
       action: 'submission.ready_for_confirmation',
-      actions: ['submission.text_added', 'card.drafted', 'submission.ready_for_confirmation'],
+      actions: [
+        'submission.text_added',
+        'submission.processing_started',
+        'card.drafted',
+        'submission.ready_for_confirmation',
+      ],
       rows: textRows,
       act: () => submitTypedText(t.app, p.actor, { submissionId: id, text: PLAIN_TEXT }),
     });

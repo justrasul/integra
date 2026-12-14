@@ -43,7 +43,8 @@ export const AUDIT_ACTIONS = {
   // subject_type and scope, not the label.
   'dsr.received': { version: 1, lane: 'decision' },
   'dsr.answered': { version: 1, lane: 'decision' },
-  'dsr.refused': { version: 1, lane: 'decision' },
+  // Version 2 since the slice 1.3 review: refusal_reason_id in `after`.
+  'dsr.refused': { version: 2, lane: 'decision' },
   'dsr.register_viewed': { version: 1, lane: 'read' },
   'dsr.viewed': { version: 1, lane: 'read' },
 
@@ -59,9 +60,12 @@ export const AUDIT_ACTIONS = {
   'submission.created': { version: 1, lane: 'decision' },
   'submission.text_added': { version: 1, lane: 'decision' },
   'card.drafted': { version: 1, lane: 'decision' },
-  'card.edited': { version: 1, lane: 'decision' },
+  // Version 2 since the slice 1.3 review: `before` and the structured values.
+  'card.edited': { version: 2, lane: 'decision' },
   'clarification.asked': { version: 1, lane: 'decision' },
   'clarification.answered': { version: 1, lane: 'decision' },
+  'submission.processing_started': { version: 1, lane: 'decision' },
+  'submission.clarification_requested': { version: 1, lane: 'decision' },
   'submission.ready_for_confirmation': { version: 1, lane: 'decision' },
   // Read-lane labels of slice 1.3 (§F.0.2; views in read-views.ts): the author's own topic page, the
   // segment viewer and the protocol office's routing queue.

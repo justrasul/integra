@@ -132,6 +132,8 @@
     "submission": {
       "created": "Ұсыныс беру басталды",
       "text_added": "Ұсыныс мәтіні қосылды",
+      "processing_started": "Мәтінді өңдеу басталды",
+      "clarification_requested": "Авторға нақтылау сұрақтары қойылды",
       "ready_for_confirmation": "Ұсыныс растауға дайын"
     },
     "card": {

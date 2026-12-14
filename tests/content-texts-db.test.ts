@@ -108,7 +108,7 @@ describe('card originals', () => {
     expect(segment).toMatchObject({ kind: 'content_text', label: 'card.ask', text: SAMPLE_CARD.ask });
   });
 
-  it('refuses another writer, another language, a second original, a field the card lacks', async () => {
+  it('refuses another writer, another language, a later original, a field the card lacks', async () => {
     const topic = await registeredTopic(t, authorA, {
       companyId: world.coA,
       fields: { title: 'Only a title' },
@@ -120,7 +120,9 @@ describe('card originals', () => {
     await expect(write(authorB, 'summary')).rejects.toMatchObject({ code: 'TX004' });
     await expect(write(world.office, 'summary')).rejects.toMatchObject({ code: 'TX004' });
     await expect(write(authorA, 'summary', 'ru')).rejects.toMatchObject({ code: 'TX005' });
-    await expect(write(authorA, 'title')).rejects.toMatchObject({ code: '23505' });
+    // After registration the card's texts are fixed: neither a second original of a field nor a field
+    // the card did not have (TX007, migration 20261214220000; the review found both accepted).
+    await expect(write(authorA, 'title')).rejects.toMatchObject({ code: 'TX007' });
     await expect(write(authorA, 'body')).rejects.toMatchObject({ code: 'TX003' });
     await expect(write(authorA, 'summary', 'en', '   ')).rejects.toMatchObject({
       code: 'errors.field.required',
@@ -128,9 +130,14 @@ describe('card originals', () => {
     await expect(write(authorA, 'summary', 'not a locale')).rejects.toMatchObject({
       code: 'errors.field.invalid_format',
     });
-    // The author may add a field the card did not have, in the original language.
-    const added = await write(authorA, 'summary');
-    expect(added).toMatchObject({ field: 'summary', createdBy: authorA.id });
+    await expect(write(authorA, 'summary')).rejects.toMatchObject({ code: 'TX007' });
+    expect(
+      await t.owner
+        .selectFrom('tema.content_texts')
+        .select('field')
+        .where('owner_id', '=', topic.cardVersionId)
+        .execute(),
+    ).toEqual([{ field: 'title' }]);
   });
 
   it('refuse owner types and engines of later slices, and are insert-only', async () => {

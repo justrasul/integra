@@ -132,6 +132,8 @@
     "submission": {
       "created": "‏‮Submission‬‏ ‏‮started‬‏",
       "text_added": "‏‮Proposal‬‏ ‏‮text‬‏ ‏‮added‬‏",
+      "processing_started": "‏‮Text‬‏ ‏‮processing‬‏ ‏‮started‬‏",
+      "clarification_requested": "‏‮Clarifying‬‏ ‏‮questions‬‏ ‏‮sent‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮author‬‏",
       "ready_for_confirmation": "‏‮Submission‬‏ ‏‮ready‬‏ ‏‮for‬‏ ‏‮confirmation‬‏"
     },
     "card": {

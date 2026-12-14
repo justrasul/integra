@@ -132,6 +132,8 @@
     "submission": {
       "created": "Начата подача предложения",
       "text_added": "Добавлен текст предложения",
+      "processing_started": "Начата обработка текста",
+      "clarification_requested": "Автору заданы уточняющие вопросы",
       "ready_for_confirmation": "Подача готова к подтверждению"
     },
     "card": {

@@ -78,6 +78,7 @@ export {
   type LiveConsents,
   liveConsents,
   liveConsentsIn,
+  lockConsents,
   needsReacceptance,
   type WithdrawConsentResult,
   withdrawConsent,

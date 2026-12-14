@@ -212,18 +212,29 @@ export async function openSubmission(
   });
 }
 
-/** The confirmation step inside the author's transaction: mark confirmed, register the topic. */
+/** The states an open fixture submission passes on its way to confirmed (the intake steps' path). */
+const TO_CONFIRMED = ['processing', 'awaiting_confirmation', 'confirmed'] as const;
+
+/**
+ * The confirmation step inside the author's transaction: move the submission on to awaiting_confirmation
+ * the way the intake steps do (the database confirms only from there), mark it confirmed, register the
+ * topic.
+ */
 export async function confirmInTx(
   tx: Tx,
   author: Person,
   open: OpenSubmission,
   jobs: JobQueue,
 ): Promise<RegisteredTopic> {
-  await tx
-    .updateTable('tema.submissions')
-    .set({ state: 'confirmed' })
+  const current = await tx
+    .selectFrom('tema.submissions')
+    .select('state')
     .where('id', '=', open.submissionId)
-    .execute();
+    .executeTakeFirstOrThrow();
+  const from = TO_CONFIRMED.indexOf(current.state as (typeof TO_CONFIRMED)[number]);
+  for (const state of TO_CONFIRMED.slice(from + 1)) {
+    await tx.updateTable('tema.submissions').set({ state }).where('id', '=', open.submissionId).execute();
+  }
   return registerTopic(tx, {
     submissionId: open.submissionId,
     cardDraftId: open.draftId,
