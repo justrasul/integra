@@ -6,7 +6,9 @@ import pino from 'pino';
 // review of slice 1.2): a database error can carry row values in its message, detail, where, hint and
 // internal query (for example "Key (email)=(…) already exists"), so for a database error only its
 // SQLSTATE and the names of the constraint, routine, schema, table and column are kept. Any other error
-// keeps its name, message, code and stack, and its cause, serialised the same way. The path list below
+// keeps its name, message, code and stack, and its cause, serialised the same way; an error summary
+// ({ name, message, code? }, logged by a few call sites) keeps its name, message and code, or only the
+// code when it is a SQLSTATE. The path list below
 // is still one level deep; deeper paths are left for the security fix round after Stage 1.
 
 /** Fields of a PostgreSQL error that name a database object, never a value. */
@@ -16,6 +18,11 @@ const MAX_CAUSE_DEPTH = 3;
 
 type ErrorLike = Error & Record<string, unknown>;
 
+/** An error code under a name the `code` redaction path leaves alone. */
+const ERROR_CODE = /^[A-Za-z0-9_.]{1,80}$/;
+/** A SQLSTATE: five upper-case letters or digits, at least one a digit (EPIPE is not one). */
+const SQLSTATE = /^(?=.*[0-9])[0-9A-Z]{5}$/;
+
 /** A PostgreSQL error as the driver raises it: a five-character SQLSTATE and a severity. */
 function isDatabaseError(error: ErrorLike): boolean {
   return (
@@ -24,13 +31,33 @@ function isDatabaseError(error: ErrorLike): boolean {
 }
 
 /**
+ * The summary some call sites log instead of the error: { name, message, code? } (`errorSummary` in
+ * src/modules/access/auth-audit.ts, `dbErrorSummary` in src/platform/db.ts).
+ */
+function isErrorSummary(value: unknown): value is { name: string; message: string; code?: unknown } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const summary = value as Record<string, unknown>;
+  return typeof summary.name === 'string' && typeof summary.message === 'string';
+}
+
+/**
  * The `err` serializer. A database error: { type, sqlstate, constraint?, routine?, schema?, table?,
  * column?, dataType? } and nothing else (its message and stack can quote values). Any other error:
- * { type, message, code?, stack, cause? }. A value that is not an error is described by its type only.
+ * { type, message, code?, stack, cause? }. An error summary: { type, message, code? }, or { type,
+ * sqlstate } when its code is a SQLSTATE. Any other value is described by its type only.
  */
 export function serializeError(value: unknown, depth = 0): unknown {
   if (value === null || value === undefined) return value;
-  if (!(value instanceof Error)) return { type: typeof value };
+  if (!(value instanceof Error)) {
+    if (!isErrorSummary(value)) return { type: typeof value };
+    const { name, message, code } = value;
+    if (typeof code === 'string' && SQLSTATE.test(code)) return { type: name, sqlstate: code };
+    return {
+      type: name,
+      message,
+      ...(typeof code === 'string' && ERROR_CODE.test(code) ? { errorCode: code } : {}),
+    };
+  }
   const error = value as ErrorLike;
   if (isDatabaseError(error)) {
     const out: Record<string, unknown> = { type: error.name, sqlstate: error.code };
@@ -43,7 +70,7 @@ export function serializeError(value: unknown, depth = 0): unknown {
   const out: Record<string, unknown> = { type: error.name, message: error.message };
   // An error code (a system error name such as ECONNREFUSED, or a DomainError message key), under a
   // name the `code` redaction path leaves alone.
-  if (typeof error.code === 'string' && /^[A-Za-z0-9_.]{1,80}$/.test(error.code)) out.errorCode = error.code;
+  if (typeof error.code === 'string' && ERROR_CODE.test(error.code)) out.errorCode = error.code;
   out.stack = error.stack;
   if (error.cause !== undefined && depth < MAX_CAUSE_DEPTH)
     out.cause = serializeError(error.cause, depth + 1);

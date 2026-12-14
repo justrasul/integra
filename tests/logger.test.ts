@@ -80,6 +80,27 @@ describe('the err serializer', () => {
     expect(logged({ err })).not.toContain(EMAIL);
   });
 
+  it('keeps the summary some call sites log instead of the error, and only the SQLSTATE of a database one', () => {
+    // errorSummary (src/modules/access/auth-audit.ts) and dbErrorSummary (src/platform/db.ts) log
+    // { name, message, code? } under err: seven call sites, the authentication errors among them.
+    expect(serializeError({ name: 'APIError', message: 'the session could not be read' })).toEqual({
+      type: 'APIError',
+      message: 'the session could not be read',
+    });
+    expect(serializeError({ name: 'Error', message: 'Connection terminated', code: 'ECONNRESET' })).toEqual({
+      type: 'Error',
+      message: 'Connection terminated',
+      errorCode: 'ECONNRESET',
+    });
+    const dbSummary = {
+      name: 'error',
+      message: `invalid input syntax for type uuid: "${EMAIL}"`,
+      code: '22P02',
+    };
+    expect(serializeError(dbSummary)).toEqual({ type: 'error', sqlstate: '22P02' });
+    expect(logged({ err: dbSummary })).not.toContain(EMAIL);
+  });
+
   it('describes a value that is not an error by its type only', () => {
     expect(serializeError({ email: EMAIL, detail: EMAIL })).toEqual({ type: 'object' });
     expect(serializeError(EMAIL)).toEqual({ type: 'string' });
