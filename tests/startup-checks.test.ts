@@ -127,8 +127,8 @@ describe('production start-up', () => {
 });
 
 describe('other deployments', () => {
-  it('only warn about the office suite, and check no pilot blocker', () => {
-    for (const deployment of ['development', 'test', 'demo', 'staging'] as const) {
+  it('development, test and demo only warn about the office suite, and check no pilot blocker', () => {
+    for (const deployment of ['development', 'test', 'demo'] as const) {
       const input: StartupInput = {
         process: 'worker',
         deployment,
@@ -142,8 +142,36 @@ describe('other deployments', () => {
 
   it('staging refuses the test doubles as production does', () => {
     expect(
-      codes({ process: 'web', deployment: 'staging', env: { ...REAL_ADAPTERS, STT_ADAPTER: 'fixed' } }),
+      codes({
+        process: 'web',
+        deployment: 'staging',
+        env: { ...REAL_ADAPTERS, STT_ADAPTER: 'fixed' },
+        pilot: READY,
+      }),
     ).toEqual(['test_double_refused']);
+  });
+
+  it('staging checks every pilot blocker as production does: it may hold real data (allow-list, SEC-F02)', () => {
+    const input: StartupInput = {
+      process: 'worker',
+      deployment: 'staging',
+      env: { ...REAL_ADAPTERS, OBJECT_STORE_IN_COUNTRY: undefined },
+      officeSuiteVersion: 'LibreOffice 24.2.7.2 420(Build:2)',
+    };
+    expect(codes(input)).toEqual([
+      'object_store_not_attested',
+      'office_suite_below_floor',
+      'pilot_facts_unavailable',
+    ]);
+    expect(
+      codes({ ...input, pilot: { ...READY, consentTextIsDraft: true, retentionAudioDays: null } }),
+    ).toEqual([
+      'object_store_not_attested',
+      'office_suite_below_floor',
+      'consent_text_draft',
+      'retention_audio_days_unset',
+    ]);
+    expect(evaluateStartup(production({ deployment: 'staging' })).findings).toEqual([]);
   });
 });
 
@@ -277,6 +305,15 @@ describe('web start-up hook (src/instrumentation.ts)', () => {
     process.env.NEXT_RUNTIME = 'nodejs';
     process.env.TEMA_DEPLOYMENT = 'staging';
     process.env.TEMA_DEMO = '0';
+    // A staging environment passes the environment check only with its own secrets (SEC-F06, SEC-F11),
+    // so the committed development passwords are replaced; the pilot facts then cannot be read either.
+    for (const name of Object.keys(process.env).filter((k) => /^DATABASE_\w+_URL$/.test(k))) {
+      const url = new URL(process.env[name] ?? '');
+      url.password = `strong-${name.toLowerCase()}-0123456789`;
+      process.env[name] = url.toString();
+    }
+    process.env.AUTH_SECRET = 'a-session-secret-that-is-not-committed-anywhere-0123';
+    process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
     process.env.AUTH_IP_HEADER = 'x-real-ip';
     process.env.STT_ADAPTER = 'fixed';
     delete process.env.TEMA_COBRAND_DIR;

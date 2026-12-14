@@ -13,13 +13,15 @@ import {
 } from '../src/platform/jobs';
 import { dispatchBatch, type OutboxRow, startDispatcher } from '../src/worker/dispatcher';
 import { createPipelineQueues, PGBOSS_SCHEMA } from '../src/worker/worker';
-import { INVALID, SHA, VALID } from './fixtures/job-payload-cases';
+import { IDS, INVALID, INVALID_KEYS, SHA, VALID } from './fixtures/job-payload-cases';
 import { createTestDatabase, type TestDatabase } from './helpers/test-db';
 
 // The job outbox and its dispatcher (docs/plans/stage-1.md §B "Job outbox", §E.1; DB, runs here):
 // a rolled-back enqueue leaves no row; the CHECK refuses free text exactly where the Zod schemas do;
-// two dispatchers hand every row to pg-boss exactly once; a crash between pg-boss `send` and the
-// dispatch mark leaves neither. All data is fictional.
+// the singleton key is the key derived from the payload and a job starts at most 24 hours later (review
+// of slice 1.1, migration 20261213140000); two dispatchers hand every row to pg-boss exactly once; a
+// crash between pg-boss `send` and the dispatch mark leaves neither. The dispatcher and pg-boss run as
+// the queue role (migration 20261213160000). All data is fictional.
 
 const log = pino({ level: 'silent' });
 const outbox = new OutboxJobQueue();
@@ -31,7 +33,7 @@ let boss: PgBoss;
 beforeAll(async () => {
   t = await createTestDatabase();
   boss = new PgBoss({
-    connectionString: t.urls.app,
+    connectionString: t.urls.queue,
     schema: PGBOSS_SCHEMA,
     createSchema: false,
     migrate: true,
@@ -61,7 +63,7 @@ async function outboxRows(
 /** Undispatched rows, all of them handed over before a test starts its own. */
 async function drain(): Promise<void> {
   for (;;) {
-    const r = await dispatchBatch({ db: t.app, boss, log });
+    const r = await dispatchBatch({ db: t.queue, boss, log });
     if (r.dispatched === 0) return;
   }
 }
@@ -86,10 +88,59 @@ describe('tema.job_outbox: what may be enqueued', () => {
     }
   });
 
+  it('holds the singleton key CHECK to the same cases as singletonKeyValid', async () => {
+    for (const c of VALID) {
+      const { rows } = await sql<{ ok: boolean }>`
+        select tema.job_singleton_key_valid(${c.queue}, ${JSON.stringify(c.payload)}::jsonb, ${c.key}) as ok`.execute(
+        t.worker,
+      );
+      expect(rows[0]?.ok, c.key).toBe(true);
+    }
+    for (const c of INVALID_KEYS) {
+      const { rows } = await sql<{ ok: boolean }>`
+        select tema.job_singleton_key_valid(${c.queue}, ${JSON.stringify(c.payload)}::jsonb, ${c.key}) as ok`.execute(
+        t.worker,
+      );
+      expect(rows[0]?.ok, c.why).toBe(false);
+    }
+    const nulls = await sql<{ a: boolean; b: boolean; c: boolean }>`
+      select tema.job_singleton_key_valid('intake.scan', null, 'scan:x') as a,
+             tema.job_singleton_key_valid('intake.scan', '{"trigger":"upload"}', 'scan:') as b,
+             tema.job_singleton_key_valid('retention.sweep', '{"trigger":"schedule"}', null) as c`.execute(
+      t.worker,
+    );
+    expect(nulls.rows).toEqual([{ a: false, b: false, c: false }]);
+  });
+
+  it('refuses a key not derived from the payload, and a start more than 24 hours away, when the code is bypassed', async () => {
+    const insert = (key: string, startAfter: string | null = null) =>
+      sql`insert into tema.job_outbox (queue, singleton_key, payload, start_after)
+          values ('retention.sweep', ${key}, '{"trigger":"schedule"}', now() + ${startAfter}::interval)`.execute(
+        t.worker,
+      );
+    for (const key of ['retention:later', 'retention:the-author-asked', `scan:${IDS.attachment}`]) {
+      await expect(insert(key), key).rejects.toMatchObject({
+        code: '23514',
+        constraint: 'job_outbox_singleton_key_derived',
+      });
+    }
+    await expect(insert('retention:2026-12-20', '25 hours')).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'job_outbox_start_after_bound',
+    });
+    await expect(insert('retention:2026-12-20', '9000 years')).rejects.toMatchObject({ code: '23514' });
+    await insert('retention:2026-12-20', '23 hours');
+    expect(await outboxRows('retention:2026-12-20')).toHaveLength(1);
+    expect(await outboxRows('retention:later')).toEqual([]);
+    await drain();
+  });
+
   it('refuses free text in the database even when the code is bypassed', async () => {
     const insert = (payload: unknown) =>
       sql`insert into tema.job_outbox (queue, singleton_key, payload)
-          values ('intake.scan', 'scan:free-text', ${JSON.stringify(payload)}::jsonb)`.execute(t.worker);
+          values ('intake.scan', ${`scan:${IDS.attachment}`}, ${JSON.stringify(payload)}::jsonb)`.execute(
+        t.worker,
+      );
     await expect(
       insert({
         attachment_id: VALID[0]?.payload.attachment_id,
@@ -111,7 +162,7 @@ describe('tema.job_outbox: what may be enqueued', () => {
       sql`insert into tema.job_outbox (queue, singleton_key, payload)
           values ('audit.checkpoint', 'x', '{"trigger":"schedule"}')`.execute(t.app),
     ).rejects.toMatchObject({ code: '23514' });
-    expect(await outboxRows('scan:free-text')).toEqual([]);
+    expect(await outboxRows(`scan:${IDS.attachment}`)).toEqual([]);
   });
 
   it('refuses a free-text payload in code before it reaches the database', async () => {
@@ -119,11 +170,33 @@ describe('tema.job_outbox: what may be enqueued', () => {
       t.worker.transaction().execute((tx) =>
         outbox.send('retention.sweep', { trigger: 'the author asked' } as never, {
           db: tx,
-          singletonKey: 'r:1',
+          singletonKey: 'retention:2026-12-01',
         }),
       ),
     ).rejects.toThrow(JobPayloadError);
-    expect(await outboxRows('r:1')).toEqual([]);
+    await expect(
+      t.worker
+        .transaction()
+        .execute((tx) =>
+          outbox.send(
+            'retention.sweep',
+            { trigger: 'schedule' },
+            { db: tx, singletonKey: 'retention:later' },
+          ),
+        ),
+    ).rejects.toThrow(/not the key derived/);
+    await expect(
+      t.worker
+        .transaction()
+        .execute((tx) =>
+          outbox.send(
+            'retention.sweep',
+            { trigger: 'schedule' },
+            { db: tx, singletonKey: 'retention:2026-12-01', startAfter: new Date('9999-12-31T00:00:00Z') },
+          ),
+        ),
+    ).rejects.toThrow(/startAfter/);
+    expect(await outboxRows('retention:2026-12-01')).toEqual([]);
   });
 
   it('is insert-only except for the one-time dispatch mark', async () => {
@@ -133,28 +206,28 @@ describe('tema.job_outbox: what may be enqueued', () => {
         outbox.send(
           'llm.ledger_reconcile',
           { trigger: 'schedule' },
-          { db: tx, singletonKey: 'ledger:guards' },
+          { db: tx, singletonKey: 'ledger:20261213t0000' },
         ),
       );
     await expect(sql`delete from tema.job_outbox`.execute(t.owner)).rejects.toThrow();
     await expect(sql`truncate tema.job_outbox`.execute(t.owner)).rejects.toThrow();
     await expect(
-      sql`update tema.job_outbox set payload = '{"trigger":"manual"}' where singleton_key = 'ledger:guards'`.execute(
+      sql`update tema.job_outbox set payload = '{"trigger":"manual"}' where singleton_key = 'ledger:20261213t0000'`.execute(
         t.owner,
       ),
     ).rejects.toThrow(/only change/);
     await expect(
-      sql`update tema.job_outbox set singleton_key = 'ledger:other' where singleton_key = 'ledger:guards'`.execute(
-        t.app,
+      sql`update tema.job_outbox set singleton_key = 'ledger:20261213t0015' where singleton_key = 'ledger:20261213t0000'`.execute(
+        t.queue,
       ),
     ).rejects.toMatchObject({ code: '42501' });
     await drain();
     await expect(
-      sql`update tema.job_outbox set dispatched_at = now() where singleton_key = 'ledger:guards'`.execute(
+      sql`update tema.job_outbox set dispatched_at = now() where singleton_key = 'ledger:20261213t0000'`.execute(
         t.owner,
       ),
     ).rejects.toThrow(/already dispatched/);
-    expect(await outboxRows('ledger:guards')).toMatchObject([{ dispatched: true }]);
+    expect(await outboxRows('ledger:20261213t0000')).toMatchObject([{ dispatched: true }]);
   });
 });
 
@@ -165,10 +238,10 @@ describe('OutboxJobQueue.send', () => {
       t.worker.transaction().execute(async (tx) => {
         await outbox.send(
           'scoring.score',
-          { topic_id: VALID[4]?.payload.topic_id as string, revision: 7, trigger: 'registration' },
+          { topic_id: IDS.topic, revision: 7, trigger: 'registration' },
           {
             db: tx,
-            singletonKey: 'score:rollback:worker',
+            singletonKey: `score:${IDS.topic}:7:registration`,
           },
         );
         throw boom;
@@ -179,13 +252,13 @@ describe('OutboxJobQueue.send', () => {
         await outbox.send(
           'retention.sweep',
           { trigger: 'manual' },
-          { db: tx, singletonKey: 'retention:rollback:app' },
+          { db: tx, singletonKey: 'retention:2026-12-02' },
         );
         throw boom;
       }),
     ).rejects.toBe(boom);
-    expect(await outboxRows('score:rollback:worker')).toEqual([]);
-    expect(await outboxRows('retention:rollback:app')).toEqual([]);
+    expect(await outboxRows(`score:${IDS.topic}:7:registration`)).toEqual([]);
+    expect(await outboxRows('retention:2026-12-02')).toEqual([]);
   });
 
   it('returns null for a second enqueue of a job that is still waiting, and enqueues it again once dispatched', async () => {
@@ -208,25 +281,39 @@ describe('OutboxJobQueue.send', () => {
     await drain();
   });
 
-  it('lets an actor-bound transaction enqueue but not read the outbox; the worker role cannot read it at all', async () => {
-    const seen = await withActor(t.app, { userId: ACTOR }, async (tx) => {
-      await outbox.send(
+  it('lets the application and worker roles enqueue but not read or mark the outbox; the queue role does both', async () => {
+    await withActor(t.app, { userId: ACTOR }, (tx) =>
+      outbox.send(
         'storage.orphan_sweep',
         { trigger: 'manual' },
-        { db: tx, singletonKey: 'orphans:actor' },
-      );
-      const { rows } = await sql<{ n: number }>`select count(*)::int as n from tema.job_outbox`.execute(tx);
-      return rows[0]?.n;
-    });
-    expect(seen).toBe(0);
-    expect(await outboxRows('orphans:actor')).toHaveLength(1);
-    await expect(sql`select 1 from tema.job_outbox`.execute(t.worker)).rejects.toMatchObject({
-      code: '42501',
-    });
+        { db: tx, singletonKey: 'orphans:2026-w49' },
+      ),
+    );
+    expect(await outboxRows('orphans:2026-w49')).toHaveLength(1);
+    // Since 20261213160000 the application role has no read or dispatch power over the outbox, with or
+    // without an actor (DL-F05 follow-up): only the queue role reads and marks it.
+    for (const db of [t.app, t.worker]) {
+      await expect(sql`select 1 from tema.job_outbox`.execute(db)).rejects.toMatchObject({ code: '42501' });
+      await expect(
+        sql`update tema.job_outbox set dispatched_at = now() where dispatched_at is null`.execute(db),
+      ).rejects.toMatchObject({ code: '42501' });
+    }
     await expect(
-      sql`insert into tema.job_outbox (queue, singleton_key, payload) values ('retention.sweep', 'r:x', '{"trigger":"manual"}')
+      withActor(t.app, { userId: ACTOR }, (tx) => sql`select 1 from tema.job_outbox`.execute(tx)),
+    ).rejects.toMatchObject({ code: '42501' });
+    await expect(
+      sql`insert into tema.job_outbox (queue, singleton_key, payload) values ('retention.sweep', 'retention:2026-12-03', '{"trigger":"manual"}')
           returning id`.execute(t.worker),
     ).rejects.toMatchObject({ code: '42501' });
+    // The queue role enqueues nothing: it only hands rows over.
+    await expect(
+      sql`insert into tema.job_outbox (queue, singleton_key, payload) values ('retention.sweep', 'retention:2026-12-03', '{"trigger":"manual"}')`.execute(
+        t.queue,
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+    const { rows } = await sql<{ n: number }>`
+      select count(*)::int as n from tema.job_outbox where dispatched_at is null`.execute(t.queue);
+    expect(rows[0]?.n).toBeGreaterThan(0);
     await drain();
   });
 });
@@ -241,20 +328,25 @@ describe('dispatcher', () => {
         outbox.send(
           'retention.sweep',
           { trigger: 'schedule' },
-          { db: tx, singletonKey: 'retention:later', startAfter },
+          { db: tx, singletonKey: 'retention:2026-12-04', startAfter },
         ),
       );
-    const r = await dispatchBatch({ db: t.app, boss, log });
+    const r = await dispatchBatch({ db: t.queue, boss, log });
     expect(r).toMatchObject({ dispatched: 1, more: false });
-    const [job] = await boss.findJobs('retention.sweep', { key: 'retention:later' });
+    const [job] = await boss.findJobs('retention.sweep', { key: 'retention:2026-12-04' });
     expect(job?.data).toEqual({ trigger: 'schedule' });
     expect(job?.startAfter.getTime()).toBe(startAfter.getTime());
-    expect(await outboxRows('retention:later')).toMatchObject([{ dispatched: true }]);
+    expect(await outboxRows('retention:2026-12-04')).toMatchObject([{ dispatched: true }]);
   });
 
   it('dispatches each row exactly once under two concurrent dispatchers', async () => {
     await drain();
-    const keys = Array.from({ length: 40 }, (_, i) => `ledger:concurrent:${i}`);
+    // Forty 15-minute slots: 00:00 to 09:45.
+    const keys = Array.from(
+      { length: 40 },
+      (_, i) =>
+        `ledger:20261210t${String(Math.floor(i / 4)).padStart(2, '0')}${String((i % 4) * 15).padStart(2, '0')}`,
+    );
     await t.app.transaction().execute(async (tx) => {
       for (const key of keys)
         await outbox.send('llm.ledger_reconcile', { trigger: 'schedule' }, { db: tx, singletonKey: key });
@@ -267,7 +359,7 @@ describe('dispatcher', () => {
         return boss.send(name, data, options);
       }) as PgBoss['send'],
     };
-    const second: Db = createDb(t.urls.app, { max: 2 });
+    const second: Db = createDb(t.urls.queue, { max: 2 });
     try {
       const run = async (db: Db) => {
         let total = 0;
@@ -277,7 +369,7 @@ describe('dispatcher', () => {
           if (r.dispatched === 0) return total;
         }
       };
-      const [a, b] = await Promise.all([run(t.app), run(second)]);
+      const [a, b] = await Promise.all([run(t.queue), run(second)]);
       expect(a + b).toBe(keys.length);
       expect(a).toBeGreaterThan(0);
       expect(b).toBeGreaterThan(0);
@@ -289,7 +381,7 @@ describe('dispatcher', () => {
     for (const key of keys) expect(await pgbossJobs('llm.ledger_reconcile', key), key).toBe(1);
     const { rows } = await sql<{ n: number }>`
       select count(*)::int as n from tema.job_outbox
-       where singleton_key like 'ledger:concurrent:%' and dispatched_at is null`.execute(t.owner);
+       where singleton_key = any(${keys}) and dispatched_at is null`.execute(t.owner);
     expect(rows[0]?.n).toBe(0);
   });
 
@@ -298,7 +390,7 @@ describe('dispatcher', () => {
     // dispatcher's (now()), so this interleaving broke the CHECK dispatched_at >= created_at (23514)
     // and rolled back the whole batch.
     await drain();
-    const dispatcherConn = new pg.Client({ connectionString: t.urls.app });
+    const dispatcherConn = new pg.Client({ connectionString: t.urls.queue });
     const enqueuerConn = new pg.Client({ connectionString: t.urls.worker });
     dispatcherConn.on('error', () => undefined);
     enqueuerConn.on('error', () => undefined);
@@ -332,7 +424,9 @@ describe('dispatcher', () => {
       await enqueuerConn.end();
     }
     const { rows } = await sql<{ ok: boolean }>`
-      select dispatched_at >= created_at as ok from tema.job_outbox where singleton_key = ${key}`.execute(t.owner);
+      select dispatched_at >= created_at as ok from tema.job_outbox where singleton_key = ${key}`.execute(
+      t.owner,
+    );
     expect(rows).toEqual([{ ok: true }]);
   });
 
@@ -344,52 +438,52 @@ describe('dispatcher', () => {
         outbox.send(
           'storage.orphan_sweep',
           { trigger: 'schedule' },
-          { db: tx, singletonKey: 'orphans:crash' },
+          { db: tx, singletonKey: 'orphans:2026-w48' },
         ),
       );
     const crash = new Error('crash after send');
     let accepted: string | null = null;
     await expect(
       dispatchBatch({
-        db: t.app,
+        db: t.queue,
         boss,
         log,
         afterSend: (row: OutboxRow, jobId) => {
-          expect(row.singleton_key).toBe('orphans:crash');
+          expect(row.singleton_key).toBe('orphans:2026-w48');
           accepted = jobId;
           throw crash;
         },
       }),
     ).rejects.toBe(crash);
     expect(accepted).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await pgbossJobs('storage.orphan_sweep', 'orphans:crash')).toBe(0);
-    expect(await outboxRows('orphans:crash')).toMatchObject([{ dispatched: false }]);
+    expect(await pgbossJobs('storage.orphan_sweep', 'orphans:2026-w48')).toBe(0);
+    expect(await outboxRows('orphans:2026-w48')).toMatchObject([{ dispatched: false }]);
 
-    expect(await dispatchBatch({ db: t.app, boss, log })).toMatchObject({ dispatched: 1 });
-    expect(await pgbossJobs('storage.orphan_sweep', 'orphans:crash')).toBe(1);
-    expect(await outboxRows('orphans:crash')).toMatchObject([{ dispatched: true }]);
+    expect(await dispatchBatch({ db: t.queue, boss, log })).toMatchObject({ dispatched: 1 });
+    expect(await pgbossJobs('storage.orphan_sweep', 'orphans:2026-w48')).toBe(1);
+    expect(await outboxRows('orphans:2026-w48')).toMatchObject([{ dispatched: true }]);
   });
 
   it('wakes on the outbox notification, well before its poll interval', async () => {
     await drain();
-    const dispatcher = startDispatcher({ db: t.app, boss, log, listenUrl: t.urls.app, pollMs: 60_000 });
+    const dispatcher = startDispatcher({ db: t.queue, boss, log, listenUrl: t.urls.queue, pollMs: 60_000 });
     try {
       await dispatcher.drained();
       await t.worker.transaction().execute((tx) =>
         outbox.send(
           'content.translate',
-          { content_text_id: VALID[7]?.payload.content_text_id as string, trigger: 'translate_ru' },
+          { content_text_id: IDS.contentText, trigger: 'translate_ru' },
           {
             db: tx,
-            singletonKey: 'tr:notify:ru',
+            singletonKey: `tr:${IDS.contentText}:ru`,
           },
         ),
       );
       const deadline = Date.now() + 10_000;
-      while ((await outboxRows('tr:notify:ru'))[0]?.dispatched !== true && Date.now() < deadline)
+      while ((await outboxRows(`tr:${IDS.contentText}:ru`))[0]?.dispatched !== true && Date.now() < deadline)
         await sleep(50);
-      expect(await outboxRows('tr:notify:ru')).toMatchObject([{ dispatched: true }]);
-      expect(await pgbossJobs('content.translate', 'tr:notify:ru')).toBe(1);
+      expect(await outboxRows(`tr:${IDS.contentText}:ru`)).toMatchObject([{ dispatched: true }]);
+      expect(await pgbossJobs('content.translate', `tr:${IDS.contentText}:ru`)).toBe(1);
     } finally {
       await dispatcher.stop();
     }
@@ -401,33 +495,51 @@ describe('InMemoryJobQueue', () => {
     const q = new InMemoryJobQueue();
     await t.worker.transaction().execute(async (tx) => {
       expect(
-        await q.send('retention.sweep', { trigger: 'schedule' }, { db: tx, singletonKey: 'r:mem' }),
-      ).toBe('retention.sweep/r:mem');
+        await q.send(
+          'retention.sweep',
+          { trigger: 'schedule' },
+          { db: tx, singletonKey: 'retention:2026-12-05' },
+        ),
+      ).toBe('retention.sweep/retention:2026-12-05');
       expect(
-        await q.send('retention.sweep', { trigger: 'schedule' }, { db: tx, singletonKey: 'r:mem' }),
+        await q.send(
+          'retention.sweep',
+          { trigger: 'schedule' },
+          { db: tx, singletonKey: 'retention:2026-12-05' },
+        ),
       ).toBeNull();
     });
     await expect(
       t.worker.transaction().execute(async (tx) => {
-        await q.send('storage.orphan_sweep', { trigger: 'manual' }, { db: tx, singletonKey: 'o:mem' });
+        await q.send(
+          'storage.orphan_sweep',
+          { trigger: 'manual' },
+          { db: tx, singletonKey: 'orphans:2026-w47' },
+        );
         throw new Error('rolled back');
       }),
     ).rejects.toThrow('rolled back');
     expect((await q.committed(t.worker)).map((j) => `${j.queue}/${j.singletonKey}`)).toEqual([
-      'retention.sweep/r:mem',
+      'retention.sweep/retention:2026-12-05',
     ]);
     expect(await q.dispatchAll(t.worker)).toHaveLength(1);
     await t.worker.transaction().execute(async (tx) => {
       expect(
-        await q.send('retention.sweep', { trigger: 'schedule' }, { db: tx, singletonKey: 'r:mem' }),
+        await q.send(
+          'retention.sweep',
+          { trigger: 'schedule' },
+          { db: tx, singletonKey: 'retention:2026-12-05' },
+        ),
       ).not.toBeNull();
     });
     expect(await q.committed(t.worker)).toHaveLength(2);
     await expect(
       t.worker
         .transaction()
-        .execute((tx) => q.send('retention.sweep', { note: 'x' } as never, { db: tx, singletonKey: 'r:2' })),
+        .execute((tx) =>
+          q.send('retention.sweep', { note: 'x' } as never, { db: tx, singletonKey: 'retention:2026-12-06' }),
+        ),
     ).rejects.toThrow(JobPayloadError);
-    expect(await outboxRows('r:mem')).toEqual([]);
+    expect(await outboxRows('retention:2026-12-05')).toEqual([]);
   });
 });

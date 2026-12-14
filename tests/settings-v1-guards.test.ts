@@ -215,6 +215,26 @@ describe('tema.ai_switches', () => {
     expect(masked).toMatchObject({ config_version_id: off, ...ALL_OFF });
     expect(Object.values(masked.tasks).every((v) => v === false)).toBe(true);
   });
+
+  it('reads the foreign path as off, whatever an approved holding version stores, until slice 1.7 (review of slice 1.1)', async () => {
+    // Written and approved straight in the database, past the config module's refusal
+    // (errors.config.foreign_path_locked): a script, the owner role or an older release.
+    const id = await addVersion(
+      v2({ enabled: true, foreignPath: { enabled: true }, tasks: { cardExtraction: { enabled: true } } }),
+      { approve: true },
+    );
+    for (const db of [t.app, t.worker, t.auditor]) {
+      const on = await switches(db);
+      expect(on).toMatchObject({ config_version_id: id, ai_enabled: true, foreign_enabled: false });
+      expect(on.tasks.cardExtraction).toBe(true);
+    }
+    const { rows } = await sql<{ open: boolean }>`select tema.foreign_path_gate_open() as open`.execute(
+      t.app,
+    );
+    expect(rows[0]?.open).toBe(false);
+    // Back to everything off for the cases below.
+    await addVersion(v2({ enabled: false }), { approve: true });
+  });
 });
 
 describe('trigger tema.config_versions_holding_only', () => {

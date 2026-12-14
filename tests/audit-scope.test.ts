@@ -53,8 +53,13 @@ async function sqlState(promise: Promise<unknown>): Promise<string | undefined> 
   }
 }
 
+/**
+ * A system entry on a company's chain, as fixture data. Written as the owner (the seed's role): since
+ * migration 20261213150000 the application role without an actor appends only its registered audit-job
+ * actions on the holding's chain (DL-F05), and access_code.locked comes from a database function.
+ */
 async function systemEntry(companyId: string, n: number): Promise<void> {
-  await t.app.transaction().execute((tx) =>
+  await t.owner.transaction().execute((tx) =>
     appendAudit(tx, {
       companyId,
       action: 'access_code.locked',

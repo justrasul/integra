@@ -3,9 +3,10 @@ import { sql } from '../src/platform/db';
 import { createTestDatabase, type TestDatabase } from './helpers/test-db';
 
 // The worker role tema_worker (docs/plans/stage-1.md §E.1; DB, runs here). Connects as tema_worker and
-// checks every grant of slice 1.1, and the refusals: the role sees reference data and may enqueue jobs
-// and append system audit entries, nothing else. Later slices add their lines to EXPECTED_* in the
-// migration that grants them. All data is fictional.
+// checks every grant of slice 1.1, and the refusals: the role sees reference data without person IDs and
+// may enqueue jobs and append registered system audit entries, nothing else. Later slices add their lines
+// to EXPECTED_* in the migration that grants them. The queue role tema_queue (review of slice 1.1,
+// migration 20261213160000) is checked the same way. All data is fictional.
 
 let t: TestDatabase;
 
@@ -17,14 +18,22 @@ afterAll(async () => {
 });
 
 /** Table-level privileges of tema_worker in every schema but the catalogs. */
-const EXPECTED_TABLE_PRIVILEGES = [
-  'tema.business_lines SELECT',
-  'tema.companies SELECT',
-  'tema.departments SELECT',
-  'tema.stages SELECT',
+const EXPECTED_TABLE_PRIVILEGES = ['tema.companies SELECT', 'tema.stages SELECT'];
+/** The reference columns without person IDs (default_curator_id, head_user_id; migration 20261213180000). */
+const REFERENCE_COLUMNS = [
+  'active',
+  'code',
+  'company_id',
+  'created_at',
+  'id',
+  'name_i18n',
+  'revision',
+  'updated_at',
 ];
 /** Column-level privileges where there is no table-level one. */
 const EXPECTED_COLUMN_PRIVILEGES = [
+  ...REFERENCE_COLUMNS.map((c) => `tema.business_lines.${c} SELECT`),
+  ...REFERENCE_COLUMNS.map((c) => `tema.departments.${c} SELECT`),
   'tema.job_outbox.payload INSERT',
   'tema.job_outbox.queue INSERT',
   'tema.job_outbox.singleton_key INSERT',
@@ -37,9 +46,11 @@ const EXPECTED_FUNCTIONS = [
   'tema.ai_switches',
   'tema.ai_task_codes',
   'tema.effective_settings',
+  'tema.foreign_path_gate_open',
   'tema.holding_id',
   'tema.is_i18n_name',
   'tema.job_payload_valid',
+  'tema.job_singleton_key_valid',
   'tema.setting',
   'tema.setting_keys',
 ];
@@ -127,6 +138,23 @@ describe('tema_worker', () => {
         table,
       ).resolves.toBeDefined();
     }
+    // Lines and departments without the person they name (review of slice 1.1, migration 20261213180000).
+    await expect(
+      sql`select id, code, name_i18n from tema.business_lines`.execute(t.worker),
+    ).resolves.toBeDefined();
+    for (const [table, column] of [
+      ['business_lines', 'default_curator_id'],
+      ['departments', 'head_user_id'],
+    ] as const) {
+      await expect(
+        sql`select ${sql.ref(column)} from ${sql.table(`tema.${table}`)}`.execute(t.worker),
+        `${table}.${column}`,
+      ).rejects.toMatchObject({ code: '42501' });
+      await expect(
+        sql`select * from ${sql.table(`tema.${table}`)}`.execute(t.worker),
+        `${table}.*`,
+      ).rejects.toMatchObject({ code: '42501' });
+    }
     const policies = await sql<{ p: string }>`
       select tablename || ' ' || policyname || ' ' || cmd as p from pg_policies
        where 'tema_worker' = any(roles) order by 1`.execute(t.owner);
@@ -194,5 +222,98 @@ describe('tema_worker', () => {
       n: number;
     }>`select count(*)::int as n from tema.effective_settings(null)`.execute(t.worker);
     expect(effective.rows[0]?.n).toBeGreaterThanOrEqual(0);
+  });
+});
+
+/** Every privilege of a role outside the catalogs: tables, columns, callable functions, schemas. */
+async function privilegesOf(role: string): Promise<string[]> {
+  const { rows } = await sql<{ p: string }>`
+    select c.oid::regclass::text || ' ' || p.privilege_type as p
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace,
+           lateral aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) p
+     where n.nspname not in ('pg_catalog', 'information_schema') and p.grantee = ${role}::regrole
+    union all
+    select c.oid::regclass::text || '.' || a.attname || ' ' || p.privilege_type
+      from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace,
+           lateral aclexplode(a.attacl) p
+     where n.nspname not in ('pg_catalog', 'information_schema') and a.attacl is not null
+       and p.grantee = ${role}::regrole
+    union all
+    select distinct 'function ' || n.nspname || '.' || p.proname
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname in ('tema', 'audit', 'pgboss') and p.prorettype <> 'trigger'::regtype
+       and has_function_privilege(${role}, p.oid, 'EXECUTE')
+    union all
+    select 'schema ' || nspname || ' ' || priv
+      from pg_namespace, unnest(array['USAGE', 'CREATE']) priv
+     where nspname in ('tema', 'audit', 'pgboss') and has_schema_privilege(${role}, oid, priv)
+    order by 1`.execute(t.owner);
+  return rows.map((r) => r.p);
+}
+
+describe('tema_queue', () => {
+  it('is the session user of the queue handle, a login role with no power and no membership', async () => {
+    const { rows } = await sql<{ session: string }>`select session_user::text as session`.execute(t.queue);
+    expect(rows[0]?.session).toBe('tema_queue');
+    const role = await sql<Record<string, boolean | number>>`
+      select rolcanlogin, rolsuper, rolinherit, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication,
+             (select count(*)::int from pg_auth_members m where m.member = r.oid) as member_of
+        from pg_roles r where rolname = 'tema_queue'`.execute(t.owner);
+    expect(role.rows[0]).toEqual({
+      rolcanlogin: true,
+      rolsuper: false,
+      rolinherit: false,
+      rolbypassrls: false,
+      rolcreaterole: false,
+      rolcreatedb: false,
+      rolreplication: false,
+      member_of: 0,
+    });
+  });
+
+  it('reads and marks the outbox and uses schema pgboss, nothing else (before pg-boss installs its tables)', async () => {
+    expect(await privilegesOf('tema_queue')).toEqual([
+      // Executable by every role that may use schema tema; neither reads a table.
+      'function tema.actor_id',
+      'function tema.is_i18n_name',
+      'function tema.job_payload_valid',
+      'function tema.job_singleton_key_valid',
+      'schema pgboss CREATE',
+      'schema pgboss USAGE',
+      'schema tema USAGE',
+      'tema.job_outbox SELECT',
+      'tema.job_outbox.dispatched_at UPDATE',
+    ]);
+    for (const table of ['tema.users', 'tema.companies', 'tema.config_versions', 'audit.entries']) {
+      await expect(
+        sql`select 1 from ${sql.table(table)} limit 1`.execute(t.queue),
+        table,
+      ).rejects.toMatchObject({
+        code: '42501',
+      });
+    }
+    await expect(sql`select * from audit.append('{}')`.execute(t.queue)).rejects.toMatchObject({
+      code: '42501',
+    });
+  });
+
+  it('is the only login role that can use schema pgboss or read the outbox', async () => {
+    const { rows } = await sql<{ role: string; usage: boolean; create: boolean; outbox: boolean }>`
+      select r.rolname as role, has_schema_privilege(r.rolname, 'pgboss', 'USAGE') as usage,
+             has_schema_privilege(r.rolname, 'pgboss', 'CREATE') as create,
+             has_table_privilege(r.rolname, 'tema.job_outbox', 'SELECT') as outbox
+        from pg_roles r
+       where r.rolname in ('tema_app', 'tema_auth', 'tema_auditor', 'tema_worker', 'tema_queue')
+       order by 1`.execute(t.owner);
+    expect(rows).toEqual([
+      { role: 'tema_app', usage: false, create: false, outbox: false },
+      { role: 'tema_auditor', usage: false, create: false, outbox: false },
+      { role: 'tema_auth', usage: false, create: false, outbox: false },
+      { role: 'tema_queue', usage: true, create: true, outbox: true },
+      { role: 'tema_worker', usage: false, create: false, outbox: false },
+    ]);
+    await expect(sql`create table pgboss.probe (x text)`.execute(t.app)).rejects.toMatchObject({
+      code: '42501',
+    });
   });
 });

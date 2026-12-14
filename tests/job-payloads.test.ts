@@ -3,15 +3,18 @@ import {
   JOB_PAYLOADS,
   JOB_TRIGGERS,
   JobPayloadError,
+  MAX_START_AFTER_HOURS,
   parseJob,
   QUEUE_NAMES,
   type QueueName,
+  singletonKeyFor,
+  singletonKeyValid,
 } from '../src/platform/jobs';
-import { INVALID, VALID } from './fixtures/job-payload-cases';
+import { INVALID, INVALID_KEYS, VALID } from './fixtures/job-payload-cases';
 
 // Unit test (no database): the Zod payload schemas admit IDs, hashes, integer revisions and trigger
-// codes only (docs/plans/stage-1.md §D.2, §E.2). tests/job-outbox.test.ts holds the table's CHECK to the
-// same cases.
+// codes only (docs/plans/stage-1.md §D.2, §E.2), and a job's singleton key is the key derived from its
+// payload (review of slice 1.1). tests/job-outbox.test.ts holds the table's CHECKs to the same cases.
 
 describe('job payloads (Zod)', () => {
   it('has one schema per queue of §E.2', () => {
@@ -19,12 +22,51 @@ describe('job payloads (Zod)', () => {
     expect(QUEUE_NAMES).toHaveLength(11);
   });
 
-  it.each(VALID.map((c) => [c.queue, c.payload] as const))('accepts a %s payload', (queue, payload) => {
-    expect(parseJob(queue, payload, 'k:1')).toEqual(payload);
-  });
+  it.each(VALID.map((c) => [c.queue, c] as const))(
+    'accepts a %s payload with its derived key',
+    (queue, c) => {
+      expect(parseJob(queue, c.payload, c.key)).toEqual(c.payload);
+      expect(singletonKeyFor(queue, c.payload as never, c.extra)).toBe(c.key);
+      expect(singletonKeyValid(queue, c.payload, c.key)).toBe(true);
+    },
+  );
 
   it.each(INVALID.map((c) => [c.why, c.queue, c.payload] as const))('refuses %s', (_why, queue, payload) => {
-    expect(() => parseJob(queue as QueueName, payload, 'k:1')).toThrow(JobPayloadError);
+    expect(() => parseJob(queue as QueueName, payload, 'retention:2026-12-13')).toThrow(JobPayloadError);
+  });
+
+  it.each(INVALID_KEYS.map((c) => [c.why, c] as const))('refuses a key that is %s', (_why, c) => {
+    expect(singletonKeyValid(c.queue, c.payload, c.key)).toBe(false);
+    if (JOB_PAYLOADS[c.queue].safeParse(c.payload).success) {
+      expect(() => parseJob(c.queue, c.payload, c.key)).toThrow(/not the key derived/);
+    }
+  });
+
+  it('derives no key without the version or slot the payload does not hold', () => {
+    const scan = VALID[1];
+    if (!scan) throw new Error('fixture');
+    expect(() => singletonKeyFor('intake.parse', scan.payload as never)).toThrow(JobPayloadError);
+    expect(() => singletonKeyFor('intake.parse', scan.payload as never, { version: 'Parser 1' })).toThrow(
+      JobPayloadError,
+    );
+    expect(() => singletonKeyFor('retention.sweep', { trigger: 'schedule' })).toThrow(JobPayloadError);
+    expect(() => singletonKeyFor('retention.sweep', { trigger: 'schedule' }, { slot: 'later' })).toThrow(
+      JobPayloadError,
+    );
+  });
+
+  it(`refuses a start more than ${MAX_START_AFTER_HOURS} hours away`, () => {
+    const payload = { trigger: 'schedule' };
+    const key = 'retention:2026-12-13';
+    const hours = (h: number) => new Date(Date.now() + h * 3_600_000);
+    expect(parseJob('retention.sweep', payload, key, hours(MAX_START_AFTER_HOURS - 0.01))).toEqual(payload);
+    expect(() => parseJob('retention.sweep', payload, key, hours(MAX_START_AFTER_HOURS + 0.01))).toThrow(
+      /startAfter/,
+    );
+    expect(() => parseJob('retention.sweep', payload, key, new Date('9999-12-31T00:00:00Z'))).toThrow(
+      /startAfter/,
+    );
+    expect(() => parseJob('retention.sweep', payload, key, new Date(Number.NaN))).toThrow(/startAfter/);
   });
 
   it('refuses a singleton key that is not a technical key', () => {

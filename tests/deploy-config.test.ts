@@ -87,7 +87,10 @@ describe('Docker build context (.dockerignore)', () => {
   });
 });
 
-/** The secrets scripts/dev-up.sh generates, with placeholder values. */
+/**
+ * What scripts/dev-up.sh writes to .env.compose.local, with placeholder values: the secrets, and what the
+ * installation is (TEMA_DEPLOYMENT, TEMA_DEMO). compose.yaml has no default for any of them (SEC-F08).
+ */
 const COMPOSE_SECRETS: Record<string, string> = {
   POSTGRES_PASSWORD: 'p',
   TEMA_OWNER_PASSWORD: 'p',
@@ -95,8 +98,11 @@ const COMPOSE_SECRETS: Record<string, string> = {
   TEMA_AUTH_PASSWORD: 'p',
   TEMA_AUDITOR_PASSWORD: 'p',
   TEMA_WORKER_PASSWORD: 'w',
+  TEMA_QUEUE_PASSWORD: 'q',
   AUTH_SECRET: 's',
   NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: 'k',
+  TEMA_DEPLOYMENT: 'demo',
+  TEMA_DEMO: '1',
 };
 
 /** Runs `docker compose config` with only `vars` in the env file; null when the docker CLI is missing. */
@@ -144,7 +150,7 @@ describe.skipIf(!requires('docker-cli'))('compose.yaml (rendered by docker compo
     expect(rendered?.status, rendered?.stderr).toBe(0);
   });
 
-  it('refuses to render without any one of those secrets (no default password)', () => {
+  it('refuses to render without any one of those secrets, or without saying what the installation is (SEC-F08)', () => {
     for (const name of Object.keys(COMPOSE_SECRETS)) {
       const { [name]: _left, ...rest } = COMPOSE_SECRETS;
       const r = composeConfig(rest);
@@ -153,9 +159,19 @@ describe.skipIf(!requires('docker-cli'))('compose.yaml (rendered by docker compo
     }
   });
 
+  it('passes what the installation is to every process, as given', () => {
+    for (const name of ['setup', 'app', 'worker']) {
+      expect(services[name]?.environment?.TEMA_DEPLOYMENT, name).toBe('demo');
+      expect(services[name]?.environment?.TEMA_DEMO, name).toBe('1');
+    }
+  });
+
   it('gives the worker its own role and none of the web secrets (SEC-F12)', () => {
     const worker = services.worker?.environment ?? {};
     expect(new URL(worker.DATABASE_WORKER_URL ?? 'x:').username).toBe('tema_worker');
+    // pg-boss and the outbox dispatcher run as the queue role; the web app holds no queue credential.
+    expect(new URL(worker.DATABASE_QUEUE_URL ?? 'x:').username).toBe('tema_queue');
+    expect(Object.keys(services.app?.environment ?? {})).not.toContain('DATABASE_QUEUE_URL');
     for (const key of [
       'AUTH_SECRET',
       'DATABASE_AUTH_URL',
@@ -166,6 +182,7 @@ describe.skipIf(!requires('docker-cli'))('compose.yaml (rendered by docker compo
     }
     expect(Object.keys(services.app?.environment ?? {})).not.toContain('DATABASE_WORKER_URL');
     expect(Object.keys(services.setup?.environment ?? {})).toContain('DATABASE_WORKER_URL');
+    expect(Object.keys(services.setup?.environment ?? {})).toContain('DATABASE_QUEUE_URL');
   });
 
   it('gives the superuser and schema-owner URLs to the one-off setup job only', () => {

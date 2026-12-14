@@ -11,7 +11,7 @@ import { type AppendAuditInput, appendAudit, FilesystemWitness } from '../src/mo
 import { systemClock } from '../src/platform/clock';
 import { createDb, type Db, sql, withActor } from '../src/platform/db';
 import { createDatabase, dropDatabase, withDatabase } from '../src/platform/dbadmin';
-import { OutboxJobQueue } from '../src/platform/jobs';
+import { OutboxJobQueue, singletonKeyFor } from '../src/platform/jobs';
 import { runAuditCheckpoint } from '../src/worker/jobs/audit-checkpoint';
 import { testUrls } from './helpers/test-db';
 import { expectAuditSameTx } from './support/audit-same-tx';
@@ -21,7 +21,8 @@ import { expectAuditSameTx } from './support/audit-same-tx';
 // database is migrated up to the migration before, entries are written and a checkpoint is taken and
 // witnessed; then the rest is applied and the independent verifier must stay green against that
 // checkpoint. Then: a worker entry naming a person, or with a role other than system, is refused; a
-// system entry is accepted and verifies; the tema_app and tema_auth paths behave as before.
+// system entry of an action registered for the worker is accepted and verifies. What the later writer
+// rules (20261213150000) add for every login role is tested in tests/audit-writer-rules.test.ts.
 // All data is fictional.
 
 const RULE_MIGRATION = '20261213110000';
@@ -34,23 +35,16 @@ const scratch = mkdtempSync(path.join(tmpdir(), 'tema-awr-'));
 const witnessDir = path.join(scratch, 'witness');
 let owner: Db;
 let app: Db;
-let auth: Db;
 let worker: Db;
 let holding = '';
 let company = '';
 
 function dbmateUp(migrationsDir: string): void {
+  // The URL goes in the environment, not on the command line (SEC-F09).
   const r = spawnSync(
     path.resolve('node_modules/.bin/dbmate'),
-    [
-      '--url',
-      withDatabase(urls.roles.owner, name),
-      '--migrations-dir',
-      migrationsDir,
-      '--no-dump-schema',
-      'up',
-    ],
-    { encoding: 'utf8' },
+    ['--migrations-dir', migrationsDir, '--no-dump-schema', 'up'],
+    { encoding: 'utf8', env: { ...process.env, DATABASE_URL: withDatabase(urls.roles.owner, name) } },
   );
   if (r.status !== 0) throw new Error(`dbmate failed (${r.status}):\n${r.stdout}\n${r.stderr}`);
 }
@@ -88,7 +82,6 @@ beforeAll(async () => {
   dbmateUp(before);
   owner = createDb(withDatabase(urls.roles.owner, name), { max: 2 });
   app = createDb(withDatabase(urls.roles.app, name), { max: 2 });
-  auth = createDb(withDatabase(urls.roles.auth, name), { max: 2 });
   worker = createDb(withDatabase(urls.roles.worker, name), { max: 2 });
 
   // 2. Entries and a witnessed checkpoint on the old function.
@@ -127,7 +120,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await Promise.all([owner, app, auth, worker].map((d) => d?.destroy()));
+  await Promise.all([owner, app, worker].map((d) => d?.destroy()));
   await dropDatabase(urls.admin, name);
   rmSync(scratch, { recursive: true, force: true });
 });
@@ -164,9 +157,15 @@ describe('audit.append worker rule (migration 20261213110000)', () => {
     }
   });
 
-  it('accepts a system entry in the same transaction as the worker change, and it verifies', async () => {
+  it('accepts a registered system entry in the same transaction as the worker change, and it verifies', async () => {
+    // Since 20261213150000 the worker appends only actions registered for it; a later slice's migration
+    // registers its handlers' actions. Here a throwaway database registers one as that migration would.
+    await sql`insert into audit.writer_actions values ('tema_worker', 'system.seeded', 1, 'system')`.execute(
+      owner,
+    );
     const jobs = new OutboxJobQueue();
-    let n = 0;
+    const payload = { trigger: 'manual' } as const;
+    const singletonKey = singletonKeyFor('retention.sweep', payload, { slot: '2026-12-13' });
     await expectAuditSameTx({
       owner,
       action: 'system.seeded',
@@ -175,12 +174,7 @@ describe('audit.append worker rule (migration 20261213110000)', () => {
         -1,
       act: () =>
         worker.transaction().execute(async (tx) => {
-          n += 1;
-          await jobs.send(
-            'retention.sweep',
-            { trigger: 'manual' },
-            { db: tx, singletonKey: `retention:awr:${n}` },
-          );
+          await jobs.send('retention.sweep', payload, { db: tx, singletonKey });
           return appendAudit(tx, systemEntry());
         }),
     });
@@ -192,17 +186,19 @@ describe('audit.append worker rule (migration 20261213110000)', () => {
     expect(report.ok).toBe(true);
   });
 
-  it('leaves the application and authentication paths as they were', async () => {
-    // No actor: a system entry, as the audit jobs and sign-in write (Stage 0 behaviour, §N).
-    await expect(app.transaction().execute((tx) => appendAudit(tx, systemEntry()))).resolves.toBeDefined();
-    await expect(auth.transaction().execute((tx) => appendAudit(tx, systemEntry()))).resolves.toBeDefined();
-    // With an actor: the entry must name that actor (20261212110000_audit_lanes.sql).
+  it('keeps the application role bound to the actor of its transaction', async () => {
+    // With an actor: the entry must name that actor (20261212110000_audit_lanes.sql); without one, the
+    // application and authentication roles follow the writer rules of 20261213150000.
     await expect(
       withActor(app, { userId: PERSON }, (tx) =>
         appendAudit(tx, systemEntry({ actor: { id: '0193a000-0000-7000-8000-0000000000b2', role: null } })),
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: '42501' });
+    await expect(
+      withActor(app, { userId: PERSON }, (tx) => appendAudit(tx, systemEntry())),
+    ).resolves.toBeDefined();
     const report = await verify();
+    expect(report.problems).toEqual([]);
     expect(report.ok).toBe(true);
   });
 });

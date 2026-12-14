@@ -195,19 +195,22 @@ and `audit` schemas must be named here, and every one of them has row-level secu
 |---|---|---|
 | `tema` | Organisation, access, dictionaries, configuration, the authentication library's tables | `tema_owner` |
 | `audit` | Decisions lane, reads lane, chain heads, checkpoints | `tema_owner` |
-| `pgboss` | Job queue | `tema_owner`; pg-boss creates its tables as `tema_app` when the worker starts, so they belong to `tema_app` |
+| `pgboss` | Job queue | `tema_owner`; pg-boss creates its tables as `tema_queue` when the worker starts, so they belong to `tema_queue` (migration `20261213160000_queue_role`; until then they belonged to `tema_app`) |
 
 | Role | Used by | Can do |
 |---|---|---|
 | `tema_owner` | Migrations, seed (`DATABASE_OWNER_URL`, setup container only) | Owns the schema and the `SECURITY DEFINER` functions |
-| `tema_app` | Web application; the worker's queue handle (pg-boss, the outbox dispatcher, the audit jobs) | Reads and writes business tables under row-level security; appends to the audit log only through functions; reads the migration versions (health route); enqueues jobs in `tema.job_outbox`, and without an actor reads and dispatches them |
+| `tema_app` | Web application; the worker's application handle (the audit jobs) | Reads and writes business tables under row-level security; appends to the audit log only through functions, and without an actor only its registered audit-job actions (`audit.writer_actions`); reads the migration versions (health route); enqueues jobs in `tema.job_outbox` (insert only). Nothing in schema `pgboss` |
 | `tema_auth` | The authentication library | Its own `auth_*` tables and `tema.users`; nothing else |
 | `tema_auditor` | Verifier, auditor screens | Reads `audit.*`, the dictionaries and their history, configuration, memberships, access codes (without `code_hash`) and redemptions; writes nothing |
-| `tema_worker` | The worker's pipeline handle (`DATABASE_WORKER_URL`): every pipeline handler, never the audit jobs | Reads the reference data (companies, business lines, departments, stages); enqueues jobs in `tema.job_outbox` (insert only); reads settings only through `tema.effective_settings`, `tema.setting` and `tema.ai_switches`; appends to the log only through `audit.append`, and only as the system. Nothing in schema `pgboss`, no people, sign-in data, consents or settings tables. Later slices add one policy per table they create (`docs/plans/stage-1.md` §E.1) |
+| `tema_worker` | The worker's pipeline handle (`DATABASE_WORKER_URL`): every pipeline handler, never the audit jobs | Reads the reference data (companies, stages, and business lines and departments without `default_curator_id` and `head_user_id`); enqueues jobs in `tema.job_outbox` (insert only); reads settings only through `tema.effective_settings`, `tema.setting` and `tema.ai_switches`; appends to the log only through `audit.append`, only as the system and only actions registered for it in `audit.writer_actions`. Nothing in schema `pgboss`, no people, sign-in data, consents or settings tables. Later slices add one policy per table they create (`docs/plans/stage-1.md` §E.1) |
+| `tema_queue` | The worker's queue handle (`DATABASE_QUEUE_URL`): pg-boss and the outbox dispatcher, nothing else | Owns what pg-boss creates in schema `pgboss` (`USAGE`, `CREATE`); reads `tema.job_outbox` and sets `dispatched_at`. No business table, no people, no settings, no audit function. The web process holds no credential for it |
 
-All five roles are created by `db/bootstrap.sql` (`pnpm db:bootstrap`) as `NOSUPERUSER NOBYPASSRLS`; only
-`tema_owner` may create objects. `tema_worker` is also `NOINHERIT` and a member of no role; the migration
-`20261213110000_worker_role` refuses to run otherwise, and bootstrap refuses to start without its URL. The migrations that build the schema, in order:
+All six roles are created by `db/bootstrap.sql` (`pnpm db:bootstrap`) as `NOSUPERUSER NOBYPASSRLS`; only
+`tema_owner` may create objects in schemas `tema` and `audit`, and only `tema_queue` in schema `pgboss`.
+`tema_worker` and `tema_queue` are also `NOINHERIT` and members of no role; the migrations
+`20261213110000_worker_role` and `20261213160000_queue_role` refuse to run otherwise, and bootstrap refuses to
+start without their URLs. The migrations that build the schema, in order:
 
 | Migration (`db/migrations/`) | Adds |
 |---|---|
@@ -225,6 +228,11 @@ All five roles are created by `db/bootstrap.sql` (`pnpm db:bootstrap`) as `NOSUP
 | `20261213110000_worker_role` | Grants and the first policies for `tema_worker`; `tema.job_outbox` with its payload CHECK, insert-only triggers and notify trigger; the worker rule in `audit.append` (ADR 0007 note of 2026-12-13) |
 | `20261213120000_settings_accessors` | `tema.setting_keys`, `tema.setting`, `tema.ai_task_codes`, `tema.ai_switches`; trigger `config_versions_holding_only` |
 | `20261213130000_config_calendar` | `tema.config_versions.kind` admits `calendar` |
+| `20261213140000_outbox_hardening` | The dispatch time is the clock at the update (`clock_timestamp()`), never before `created_at`; the singleton key is derived from the payload (`tema.job_singleton_key_valid`); `start_after` at most 24 hours after `created_at` (review of slice 1.1) |
+| `20261213150000_audit_writer_rules` | `audit.writer_actions`; `audit.append_entry`, the one writer; `audit.append` refuses a body that is not canonical (DL-F06) and applies the writer rules of each login role (DL-F05; ADR 0007 amendment of 2026-12-14) |
+| `20261213160000_queue_role` | The sixth role `tema_queue`; schema `pgboss` dropped and created again for it; outbox read and dispatch moved from `tema_app` to `tema_queue` |
+| `20261213170000_foreign_path_gate` | `tema.foreign_path_gate_open()` (false until slice 1.7); `tema.ai_switches()` reports the foreign path on only when that gate is open |
+| `20261213180000_worker_reference_columns` | `tema_worker` reads business lines and departments by column, without `default_curator_id` and `head_user_id` |
 
 **Row-level security is enabled, not forced**, on every table below. Forcing would also bind the table
 owner; it is not needed because the owner role is used only by migrations, and the `SECURITY DEFINER`
@@ -268,6 +276,7 @@ is set once (the database writes the time).
 | `audit.read_events` | AuditLog (reads lane) | Card, attachment and list views; IDs and scope only |
 | `audit.read_batches` | — | Sealed Merkle batches of read events |
 | `audit.anchors` | AuditAnchor | Checkpoints: canonical `body`, `root_hash`, printable `short_code`, `witness_results` per witness |
+| `audit.writer_actions` | — | Which login role (`tema_app`, `tema_auth`, `tema_worker`) may append which action, entry version and subject type through `audit.append` without a bound actor (the worker: always). Filled by migrations only; insert-only; read by the auditor |
 | `tema.job_outbox` | — | Pipeline jobs, enqueued in the transaction of the state change that causes them and handed to pg-boss once by the worker's dispatcher (`src/worker/dispatcher.ts`). `queue` from the list of §E.2 of the Stage 1 plan, `singleton_key` (one waiting row per queue and key), `payload` with IDs, hashes, integer revisions and a trigger code only (`tema.job_payload_valid`), `start_after`, `dispatched_at`. No `company_id`: it carries no personal data and no person reads it |
 
 ### Privileges
@@ -289,16 +298,23 @@ to columns:
 | `tema.access_codes` | insert; read every column except `code_hash`; update `revoked_at`, `revoked_by` | counters and lock (changed only by the redemption functions) |
 | `audit.read_events` | insert `company_id`, `actor_id`, `actor_role`, `subject_type`, `subject_id`, `scope`, `request_id` | `id`, `at` |
 | `audit.entries`, `audit.read_batches`, `audit.anchors`, `audit.chain_heads` | read (not `chain_heads`) | any write; only the `SECURITY DEFINER` functions below write them |
-| `tema.job_outbox` | insert `queue`, `singleton_key`, `payload`, `start_after`; read; update `dispatched_at` | `id`, `created_at`; no delete |
+| `tema.job_outbox` | insert `queue`, `singleton_key`, `payload`, `start_after` | read, update, delete (since `20261213160000`; `tema_queue` reads and sets `dispatched_at`) |
 
 `tema_auth` may read and write `tema.users` and the `tema.auth_*` tables only, under `tema.users_guard`.
 `tema_auditor` has `SELECT` only. `TRUNCATE` is granted to nobody.
 
-`tema_worker` has `SELECT` on `tema.companies`, `tema.business_lines`, `tema.departments` and `tema.stages`,
+`tema_worker` has `SELECT` on `tema.companies` and `tema.stages`, `SELECT (id, company_id, code, name_i18n,
+active, revision, created_at, updated_at)` on `tema.business_lines` and `tema.departments`,
 `INSERT (queue, singleton_key, payload, start_after)` on `tema.job_outbox`, `USAGE` on schemas `tema` and
 `audit` (not `pgboss`), and `EXECUTE` on `audit.append`, `tema.effective_settings`, `tema.holding_id`,
-`tema.setting`, `tema.setting_keys`, `tema.ai_switches`, `tema.ai_task_codes` and `tema.job_payload_valid`.
-`tests/worker-policies.test.ts` lists every grant and checks the refusals.
+`tema.setting`, `tema.setting_keys`, `tema.ai_switches`, `tema.ai_task_codes`, `tema.foreign_path_gate_open`,
+`tema.job_payload_valid` and `tema.job_singleton_key_valid`.
+
+`tema_queue` has `USAGE` and `CREATE` on schema `pgboss`, `USAGE` on schema `tema`, `SELECT` and
+`UPDATE (dispatched_at)` on `tema.job_outbox`, and `EXECUTE` on `tema.job_payload_valid` and
+`tema.job_singleton_key_valid` (an update re-checks the row's CHECK constraints). No other login role may use
+schema `pgboss` or read the outbox. `tests/worker-policies.test.ts` lists every grant of both roles and checks
+the refusals.
 
 ### Row-level security policies
 
@@ -325,11 +341,12 @@ blocked or anonymised has no scope.
 | `audit.read_events` | auditor of the company | the actor's own views, in a company of the named role |
 | `audit.anchors` | any signed-in actor (hashes only) | nobody |
 | `tema.auth_*` | `tema_auth` only | `tema_auth` only |
-| `tema.job_outbox` | only a transaction without an actor (the dispatcher) | any transaction inserts an undispatched row; only a transaction without an actor marks it dispatched |
+| `tema.job_outbox` | nobody (no grant since `20261213160000`) | any transaction inserts an undispatched row |
 
 `tema_worker` has its own policies: it reads every row of `tema.companies`, `tema.business_lines`,
 `tema.departments` and `tema.stages` (reference data, no personal data), and inserts undispatched rows
 into `tema.job_outbox`. It has no other policy, so it sees nothing else even where a grant exists.
+`tema_queue` has two: it reads every row of `tema.job_outbox` and updates an undispatched one.
 
 Every table except `tema.users`, `tema.consents`, the `tema.auth_*` tables and `tema.job_outbox` also has a
 policy that lets `tema_auditor` read all rows. The dictionaries keep
@@ -354,15 +371,19 @@ arguments and the acting user before they read or write past the policies.
 | `tema.setting_keys()` | invoker | app, worker, auditor | The settings keys SQL may read, with kind (`switch`, `limit`, `period`, `required`), value type and safe default; `src/modules/config/settings-keys.ts` is the same list |
 | `tema.setting(content, key)` | invoker | app, worker, auditor | One key of a settings document; a missing key reads as its safe default (a v1 document is never rewritten); an unknown key or a wrongly typed value raises |
 | `tema.ai_task_codes()` | invoker | app, worker, auditor | The eight model tasks with a switch |
-| `tema.ai_switches()` | definer | app, worker, auditor | The AI switches from the newest approved holding-wide settings version only, each combined with `ai.enabled`; everything off when there is none |
-| `tema.job_payload_valid(queue, payload)` | invoker | app, worker | The payload CHECK of `tema.job_outbox`: the exact keys of the queue, lower-case UUIDs, hex SHA-256, revisions of at most nine digits, a trigger code from a fixed list |
+| `tema.ai_switches()` | definer | app, worker, auditor | The AI switches from the newest approved holding-wide settings version only, each combined with `ai.enabled`; the foreign path also needs `tema.foreign_path_gate_open()`; everything off when there is none |
+| `tema.job_payload_valid(queue, payload)` | invoker | app, worker, queue | The payload CHECK of `tema.job_outbox`: the exact keys of the queue, lower-case UUIDs, hex SHA-256, revisions of at most nine digits, a trigger code from a fixed list |
+| `tema.job_singleton_key_valid(queue, payload, key)` | invoker | app, worker, queue | The singleton-key CHECK of `tema.job_outbox`: the key §E.2 derives from the payload, with a version or sweep slot of a fixed pattern where the payload does not hold it; `src/platform/jobs.ts` `singletonKeyValid` is the same rule |
+| `tema.foreign_path_gate_open()` | invoker | app, worker, auditor | Whether an accepted evaluation report allows the foreign path; false until slice 1.7 |
 | `tema.consume_rate_limit(key, window, max)` | invoker | auth | Fixed-window counter in `tema.auth_rate_limits`, one statement per check |
 | `tema.access_code_status(code)`, `tema.access_code_hint_locked(hint)`, `tema.assert_redemption_args(...)` | definer / invoker | owner | Helpers of the two functions below |
 | `tema.check_access_code(...)` | definer | app | Checks a code by its HMAC and hint and returns its status; counts a failure, locks after the threshold, logs `access_code.attempt_failed` |
 | `tema.consume_access_code(...)` | definer | app | Redeems a code in one transaction under a row lock: use count, redemption row, author membership granted by the issuer (the sponsor), consents, log entries; raises `TA001`–`TA007` |
-| `tema.access_audit(...)` | definer | owner | Writes access events to the log from triggers and the functions above |
+| `tema.access_audit(...)` | definer | owner | Writes access events to the log from triggers and the functions above, through `audit.append_entry` without the writer rules (its callers decide what is written, not the session) |
 | `tema.account_event_actor(user)` | invoker | owner | Who to name in an account-security entry |
-| `audit.append(body)` | definer | app, auth, worker | The only way into `audit.entries`: key allowlist and types, actor must be the transaction's actor (or none, role `system`), company in the actor's role scope or the holding, chain lock, `at` after the lock, hash over canonical body. When the session user is `tema_worker`, the entry must have no actor and the role `system` (checked with `session_user`, since inside the function `current_user` is its owner) |
+| `audit.append(body)` | definer | app, auth, worker | The login roles' way into `audit.entries`: `audit.append_entry` with the writer rules |
+| `audit.append_entry(body, writer_rules)` | definer | owner | The one writer: key allowlist and types; the body must be exactly its canonical text (`tema.canonical_json`; DL-F06); with the writer rules, what the session's login role may append (checked with `session_user`, since inside the function `current_user` is its owner): `tema_worker` only registered actions with no actor and the role `system`, UUID-or-null subject and request IDs, at most 4096 bytes, short codes and small integers in `before` and `after`; `tema_auth` only its sign-in actions about a user, as that user, on the holding's chain; `tema_app` without an actor only its registered audit-job actions on the holding's chain; `tema_owner` unrestricted; any other role refused. Then: actor must be the transaction's actor (or none, role `system`), company in the actor's role scope or the holding, chain lock, `at` after the lock, hash over the body |
+| `audit.worker_value_ok(value, depth)` | invoker | owner | What a worker entry may carry in `before` and `after` |
 | `audit.current_heads()` | definer | app, auditor | Latest `seq` and `hash` per company |
 | `audit.unsealed_read_companies()`, `audit.read_events_to_seal(company, limit)`, `audit.seal_read_batch(...)` | definer | app | Seal read events into Merkle batches; refuse an actor-bound transaction; batches never overlap or skip an event |
 | `audit.checkpoint_inputs()`, `audit.record_anchor(body, root, short_code, witnesses)` | definer | app | One checkpoint at a time; the database re-checks hash, short code, link to the previous anchor, heads and batches |
@@ -380,7 +401,8 @@ arguments and the acting user before they read or write past the policies.
 | `users_guard` | `tema.users` | The authentication role creates powerless accounts and cannot change kind, status, level, sponsor or locale, nor turn off a staff member's second factor; the application cannot set a sponsor; nobody raises their own kind, status or level |
 | `users_audit_two_factor`, `auth_accounts_audit_password`, `auth_passkeys_audit`, `auth_passkeys_audit_rename`, `auth_two_factors_audit_backup_codes`, `auth_sessions_audit_end` | users and `tema.auth_*` | Account-security events written to the log in the same transaction as the change |
 | `access_codes_guard` | `tema.access_codes` | Terms are immutable, revocation is final, the use count never decreases, no delete |
-| `job_outbox_dispatch_only`, `job_outbox_no_delete`, `job_outbox_no_truncate` (`ENABLE ALWAYS`) | `tema.job_outbox` | Only `dispatched_at` changes, once, to the database's time; no delete or truncate |
+| `job_outbox_dispatch_only`, `job_outbox_no_delete`, `job_outbox_no_truncate` (`ENABLE ALWAYS`) | `tema.job_outbox` | Only `dispatched_at` changes, once, to the database's clock at the update (never before `created_at`); no delete or truncate |
+| `writer_actions_no_change`, `writer_actions_no_truncate` (`ENABLE ALWAYS`) | `audit.writer_actions` | Insert-only: a registered action is never changed or withdrawn in place |
 | `job_outbox_notify` | `tema.job_outbox` | `NOTIFY tema_job_outbox` with the queue name, delivered at commit; wakes the dispatcher |
 | `config_versions_holding_only` (`ENABLE ALWAYS`) | `tema.config_versions` | Every switch of a settings version has the right type; a company-level version cannot switch on `ai.enabled`, `ai.foreignPath.enabled`, `ai.evals.liveEnabled` or `languages.machineTranslation.enabled` |
 
@@ -410,9 +432,17 @@ Section 5 lists the invariants of the whole model. So far the database enforces:
 10. **Labels** are objects with an English value (`tema.is_i18n_name`); codes match fixed patterns.
 11. **A job payload is never free text** (slice 1.1): `tema.job_outbox` admits the queue's exact keys with
     IDs, hashes, integer revisions and trigger codes only; a rolled-back state change takes its jobs with it.
-12. **The worker acts for nobody**: an audit entry from `tema_worker` names no actor and has the role `system`.
+12. **The worker acts for nobody**: an audit entry from `tema_worker` names no actor and has the role `system`,
+    is an action registered for it, and carries IDs, short codes, small integers and booleans only.
 13. **AI switches are holding-wide and approved**: only `tema.ai_switches()` reads them, from the newest
-    approved holding-wide settings version; a company-level version cannot switch them on.
+    approved holding-wide settings version; a company-level version cannot switch them on, and the foreign
+    path reads as off until slice 1.7 opens `tema.foreign_path_gate_open()`.
+14. **Every audit body is canonical, and each login role appends only what it may** (review of slice 1.1,
+    DL-F05 and DL-F06): `audit.append` refuses a body that is not its own canonical text; without a bound
+    actor, the application role appends only its audit jobs' actions and the authentication role only its
+    sign-in actions (`audit.writer_actions`).
+15. **A job's key is derived from its payload** and a job starts at most 24 hours after it is enqueued;
+    only `tema_queue` reads and dispatches the outbox and uses schema `pgboss`.
 
 ### Not built yet
 

@@ -336,26 +336,61 @@ describe('demo helpers', () => {
     expect(() => demoPassword()).toThrow(DemoModeError);
   });
 
-  it('refuse in a production deployment', async () => {
-    setDemoEnv({ TEMA_DEMO: '0', TEMA_DEPLOYMENT: 'production' });
-    expect(isDemo()).toBe(false);
-    await expect(currentTotp(await userId('curator.a@example.com'), { runtime })).rejects.toBeInstanceOf(
-      DemoModeError,
-    );
-    // TEMA_DEMO=1 in production does not even pass the environment check.
-    setDemoEnv({ TEMA_DEMO: '1', TEMA_DEPLOYMENT: 'production' });
-    expect(() => isDemo()).toThrow(/production/);
+  it('refuse in a staging or production deployment (SEC-F02: an allow-list, not "not production")', async () => {
+    const curator = await userId('curator.a@example.com');
+    const saved = { ...process.env };
+    try {
+      // A deployment that may hold real data passes the environment check only with its own secrets
+      // (SEC-F06, SEC-F11): the placeholders of .env.example are replaced for this case.
+      for (const name of Object.keys(process.env).filter((k) => /^DATABASE_\w+_URL$/.test(k))) {
+        const url = new URL(process.env[name] ?? '');
+        url.password = `strong-${name.toLowerCase()}-0123456789`;
+        process.env[name] = url.toString();
+      }
+      process.env.AUTH_SECRET = 'a-session-secret-that-is-not-committed-anywhere-0123';
+      process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
+      for (const deployment of ['staging', 'production']) {
+        setDemoEnv({ TEMA_DEMO: '0', TEMA_DEPLOYMENT: deployment });
+        expect(isDemo(), deployment).toBe(false);
+        await expect(currentTotp(curator, { runtime }), deployment).rejects.toBeInstanceOf(DemoModeError);
+        expect(() => demoPassword(), deployment).toThrow(DemoModeError);
+        // TEMA_DEMO=1 there does not even pass the environment check.
+        setDemoEnv({ TEMA_DEMO: '1', TEMA_DEPLOYMENT: deployment });
+        expect(() => isDemo(), deployment).toThrow(
+          new RegExp(`TEMA_DEMO must not be enabled in a ${deployment}`),
+        );
+      }
+      // A deployment name outside the list is refused, not treated as a demo.
+      setDemoEnv({ TEMA_DEMO: '1', TEMA_DEPLOYMENT: 'qa' });
+      expect(() => isDemo()).toThrow(/TEMA_DEPLOYMENT/);
+    } finally {
+      process.env = saved;
+      resetEnvForTests();
+    }
   });
 });
 
 describe('seed refusals', () => {
-  it('refuses production and environments without demo mode, before touching the database', async () => {
+  it('refuses every deployment outside development, test and demo, and runs without demo mode nowhere, before touching the database', async () => {
     expect(seedRefusal({ NODE_ENV: 'production', TEMA_DEMO: '1' })).toMatch(/production/);
     expect(seedRefusal({ NODE_ENV: 'development', TEMA_DEPLOYMENT: 'production', TEMA_DEMO: '1' })).toMatch(
       /production/,
     );
-    expect(seedRefusal({ NODE_ENV: 'development', TEMA_DEMO: '0' })).toMatch(/TEMA_DEMO/);
-    expect(seedRefusal({ NODE_ENV: 'development' })).toMatch(/TEMA_DEMO/);
+    // SEC-F02: staging and any unknown name are refused like production.
+    expect(seedRefusal({ NODE_ENV: 'development', TEMA_DEPLOYMENT: 'staging', TEMA_DEMO: '1' })).toMatch(
+      /TEMA_DEPLOYMENT is staging/,
+    );
+    expect(seedRefusal({ NODE_ENV: 'development', TEMA_DEPLOYMENT: 'qa', TEMA_DEMO: '1' })).toMatch(
+      /TEMA_DEPLOYMENT is qa/,
+    );
+    // No deployment named: refused, never taken to be development (the test runner is the one exception).
+    expect(seedRefusal({ NODE_ENV: 'development', TEMA_DEMO: '1' })).toMatch(/TEMA_DEPLOYMENT is not set/);
+    expect(seedRefusal({ TEMA_DEMO: '1' })).toMatch(/TEMA_DEPLOYMENT is not set/);
+    expect(seedRefusal({ NODE_ENV: 'test', TEMA_DEMO: '1' })).toBeNull();
+    expect(seedRefusal({ NODE_ENV: 'development', TEMA_DEPLOYMENT: 'development', TEMA_DEMO: '0' })).toMatch(
+      /TEMA_DEMO/,
+    );
+    expect(seedRefusal({ NODE_ENV: 'development', TEMA_DEPLOYMENT: 'development' })).toMatch(/TEMA_DEMO/);
     expect(seedRefusal({ NODE_ENV: 'development', TEMA_DEPLOYMENT: 'demo', TEMA_DEMO: '1' })).toBeNull();
 
     const unreachable = {

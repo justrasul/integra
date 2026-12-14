@@ -51,8 +51,10 @@ async function fixture(opts: { holding?: boolean } = {}): Promise<Fixture> {
     ).id;
   const root = await company('holding', null);
   const a = await company('co-a', root);
+  // Fixture entries on a company's chain, written as the owner (the seed's role): since migration
+  // 20261213150000 the application role without an actor appends only its audit jobs' actions (DL-F05).
   for (const revision of [1, 2, 3]) {
-    await t.app.transaction().execute((tx) =>
+    await t.owner.transaction().execute((tx) =>
       appendAudit(tx, {
         companyId: a,
         action: 'dictionary.updated',
@@ -384,11 +386,12 @@ describe('worker', () => {
     ]);
   });
 
-  it('runs pg-boss as tema_app in the pgboss schema and runs both jobs on demand', async () => {
+  it('runs pg-boss as tema_queue in the pgboss schema and runs both jobs on demand', async () => {
     const { t, witnessDir } = await fixture();
     const { log, lines } = captureLog();
     const worker = await startWorker({
       appUrl: t.urls.app,
+      queueUrl: t.urls.queue,
       workerUrl: t.urls.worker,
       auditorUrl: t.urls.auditor,
       witnessDir,
@@ -414,36 +417,51 @@ describe('worker', () => {
       expect(lines.some((l) => l.msg.startsWith('audit checkpoint created, short code'))).toBe(true);
       expect(alerts(lines)).toEqual([]);
 
-      // Two handles (docs/plans/stage-1.md §E.1): the pipeline handle is tema_worker.
+      // Three handles (docs/plans/stage-1.md §E.1; migration 20261213160000): the audit jobs as
+      // tema_app, pg-boss and the dispatcher as tema_queue, the pipeline handlers as tema_worker.
       const roles = await Promise.all(
-        [worker.db, worker.pipelineDb].map(
+        [worker.db, worker.queueDb, worker.pipelineDb].map(
           async (db) => (await sql<{ r: string }>`select session_user::text as r`.execute(db)).rows[0]?.r,
         ),
       );
-      expect(roles).toEqual(['tema_app', 'tema_worker']);
+      expect(roles).toEqual(['tema_app', 'tema_queue', 'tema_worker']);
       // Every pipeline queue exists with its dead-letter queue, and the dispatcher hands outbox rows over.
       expect((await worker.boss.getQueue('scoring.score'))?.deadLetter).toBe('scoring.score.dead');
       expect(await worker.boss.getQueue('llm.ledger_reconcile.dead')).not.toBeNull();
       await sql`insert into tema.job_outbox (queue, singleton_key, payload)
-                values ('retention.sweep', 'retention:worker-test', '{"trigger":"manual"}')`.execute(
-        t.worker,
-      );
+                values ('retention.sweep', 'retention:2026-12-13', '{"trigger":"manual"}')`.execute(t.worker);
       await worker.dispatcher.drained();
-      expect(await worker.boss.findJobs('retention.sweep', { key: 'retention:worker-test' })).toHaveLength(1);
+      expect(await worker.boss.findJobs('retention.sweep', { key: 'retention:2026-12-13' })).toHaveLength(1);
     } finally {
       await worker.stop();
     }
 
-    // Everything pg-boss created belongs to tema_app; the schema itself stays with the owner.
+    // Everything pg-boss created belongs to tema_queue; the schema itself stays with the owner, and no
+    // other login role can use it.
     const owners = await sql<{ owner: string }>`
       select distinct pg_get_userbyid(c.relowner) as owner from pg_class c
         join pg_namespace n on n.oid = c.relnamespace where n.nspname = ${PGBOSS_SCHEMA}`.execute(t.owner);
-    expect(owners.rows.map((r) => r.owner)).toEqual(['tema_app']);
-    const schema = await sql<{ owner: string; app_db_create: boolean }>`
+    expect(owners.rows.map((r) => r.owner)).toEqual(['tema_queue']);
+    const schema = await sql<{
+      owner: string;
+      app_db_create: boolean;
+      queue_db_create: boolean;
+      app_usage: boolean;
+    }>`
       select pg_get_userbyid(nspowner) as owner,
-             has_database_privilege('tema_app', current_database(), 'CREATE') as app_db_create
+             has_database_privilege('tema_app', current_database(), 'CREATE') as app_db_create,
+             has_database_privilege('tema_queue', current_database(), 'CREATE') as queue_db_create,
+             has_schema_privilege('tema_app', oid, 'USAGE') as app_usage
         from pg_namespace where nspname = ${PGBOSS_SCHEMA}`.execute(t.owner);
-    expect(schema.rows[0]).toEqual({ owner: 'tema_owner', app_db_create: false });
+    expect(schema.rows[0]).toEqual({
+      owner: 'tema_owner',
+      app_db_create: false,
+      queue_db_create: false,
+      app_usage: false,
+    });
+    await expect(sql`select 1 from pgboss.job limit 1`.execute(t.app)).rejects.toMatchObject({
+      code: '42501',
+    });
   });
 
   it('refuses to start without the pgboss schema or with an unusable witness directory', async () => {
@@ -454,6 +472,7 @@ describe('worker', () => {
     await expect(
       startWorker({
         appUrl: t.urls.app,
+        queueUrl: t.urls.queue,
         workerUrl: t.urls.worker,
         auditorUrl: t.urls.auditor,
         witnessDir: path.join(notADir, 'w'),
@@ -465,6 +484,7 @@ describe('worker', () => {
     await expect(
       startWorker({
         appUrl: t.urls.app,
+        queueUrl: t.urls.queue,
         workerUrl: t.urls.worker,
         auditorUrl: t.urls.auditor,
         witnessDir,
@@ -476,11 +496,47 @@ describe('worker', () => {
   it('refuses to run the pipeline handlers as any role but tema_worker', async () => {
     const { t, witnessDir } = await fixture({ holding: false });
     const { log } = captureLog();
-    for (const workerUrl of [t.urls.app, t.urls.auth]) {
+    for (const workerUrl of [t.urls.app, t.urls.auth, t.urls.queue]) {
       await expect(
-        startWorker({ appUrl: t.urls.app, workerUrl, auditorUrl: t.urls.auditor, witnessDir, log }),
+        startWorker({
+          appUrl: t.urls.app,
+          queueUrl: t.urls.queue,
+          workerUrl,
+          auditorUrl: t.urls.auditor,
+          witnessDir,
+          log,
+        }),
       ).rejects.toThrow(/not tema_worker/);
     }
+  });
+
+  it('refuses to run pg-boss and the dispatcher as any role but tema_queue', async () => {
+    const { t, witnessDir } = await fixture({ holding: false });
+    const { log } = captureLog();
+    // The application and worker roles cannot even reach schema pgboss; the authentication role is not
+    // the queue role either.
+    for (const queueUrl of [t.urls.app, t.urls.worker]) {
+      await expect(
+        startWorker({
+          appUrl: t.urls.app,
+          queueUrl,
+          workerUrl: t.urls.worker,
+          auditorUrl: t.urls.auditor,
+          witnessDir,
+          log,
+        }),
+      ).rejects.toThrow(/queue role lacks USAGE and CREATE/);
+    }
+    await expect(
+      startWorker({
+        appUrl: t.urls.app,
+        queueUrl: t.urls.auth,
+        workerUrl: t.urls.worker,
+        auditorUrl: t.urls.auditor,
+        witnessDir,
+        log,
+      }),
+    ).rejects.toThrow(WorkerStartError);
   });
 });
 
@@ -498,18 +554,44 @@ describe('workerEnv', () => {
   const app = 'postgres://tema_app:a@localhost:5433/tema';
   const auditor = 'postgres://tema_auditor:b@localhost:5433/tema';
   const workerUrl = 'postgres://tema_worker:c@localhost:5433/tema';
+  const queueUrl = 'postgres://tema_queue:d@localhost:5433/tema';
 
   it('needs the worker role URL and never falls back to the application role', () => {
-    set({ DATABASE_APP_URL: app, DATABASE_AUDITOR_URL: auditor });
+    set({ DATABASE_APP_URL: app, DATABASE_AUDITOR_URL: auditor, DATABASE_QUEUE_URL: queueUrl });
     expect(() => workerEnv()).toThrow(/DATABASE_WORKER_URL/);
-    set({ DATABASE_APP_URL: app, DATABASE_AUDITOR_URL: auditor, DATABASE_WORKER_URL: app });
+    set({
+      DATABASE_APP_URL: app,
+      DATABASE_AUDITOR_URL: auditor,
+      DATABASE_WORKER_URL: app,
+      DATABASE_QUEUE_URL: queueUrl,
+    });
     expect(() => workerEnv()).toThrow(/worker role/);
   });
 
-  it('starts without the session secret or the authentication role (SEC-F12)', () => {
+  it('needs the queue role URL, distinct from the application and worker roles', () => {
     set({ DATABASE_APP_URL: app, DATABASE_AUDITOR_URL: auditor, DATABASE_WORKER_URL: workerUrl });
+    expect(() => workerEnv()).toThrow(/DATABASE_QUEUE_URL/);
+    for (const same of [app, workerUrl]) {
+      set({
+        DATABASE_APP_URL: app,
+        DATABASE_AUDITOR_URL: auditor,
+        DATABASE_WORKER_URL: workerUrl,
+        DATABASE_QUEUE_URL: same,
+      });
+      expect(() => workerEnv()).toThrow(/queue role/);
+    }
+  });
+
+  it('starts without the session secret or the authentication role (SEC-F12)', () => {
+    set({
+      DATABASE_APP_URL: app,
+      DATABASE_AUDITOR_URL: auditor,
+      DATABASE_WORKER_URL: workerUrl,
+      DATABASE_QUEUE_URL: queueUrl,
+    });
     const e = workerEnv();
     expect(e.DATABASE_WORKER_URL).toBe(workerUrl);
+    expect(e.DATABASE_QUEUE_URL).toBe(queueUrl);
     expect(Object.keys(e)).not.toContain('AUTH_SECRET');
     expect(Object.keys(e)).not.toContain('DATABASE_AUTH_URL');
   });

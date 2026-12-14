@@ -594,9 +594,10 @@ describe('checkpoints', () => {
 describe('listEntries', () => {
   beforeAll(async () => {
     // Twelve system entries on one chain: ids and seqs past one digit must still sort as numbers,
-    // here and in the verifier.
+    // here and in the verifier. Fixture data, written as the owner (the seed's role): the application
+    // role without an actor appends only its audit-job actions (migration 20261213150000, DL-F05).
     for (let i = 0; i < 12; i++) {
-      await t.app.transaction().execute((tx) =>
+      await t.owner.transaction().execute((tx) =>
         appendAudit(tx, {
           companyId: w.b,
           action: 'access_code.locked',
@@ -775,7 +776,10 @@ describe('verifyNow', () => {
 describe('concurrent appends to one chain', () => {
   // The chain head row is locked per append, so parallel transactions queue on it: seq stays
   // contiguous, every entry links to the one before, `at` never decreases along the chain, and a
-  // caller at REPEATABLE READ fails with a serialization error rather than forking the chain.
+  // caller at REPEATABLE READ fails with a serialization error rather than forking the chain. The
+  // writers are owner connections: the locking is the same for every role (audit.append_entry), and
+  // the application role without an actor may no longer append these system entries (migration
+  // 20261213150000, DL-F05).
   const clients = 8;
   const perClient = 10;
 
@@ -808,7 +812,7 @@ describe('concurrent appends to one chain', () => {
 
   it('serialises parallel READ COMMITTED transactions, the first append of a new company included', async () => {
     const companyId = await company('co-parallel', w.root);
-    const pool = createDb(t.urls.app, { max: clients + 2 });
+    const pool = createDb(t.urls.owner, { max: clients + 2 });
     try {
       await Promise.all(
         Array.from({ length: clients }, (_, c) =>
@@ -828,8 +832,8 @@ describe('concurrent appends to one chain', () => {
 
   it('refuses REPEATABLE READ appends that lost the race with a serialization failure, never a fork', async () => {
     const companyId = await company('co-repeatable', w.root);
-    await appendAudit(t.app, systemEntry(companyId, 0));
-    const pool = createDb(t.urls.app, { max: clients + 2 });
+    await appendAudit(t.owner, systemEntry(companyId, 0));
+    const pool = createDb(t.urls.owner, { max: clients + 2 });
     let results: PromiseSettledResult<void>[];
     try {
       results = await Promise.allSettled(

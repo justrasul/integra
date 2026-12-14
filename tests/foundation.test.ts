@@ -99,12 +99,14 @@ describe('row-level security', () => {
 
 describe('audit log', () => {
   it('appends a chained entry whose hash can be recomputed, and refuses edits', async () => {
-    const body = JSON.stringify({ action: 'test.smoke', company_id: ids.a, v: 1 });
+    // As the owner (the seed's role): the application role without an actor may append only its
+    // registered audit-job actions (migration 20261213150000, DL-F05). The hash formula is the same.
+    const body = JSON.stringify({ action: 'test.smoke', actor_role: 'system', company_id: ids.a, v: 1 });
     const r = await sql<{
       entry_id: string;
       seq: string;
       hash: string;
-    }>`select * from audit.append(${body})`.execute(t.app);
+    }>`select * from audit.append(${body})`.execute(t.owner);
     expect(r.rows[0]?.seq).toBe('1');
     const row = await t.auditor.selectFrom('audit.entries').selectAll().executeTakeFirstOrThrow();
     const expected = createHash('sha256')
