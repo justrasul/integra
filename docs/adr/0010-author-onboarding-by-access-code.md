@@ -68,6 +68,29 @@ Decided while building slice 1.2 on 2026-12-14 (`docs/plans/stage-1.md` slice 1.
   personal-data consent and AI processing `none` until the person re-accepts. Re-acceptance asks both
   questions again; the earlier AI choice is not carried over, because the wording it was given under changed.
 
+**Review of slice 1.2 (2026-12-14).** Migrations `20261214120000` to `20261214150000`; what changed:
+
+- *Consent text v4.* The wording `draft-2026-12-14.4` replaces `.3` as current, so everyone re-accepts once. It
+  adds what research 03 lists as the minimum content of a consent and v3 lacked: the operator's BIN, financial
+  details and details of related persons in the data list, the categories of third parties who process the data
+  for the operator, no publication in public sources, and the validity term; all of these are placeholders for
+  the lawyers. The AI notice and the "with AI" option name the tasks the consent covers (speech recognition,
+  reading files, the draft card, clarifying questions, similar proposals, the check for hidden instructions,
+  translation, the advisory score). Two promises were lowered to what the system does: names and contacts are
+  removed before a transfer abroad, but some details may remain; the voice is not used to identify the person.
+  Whether a transfer to the processors needs its own tick is a question for the lawyers (`docs/OWNER_DECISIONS.md`
+  §L); the working default is no separate tick.
+- *Withdrawal cascades.* Withdrawing the personal-data consent also withdraws the live AI and cross-border
+  consents, each logged as `consent.withdrawn`, with one withdrawal request in the register. The wording says so.
+- *Turning AI review on shows the notice first.* Cabinet → Privacy shows the AI notice, the wording of the "with
+  AI" option and the draft banners above the button, so the person consents to the text they read.
+- *One live personal-data consent per wording*, and the latest committed change wins (ADR 0004, review of slice
+  1.2). A refused personal-data row is refused by the database (`TC006`).
+- *A request is not refused yet.* A refusal needs a dictionary reason and a reply the person can read; both
+  arrive in slice 1.3. Until then the database refuses the status `refused` and the screens offer "Answer" only.
+- *Start-up check.* The web process and the worker refuse to start outside development, test and demo when the
+  wording the code offers is not the one the database calls current (`consent_version_mismatch`).
+
 ## Consequences
 
 - Every author has a sponsor, which later feeds the conflict-of-interest cross-check and the

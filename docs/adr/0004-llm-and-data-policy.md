@@ -132,6 +132,25 @@ follow in slices 1.6 and 1.7.
   the function returns the state at the current text version only, so a consent given under an older wording
   reads as `none` and stops every model task until the person re-accepts (ADR 0010, amendment of slice 1.2).
 
+**Review of slice 1.2 (2026-12-14).** What changed or was added after the review; the decisions above stand:
+
+- **The table no longer stands alone.** Its oracle repeats the plan's rule order, so an order the plan got wrong
+  would pass. `tests/ai-route.test.ts` now also asserts, over all 491 520 inputs, four properties that hold
+  whatever the order: every reason code is given only when its own condition holds in the input; any blocking
+  input (manual-only, no AI consent, AI off, the task off, a level above C1) gives `off`; a task runs only on the
+  path its own gates open; and closing one more gate never opens a route (15 one-gate mutations per input). A
+  self-hosted task is decided without the foreign inputs and the deployment, an LLM task without the
+  self-hosted engine. Removing the eval gate and moving the cross-border check, tried together on a copy, failed
+  six tests.
+- **"Live" now means the latest change that committed.** One person's consent changes are serialised under a
+  per-person lock, `given_at` is the time of the insert, and an AI or cross-border row counts only when it was
+  given at or after the personal-data consent in force. Withdrawing the personal-data consent withdraws the AI
+  and cross-border consents with it, and a personal-data consent recorded alone afterwards reads AI as `none`:
+  an earlier "with AI" never comes back by itself. The inputs of `decideAiRoute` are unchanged
+  (`docs/DATA_MODEL.md`, migration `20261214120000`).
+- **Who reads the live state.** `tema.live_consents` answers the person, the protocol office and the auditor in
+  scope, and the worker without an actor; other staff roles are refused, as they are on `tema.consents`.
+
 ## Consequences
 
 - At pilot volume the model bill is tens of dollars a month; the meaningful costs are the

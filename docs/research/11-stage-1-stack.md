@@ -1,7 +1,8 @@
 # 11 — Stage 1 stack: verification of external facts
 
 Status: research note for [`../plans/stage-1.md`](../plans/stage-1.md). Every source below was opened on
-**2026-12-12**. Items that could not be checked are listed in section 13 and stay *to verify*.
+**2026-12-12**, except section 14, opened on **2026-12-14**. Items that could not be checked are listed in
+section 13 and stay *to verify*.
 
 ## Method
 
@@ -204,7 +205,7 @@ needs its own check against the same `licences.allow.json`.
 |---|---|---|
 | Kazakhstan public holidays and transferred working days for 2027 (official source) | No official Kazakhstan legal source was opened in this run | Protocol office or lawyer; slice 1.1 |
 | IIN and BIN structure and checksum algorithm (official description) | Same | Lawyer or official standard; slice 1.6 |
-| Kazakhstan personal-data and AI-law items (consent content, cross-border transfer, data-subject deadlines, the right to an explanation) | Legal reading, not a technical fact | Lawyers (`kz-data-compliance` questions) |
+| Kazakhstan personal-data and AI-law items (consent content, cross-border transfer, data-subject deadlines, the right to an explanation) | Legal reading, not a technical fact. The text of the explanation right was read on 2026-12-14 (§14); whether it applies to this system, and the deadline, stay with the lawyers | Lawyers (`kz-data-compliance` questions; research 03 §11 items 12 and 28) |
 | Whether `unshare -n` works on a GitHub-hosted runner (Ubuntu 24.04 AppArmor rules on user namespaces) | Passwordless sudo is verified; the command itself was not run on a runner | Slice 1.1 CI run |
 | Compose `driver_opts` syntax for tmpfs volumes; BuildKit `type=local` cache with `actions/cache` | Compose and local-cache pages not opened | Slices 1.1 and 1.9 |
 | faster-whisper (or whisper.cpp) CPU speed and memory for turbo and large-v3 on our hardware; Kazakh accuracy | No published CPU figures | `pnpm stt:bench` in the 1.2 spike |
@@ -216,3 +217,26 @@ needs its own check against the same `licences.allow.json`.
 | `pypdfium2` `BUILD_LICENSES` contents in detail | Listed, not read file by file | Slice 1.9 licence check |
 | Firefox MediaRecorder formats; Playwright microphone permission | Not opened | Slice 1.11 |
 | Image digests at implementation time | Digests change; re-read on the day of pinning | Each slice |
+
+## 14. The legal basis of the request for an explanation (checked 2026-12-14)
+
+Slice 1.2 offers a request of kind `explanation` in the rights register, and the plan (§H, "Data-subject
+requests") marked its legal basis *to verify*. Read on **2026-12-14** on the mirror `zakon.uchet.kz`, as in
+research 03; `adilet.zan.kz` returned only the site shell again (no law text), so the official site was not
+read and counsel should re-check the articles there (research 03 §12 item 1). This is the text of the law,
+not a legal opinion.
+
+| Source | Edition shown on the page | Finding |
+|---|---|---|
+| Law No. 230-VIII "On Artificial Intelligence", https://zakon.uchet.kz/rus/docs/Z2500000230 | "с изменениями на 25.08.2026" | Art. 7(2): a user about whom decisions are taken with AI systems may be informed of the automated processing and its consequences, may object, and may learn how to protect their rights. Art. 16(1)(4): a user may get from the owner or holder of an AI system explanations of the results of its work (within the user agreement and the law). Art. 16(1)(5): may request information on the data a decision of the AI system was based on, within limits. Art. 16(1)(6): may refuse to interact with an AI system unless a law makes it mandatory |
+| Law No. 94-V "On Personal Data and Their Protection", https://zakon.uchet.kz/rus/docs/Z1300000094 | "с изменениями на 14.09.2026" | Art. 19-1(1): automated processing that creates, changes or ends a person's rights or legitimate interests is prohibited without the person's consent, unless a law provides otherwise. Art. 19-1(2): the owner, operator or third party must explain the procedure and possible consequences of the automated processing, the right to object and how to protect one's rights. Art. 19-1(3): an objection is considered within three working days and the person is told the result. No period is set for answering a request for an explanation |
+| `adilet.zan.kz/rus/docs/Z2500000230` | — | Site shell only; no text |
+
+What this changes:
+- The kind `explanation` has a textual basis (AI Law Art. 16(1)(4)–(5) and Law 94-V Art. 19-1(2)); it stays.
+- The objection period of three working days matches research 03 (checked 2026-12-12). No period exists in
+  these articles for an explanation, so `dataSubjectRequests.responseDays` stays null, and the register shows
+  "Due date not set — legal input pending" (plan §L item 5).
+- Still open for the lawyers: whether an advisory score with a human decision is "automated processing" that
+  changes rights or legitimate interests (research 03 §11 item 12), and which period applies to an explanation
+  (§11 item 28).

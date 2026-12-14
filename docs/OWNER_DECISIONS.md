@@ -5,23 +5,24 @@ People are referred to by role. Real company names are kept out of the repositor
 git-ignored `docs/private/` folder and, at runtime, in the deployment's dictionaries.
 "Delegated" means the owner asked the team to propose a default that can be changed quickly.
 
-## 2026-12-14 — open questions of the Stage 1 plan (§L items 1 to 31)
+## 2026-12-14 — open questions of the Stage 1 plan (§L items 1 to 34)
 
-No answers yet. The Stage 1 plan (`docs/plans/stage-1.md` §L) lists 31 questions; this table mirrors all of
-them as open. Items 20 to 31 were raised by the plan's own defaults (recorded here first, 2026-12-14);
+No answers yet. The Stage 1 plan (`docs/plans/stage-1.md` §L) lists 34 questions; this table mirrors all of
+them as open. Items 32 to 34 were added by the review of slice 1.2 the same day. Items 20 to 31 were raised
+by the plan's own defaults (recorded here first, 2026-12-14);
 items 1 to 19 were added in the close-out of slice 1.1 the same day. Three of them were already asked
 below on 2026-12-12 and are only numbered here, not repeated: item 8 (track-record weight), item 20
 (hidden rejection reasons) and item 21 (consent or notice for AI review). Until each is answered the
 system runs on the default stated here. "Carried by" names the setting, policy, label or check that holds
 the default, so an answer changes that one place; where it lands in a later slice, the slice is named.
 Every default below is also labelled "draft — to be approved" where a person can see it. None blocks
-Stage 1. Items 2, 3, 5, 27 and 31 sit behind start-up refusals in every deployment other than development,
+Stage 1. Items 2, 3, 5, 27, 31, 32 and 33 sit behind start-up refusals in every deployment other than development,
 test and demo, so they block a pilot; items 1 and 23 decide whether the foreign model path can ever open.
 
 | # | Question | Who answers | Default meanwhile | Carried by |
 |---|---|---|---|---|
 | 1 | May redacted C1 text go to a foreign model API, and is consent workable for third persons named in proposals? | Lawyers | No. The foreign path is off in the settings and in the database; the demo uses team-written sample output. Until slice 1.7 the database keeps it off whatever is stored; after that, a deployment other than development, test or demo refuses to start with it on unless an accepted live eval report matches the build. | Holding-only setting `ai.foreignPath.enabled`, off, and `tema.ai_switches()` (now); start-up check `foreign_path_without_eval_gate` (now); the eval gate (slice 1.7) |
-| 2 | Consent wording v3 and the AI notice. | Lawyers | Draft wording with placeholders; a deployment other than development, test or demo refuses to start with it. | Start-up check `consent_text_draft` (now); `src/modules/access/consent-versions/` (wording v3 in slice 1.2) |
+| 2 | Consent wording and the AI notice (v4 since the review of slice 1.2). | Lawyers | Draft wording with placeholders; a deployment other than development, test or demo refuses to start with it. | Start-up check `consent_text_draft` (now); `src/modules/access/consent-versions/` (wording v3 in slice 1.2, v4 after its review) |
 | 3 | Audio retention period after confirmation. | Lawyers | Not set: audio is kept and the settings screen warns. Blocks a pilot. | Setting `retention.audioDays`, empty (now); start-up check `retention_audio_days_unset` (now) |
 | 4 | Retention of transcripts, derived text, translations and abandoned submissions. No model payload is stored. | Lawyers | Not set: kept, with a warning. The settings have no separate key for translations yet (plan §N). | Settings `retention.transcriptDays`, `retention.derivedTextDays`, `retention.abandonedSubmissionDays`, empty (now); the retention sweep (slice 1.10) |
 | 5 | Response deadline and legal basis for data-subject requests, including a request for an explanation. | Lawyers | The register works; the due date shows "not set". Blocks a pilot. | Setting `dataSubjectRequests.responseDays`, empty (now); start-up check `dsr_response_days_unset` (now); the register (slice 1.2) |
@@ -51,6 +52,9 @@ test and demo, so they block a pilot; items 1 and 23 decide whether the foreign 
 | 29 | Is "canonical English for the title and the summary only" acceptable for AC11 while machine translation is off? | Owner | Yes, recorded as partly met. Other fields are shown in the original, marked "Original only", unless the author or the protocol office adds English. | Holding-only setting `languages.machineTranslation.enabled`, off (now); label `content.label.originalOnly` (slice 1.14) |
 | 30 | Limits that look technical but are the owner's to approve: upload size, upload-token lifetime, orphan-sweep grace, re-scan window, OCR text threshold, minimum valid runs. | Owner | All draft — to be approved, on the settings screen. Re-scan window empty (every clean file); orphan grace empty (the sweep deletes nothing and warns); OCR threshold 1 character per page; minimum valid runs equal to the number of runs; upload size and token lifetime proposed in slice 1.8. | Settings `intake.maxFileBytes`, `intake.uploadTokenMinutes`, `storage.orphanGraceHours`, `attachments.rescanWindowDays`, `documents.ocrMinCharsPerPage`, `temaMeter.minValidRuns` (now, on the settings screen) |
 | 31 | Which in-country object store and cloud provider? | Owner | None chosen. File-system store in development and demo; any deployment other than development, test or demo refuses to start without `OBJECT_STORE_IN_COUNTRY=attested`. | Start-up check `object_store_not_attested` (`src/platform/startup-checks.ts`, now); ADR 0008 |
+| 32 | Does the transfer to the companies that process the data for the operator (hosting, speech and model vendors, the messaging provider) need its own consent tick? Added 2026-12-14 by the review of slice 1.2. | Lawyers | No separate tick. The consent wording `draft-2026-12-14.4` names these companies by category, as a placeholder for the lawyers; the consent screens show "Draft wording — awaiting legal review". A deployment other than development, test or demo refuses to start while a placeholder remains. | Placeholder in `src/modules/access/consent-versions/draft-2026-12-14.4.json`; start-up check `consent_text_draft`; the draft banner on the consent screens (now) |
+| 33 | The consent's validity term, the operator's name, BIN and address, and the categories of processors. Added 2026-12-14 by the review of slice 1.2. | Lawyers; the owner names the legal entity | Placeholders in the wording v4; same refusal and banner as item 32. | As item 32 |
+| 34 | Is "names and contact details are removed before sending; some details may remain" enough for the consent to a transfer abroad, or must the remaining details be listed? Added 2026-12-14 by the review of slice 1.2. | Lawyers | The sentence as written in wording v4. It is shown only while the foreign path is on, which it is not before slice 1.7. | Catalog key `consent.v3.crossBorder`; `tema.ai_switches()` (now) |
 
 ## 2026-12-13 — Stage 1 first, then the security fix round
 

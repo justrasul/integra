@@ -77,8 +77,14 @@ choice, neither option preselected, and no cross-border tick while the foreign p
 names an older wording, or who withdrew it, is sent to re-acceptance before the submission entry `/submit`.
 Cabinet → Privacy turns AI review on or off and files requests; Office → Requests answers them. `decideAiRoute`
 reads only live consents and switches. Checked by `e2e/consent-v3.spec.ts` at 360 px; all four CI jobs were green
-in run 49234492787 (commit `eede846`). Open from it: the pilot
-blockers on the consent texts and the request period below, and the submission form itself (slice 1.3).
+in run 49234492787 (commit `eede846`). Its review found 20 defects; 19 are fixed, each shown to exist first, and one
+(the database does not require the audit entry of a register change or a withdrawal) is recorded next to DL-F05
+for the security fix round (`docs/plans/stage-1.md` slice 1.2, "Done"). Since then the consent wording is v4
+(`draft-2026-12-14.4`), withdrawing the personal-data consent also turns AI review off, Privacy shows the AI notice
+before AI review is turned on, a request cannot be refused until slice 1.3 brings the reason, and the due date
+comes from approved settings only. All four CI jobs were green in run 49243183499 (commit `c50b8e9`). Open from
+it: the pilot blockers on the consent texts and the request period below, three new questions for the lawyers
+(`docs/plans/stage-1.md` §L items 32 to 34), and the submission form itself (slice 1.3).
 
 Acceptance criteria:
 - Web form (PWA): consent, in-browser audio recording, file upload, text input.
@@ -152,7 +158,7 @@ Acceptance criteria:
 | 20–30 anonymised voice notes | Speech-to-text choice (Stage 1) | Collection and anonymisation effort |
 | Meta business verification and number (question 7) | Stage 2 | Verification and template approval are outside our control |
 | Lawyer review of consent text, retention and cross-border transfer | Before any real personal data enters the system | Legal calendar |
-| Human review of the consent and AI-notice texts in every offered locale; Russian and Kazakh are machine drafts (`docs/plans/stage-1.md` §L item 27). The English wording v3 also awaits the lawyers' approval and still has placeholders | Pilot: production start-up refuses with `consent_text_unreviewed` and `consent_wording_unapproved` (slice 1.2); every other deployment shows "Draft wording — awaiting legal review" and, in Russian and Kazakh, "Draft translation — awaiting human review" on the consent screens | A native reviewer must be named |
+| Human review of the consent and AI-notice texts in every offered locale; Russian and Kazakh are machine drafts (`docs/plans/stage-1.md` §L item 27). The English wording v4 (`draft-2026-12-14.4`) also awaits the lawyers' approval and still has placeholders (§L items 32 and 33) | Pilot: production start-up refuses with `consent_text_unreviewed` and `consent_wording_unapproved` (slice 1.2); every other deployment shows "Draft wording — awaiting legal review" and, in Russian and Kazakh, "Draft translation — awaiting human review" on the consent screens | A native reviewer must be named |
 | Response period and legal basis of data-subject requests (`docs/plans/stage-1.md` §L item 5); research 03 records different working-day periods by kind | Pilot: production start-up refuses with `dsr_response_days_unset`; until then every request shows "Due date not set — legal input pending" (slice 1.2) | Legal calendar |
 | A live evaluation run of the chosen model; none exists, because no API key is available to the build or CI (`docs/plans/stage-1.md` §A.2, §L items 1 and 23) | Switching on the foreign model path; until then the pilot runs without it | Needs the lawyers' answer on cross-border transfer and a key |
 | Identity provider details (question 9) | Stage 5, can be pulled earlier | IT calendar |

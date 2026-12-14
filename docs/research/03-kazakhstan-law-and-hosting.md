@@ -376,6 +376,11 @@ What each provider's **own site** showed on 2026-12-12 is marked "site"; anythin
 21. Finder's fee: contract form, tax withholding, anti-corruption restrictions for recipients in or connected to quasi-state entities.
 22. Status of the draft decree on data-infrastructure measures and of any amendment package expected for 01.01.2027 — should the architecture anticipate relaxed or stricter export rules?
 23. Retention periods for audio, transcripts, documents, scores and ratings that counsel considers defensible under Art. 12(2).
+24. *(Added 2026-12-14, review of slice 1.2.)* Art. 7(6) asks for a separate consent to transfer to third parties. Does that cover the companies that process the data on the operator's behalf (hosting, speech and model vendors, messaging provider), so the consent screen needs a separate tick, or is naming their categories in the consent text enough? Working default: no separate tick (`docs/plans/stage-1.md` §L item 32).
+25. *(Added 2026-12-14.)* The validity term of the consent (Art. 8(4)(3)): a fixed period, "until withdrawn", or tied to the purpose? Wording v4 holds a placeholder.
+26. *(Added 2026-12-14.)* Which categories of third parties must the consent name (Art. 8(4)(4)), and must the operator's address appear with the name and BIN (Art. 8(4)(1))? Wording v4 holds placeholders.
+27. *(Added 2026-12-14.)* For the cross-border consent: is "names and contact details are removed before sending; some details may remain in the text" adequate, or must the remaining categories (amounts, company names, places) be listed?
+28. *(Added 2026-12-14.)* AI Law Art. 16(1)(4)–(5) gives a user the right to explanations of an AI system's results and to the data a decision was based on; Law 94-V Art. 19-1(2)–(3) gives the duty to explain automated processing and a three-working-day period for an objection, and no period for an explanation (checked 2026-12-14, `11-stage-1-stack.md` §14). Do these rights apply to an advisory score where a person decides, and what period applies to a request for an explanation? Linked to item 12 and to `docs/plans/stage-1.md` §L item 5.
 
 ---
 
