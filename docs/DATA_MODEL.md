@@ -183,7 +183,7 @@ enforces today is in §7, "Database invariants enforced in Stage 0".
 - Retention: how long are audio, files and personal data of rejected topics kept? Needs legal input.
 - Reporting currency for cross-company analytics (KZT or USD)? Draft: KZT with USD toggle.
 
-## 7. Physical schema (as migrated: Stage 0, slices 1.1 and 1.2)
+## 7. Physical schema (as migrated: Stage 0, slices 1.1, 1.2 and 1.3)
 
 Source of truth: `db/migrations/` (dbmate, forward-only; a down section fails on purpose). This section
 is checked against the migrated database by `tests/data-model-doc.test.ts`: every table in the `tema`
@@ -203,7 +203,7 @@ and `audit` schemas must be named here, and every one of them has row-level secu
 | `tema_app` | Web application; the worker's application handle (the audit jobs) | Reads and writes business tables under row-level security; appends to the audit log only through functions, and without an actor only its registered audit-job actions (`audit.writer_actions`); reads the migration versions (health route); enqueues jobs in `tema.job_outbox` (insert only). Nothing in schema `pgboss` |
 | `tema_auth` | The authentication library | Its own `auth_*` tables and `tema.users`; nothing else |
 | `tema_auditor` | Verifier, auditor screens | Reads `audit.*`, the dictionaries and their history, configuration, memberships, access codes (without `code_hash`) and redemptions; writes nothing |
-| `tema_worker` | The worker's pipeline handle (`DATABASE_WORKER_URL`): every pipeline handler, never the audit jobs | Reads the reference data (companies, stages, and business lines and departments without `default_curator_id` and `head_user_id`) and the consent text versions; reads a person's live consent state only through `tema.live_consents` (slice 1.2); enqueues jobs in `tema.job_outbox` (insert only); reads settings only through `tema.effective_settings`, `tema.setting` and `tema.ai_switches`; appends to the log only through `audit.append`, only as the system and only actions registered for it in `audit.writer_actions`. Nothing in schema `pgboss`, no people, sign-in data, consents or settings tables. Later slices add one policy per table they create (`docs/plans/stage-1.md` §E.1) |
+| `tema_worker` | The worker's pipeline handle (`DATABASE_WORKER_URL`): every pipeline handler, never the audit jobs | Reads the reference data (companies, stages, and business lines and departments without `default_curator_id` and `head_user_id`) and the consent text versions; reads a person's live consent state only through `tema.live_consents` (slice 1.2); enqueues jobs in `tema.job_outbox` (insert only); reads settings only through `tema.effective_settings`, `tema.setting` and `tema.ai_switches`; appends to the log only through `audit.append`, only as the system and only actions registered for it in `audit.writer_actions`. Nothing in schema `pgboss`, no people, sign-in data, consents or settings tables. Later slices add one policy per table they create (`docs/plans/stage-1.md` §E.1); slice 1.3 added those of its eight tables (below) |
 | `tema_queue` | The worker's queue handle (`DATABASE_QUEUE_URL`): pg-boss and the outbox dispatcher, nothing else | Owns what pg-boss creates in schema `pgboss` (`USAGE`, `CREATE`); reads `tema.job_outbox` and sets `dispatched_at`. No business table, no people, no settings, no audit function. The web process holds no credential for it |
 
 All six roles are created by `db/bootstrap.sql` (`pnpm db:bootstrap`) as `NOSUPERUSER NOBYPASSRLS`; only
@@ -239,6 +239,10 @@ start without their URLs. The migrations that build the schema, in order:
 | `20261214130000_dsr_review_fixes` | Review of slice 1.2: `due_at` from approved settings only; CHECK `data_subject_requests_no_refusal_yet` (no refusal until slice 1.3 adds the reason and the response text); the withdrawal check matches the new `withdrawn_at` |
 | `20261214140000_audit_rights_read_scope` | Review of slice 1.2: RESTRICTIVE policy `entries_app_read_rights` on `audit.entries`: consent and rights-request entries are read only by the protocol office and the auditor of the company. Additive; no row or entry format changes |
 | `20261214150000_consent_text_v4` | Review of slice 1.2: consent wording `draft-2026-12-14.4` (ordinal 4) becomes current; everyone re-accepts |
+| `20261214160000_intake` | Slice 1.3: `tema.submissions`, `tema.content_segments`, `tema.card_drafts`, `tema.clarifying_questions`, with their triggers (`TS001`–`TS011`) and policies; the value checks `tema.is_locator`, `tema.is_card_fields`, `tema.is_field_sources` |
+| `20261214170000_topics` | Slice 1.3: `tema.stages.system` (generated from the code) and `stages_system_guard` (`TT020`); the topic ID (`tema.topic_counters`, `tema.next_topic_number`, `tema.format_topic_id`, `tema.topic_year`); the state machine (`tema.topic_transition_allowed` and its two helpers); `tema.topics`, `tema.topic_card_versions`, `tema.stage_transitions` with their triggers (`TT001`–`TT017`) and policies; `tema.data_subject_requests.subject_topic_id` (`TD006`); `tema.intake_choices()` |
+| `20261214180000_content_texts` | Slice 1.3: `tema.content_texts` (originals only, `TX001`–`TX006`); a rights request may be refused again: `refusal_reason_id` (FK `tema.rejection_reasons`) and `response_text_id` (FK `tema.content_texts`), CHECK `data_subject_requests_refusal_explained` (`NOT VALID`) instead of `data_subject_requests_no_refusal_yet`, and the reason and reply checks in `data_subject_requests_forward_only` (`TD004`, `TD005`) |
+| `20261214190000_audit_topic_indexes` | Slice 1.3: partial expression indexes `audit_entries_after_topic_idx` and `audit_entries_after_submission_idx` on `audit.entries` (additive: no row, body or hash changes); `topic.assessed` registered for `tema_worker` in `audit.writer_actions` |
 
 **Row-level security is enabled, not forced**, on every table below. Forcing would also bind the table
 owner; it is not needed because the owner role is used only by migrations, and the `SECURITY DEFINER`
@@ -251,8 +255,14 @@ arguments and the acting user (`tema.actor_id()`, set per transaction by the app
 DELETE and TRUNCATE are revoked and also refused by triggers that fire in replica mode too (`ENABLE ALWAYS`).
 `audit.chain_heads` may only move forward. `tema.job_outbox` is insert-only too, except that `dispatched_at`
 is set once (the database writes the time). In `tema.consents` only `withdrawn_at` changes, once, by the
-person; in `tema.data_subject_requests` only `status` changes, once, from `open`. Neither table can be
-truncated, and neither row is ever deleted.
+person; in `tema.data_subject_requests` only `status` changes, once, from `open` (with, since slice 1.3, the
+refusal reason and the reply). Neither table can be truncated, and neither row is ever deleted.
+
+Since slice 1.3, `tema.content_segments`, `tema.card_drafts`, `tema.topic_card_versions`,
+`tema.stage_transitions` and `tema.content_texts` are insert-only in the same way (`ENABLE ALWAYS` triggers).
+In `tema.submissions` only `state` (forward only) and `proposed_company_id` change, in
+`tema.clarifying_questions` only the answer, once, and in `tema.topics` every change is the next revision
+with its stage transition. None of these can be truncated, and none of their rows is deleted.
 
 ### Tables
 
@@ -266,10 +276,10 @@ truncated, and neither row is ever deleted.
 | `tema.memberships` | Membership | `role_code` instead of `role_id`; only `valid_to` may change (ending); one open membership per user, role and scope (`memberships_one_open`) |
 | `tema.consents` | Consent | Adds `granted`; purposes `personal_data`, `ai_processing` (granted: "with AI", refused: "without AI") and `cross_border_transfer` (slice 1.2). A row names the current text version (`consents_guard`); a personal-data or cross-border row is recorded only when given. `given_at` is the database's time of the insert, taken under the person's consent lock (`tema.lock_consents`), so the order of `given_at` is the order of commits per person (rows before `20261214120000` carry the transaction's start). Only the person withdraws, once, by setting `withdrawn_at` (`consents_withdraw_only`; logged as `consent.withdrawn`, with a withdrawal request in `tema.data_subject_requests`); the database writes `greatest(transaction start, given_at)`, and `withdrawn_at >= given_at` is checked. Withdrawing the personal-data consent also withdraws the live AI and cross-border rows (`withdrawConsent`), with one withdrawal request. At most one live personal-data row per person and wording (`consents_one_live_per_wording`). A row is never updated otherwise or deleted; a new choice is a new row |
 | `tema.consent_text_versions` | — | Slice 1.2. Registry of consent wordings: `version` (key), `ordinal` (the newest is current), `sha256` of the archived wording (`src/modules/access/consent-versions/<version>.json`), `registered_at`. Insert-only; a new row must have the highest ordinal. Four rows: the three of `20261214100000` and `draft-2026-12-14.4` (`20261214150000`), the current one. No person in it |
-| `tema.data_subject_requests` | — (rights register) | Slice 1.2. `user_id`, `company_id` (the chain of the person's own actions, §B.1 of the Stage 1 plan, set by the database), `kind` (`withdrawal`, `access`, `objection`, `explanation`), `consent_id` (withdrawal only, unique), `status` (`open`, `answered`, `refused`), `received_at`, `due_at` (from `dataSubjectRequests.responseDays` of approved settings only, calendar days; null while no approved value is set: legal input pending), `answered_at`, `answered_by`. A withdrawal request enters answered, by the system, with its withdrawal; one request per withdrawal act, naming the latest withdrawn row of the purpose the person withdrew. `refused` is refused by CHECK `data_subject_requests_no_refusal_yet` (`NOT VALID`) until slice 1.3 adds the reason and the response text. The topic and response-text columns arrive in slice 1.3 |
+| `tema.data_subject_requests` | — (rights register) | Slice 1.2. `user_id`, `company_id` (the chain of the person's own actions, §B.1 of the Stage 1 plan, set by the database), `kind` (`withdrawal`, `access`, `objection`, `explanation`), `consent_id` (withdrawal only, unique), `status` (`open`, `answered`, `refused`), `received_at`, `due_at` (from `dataSubjectRequests.responseDays` of approved settings only, calendar days; null while no approved value is set: legal input pending), `answered_at`, `answered_by`. A withdrawal request enters answered, by the system, with its withdrawal; one request per withdrawal act, naming the latest withdrawn row of the purpose the person withdrew. Since slice 1.3: `subject_topic_id` (FK `tema.topics`, a topic of the requester only, `TD006`), `refusal_reason_id` (FK `tema.rejection_reasons`) and `response_text_id` (FK `tema.content_texts`, the reply the person reads). CHECK `data_subject_requests_refusal_explained` (`NOT VALID`, replacing `data_subject_requests_no_refusal_yet`): `refused` exactly when a reason is named, a refusal always with a reply, an open request with neither. The reason must be active, visible to the author and holding-wide or of the request's company or one of its parents (`TD004`); the reply must be the request's own original `body` text (`TD005`). No grant on the three columns to `tema_worker` |
 | `tema.access_codes` | EntryLink (Stage 0 form) | Join codes for authors (ADR 0010): only an HMAC of the code (`code_hash`, hidden from `tema_app` and `tema_auditor`) and a short `code_hint`; use count, lock-out counter and lock time |
 | `tema.access_code_redemptions` | — | Insert-only record of who joined with which code |
-| `tema.stages` | Stage | Holding-wide; `revision` instead of `config_version` |
+| `tema.stages` | Stage | Holding-wide; `revision` instead of `config_version`. Since slice 1.3 `system` is a generated column, true for the nine codes the state machine names (`new`, `scored`, `with_curator`, `department_review`, `decision`, `in_progress`, `deal`, `money_received`, `closed`): such a stage is never deactivated or deleted and keeps its code and terminal flag (`stages_system_guard`, `TT020`); its name and sort order stay editable. A stage created later with one of these codes is a system stage at once |
 | `tema.slas` | SLA | `duration_value` + `duration_unit` (minutes / working_days / calendar_days) instead of `duration` + `calendar`; `company_id` null = holding default |
 | `tema.rejection_reasons` | RejectionReason | `company_id` null = holding-wide reason |
 | `tema.dictionary_revisions` | — | Insert-only history of the six dictionaries above; a trigger checks that each revision equals the live row and sets `changed_at` |
@@ -288,6 +298,15 @@ truncated, and neither row is ever deleted.
 | `audit.anchors` | AuditAnchor | Checkpoints: canonical `body`, `root_hash`, printable `short_code`, `witness_results` per witness |
 | `audit.writer_actions` | — | Which login role (`tema_app`, `tema_auth`, `tema_worker`) may append which action, entry version and subject type through `audit.append` without a bound actor (the worker: always). Filled by migrations only; insert-only; read by the auditor |
 | `tema.job_outbox` | — | Pipeline jobs, enqueued in the transaction of the state change that causes them and handed to pg-boss once by the worker's dispatcher (`src/worker/dispatcher.ts`). `queue` from the list of §E.2 of the Stage 1 plan, `singleton_key` (one waiting row per queue and key), `payload` with IDs, hashes, integer revisions and a trigger code only (`tema.job_payload_valid`), `start_after`, `dispatched_at`. No `company_id`: it carries no personal data and no person reads it |
+| `tema.submissions` | Submission | Slice 1.3. The author's proposal before it is a topic: `author_id`, `company_id` (one of the author's active author memberships, `TS002`), `proposed_company_id` (active, `TS006`), `confidentiality` 1 or 2 (CHECK: C3 never reaches the table; C2 only while `intake.acceptHigherLevelsManualOnly` is on for the company and up to the author membership's `max_confidentiality`, `TS004`), `manual_only` (derived on insert: C2, or a live AI choice other than `granted`), `input_locale`, `state` (`draft`, `processing`, `awaiting_clarification`, `awaiting_confirmation`, `confirmed`, `abandoned`, `failed`; forward only, `TS005`), `ai_route` (evidence of the route decision at creation; nothing reads it to decide a model call), `consent_personal_data_id` (the author's current personal-data consent, `submissions_consent_guard`, `TS003`), `created_at`, `confirmed_at` (set when, and only when, confirmed). Only the author creates and confirms (`TS001`); a confirmed submission without its topic fails at commit (`TT017`) |
+| `tema.content_segments` | Transcript, DocumentChunk (text part) | Slice 1.3. Insert-only text of a submission: `source_kind` (`typed`, `clarification`; `document` and `transcript` are refused with `TS008` until slices 1.9 and 1.11), `source_id` (null for typed text; the question for an answer), `ordinal`, `locator` (`tema.is_locator`, fitting the source kind), `text`, `text_sha256` (computed by the database), `language`, `confidence` (transcripts only), `hidden`, `flags` (fixed codes). One segment per submission, source and position. Added only to an open submission (`TS007`) |
+| `tema.card_drafts` | — | Slice 1.3. Insert-only revisions of the card before confirmation: `revision` (the next one only, `TS009`), `origin` (`rules`, `author`; `ai` needs `tema.llm_calls` and is refused until slice 1.6), `fields` (`tema.is_card_fields`, the same rules as `cardFieldsSchema`), `field_sources` (field → segments of the same submission, `TS008`), `readback` (which of amount, currency, company and counterparty the author confirmed), `language` with `language_source` (`detected` or `author`), `llm_call_id` (no foreign key until 1.6), `created_by` (the author of an `author` draft, set by the database) |
+| `tema.clarifying_questions` | Clarification | Slice 1.3. `ordinal` (set by the database), `field`, `question_key` (a catalog key `intake.clarify.<field>`, never model text), `chosen_by` (`rules`, `ai`), `asked_at`, and the answer, once: `answer_segment_id` (a `clarification` segment of the same submission naming this question, `TS008`) with `answered_at` (`TS011` for a second answer or any other change). One question per field. The insert trigger takes the submission's row lock and refuses a question past `intake.maxClarifyingQuestions` of the settings in force for the submission company (`TS010`); a missing key, a stored v1 row without it, or no settings mean zero questions |
+| `tema.topic_counters` | — | Slice 1.3. One topic-number counter per calendar year (`year`, `last_value`); written only by `tema.next_topic_number` inside the registering transaction. No role but the owner has a grant |
+| `tema.topics` | Topic | Slice 1.3. The current state of a registered proposal: `public_id` (`T-YYYY-NNNNNN`, CHECK `^T-[0-9]{4}-[0-9]{6,}$`, unique), `submission_id` (unique), `author_id`, `author_company_id`, `company_id` (until routed: the proposed company or the holding, the queue's "unassigned" group), `business_line_id`, `department_id`, `curator_id`, `stage_id`, `state` (`active`, `returned`, `rejected`), `confidentiality`, `assessment_mode` (`pending`, `ai`, `not_ai_assessed`, never pending again, `TT007`) with `assessment_reason` (exactly for `not_ai_assessed`), `original_language`, `language_source`, `card_version_id` (deferred foreign key to a card version of this topic), `revision`, `routed_at`, `deadline_at`, `created_at`, `updated_at`. Registration sets everything but the language and the card version (`topics_register`); every later change is the next revision (`TT006`) and needs its stage transition at commit (`TT008`). Never deleted |
+| `tema.topic_card_versions` | Topic (card) | Slice 1.3. Insert-only confirmed card versions: `version` (set by the database), `card_draft_id` (a draft of the topic's submission, `TT016`), `fields` (structured fields only: amount, currency, proposed company, date, level; CHECK refuses the free-text fields, which live in `tema.content_texts`), `created_by` (the topic's author, `TT015`) |
+| `tema.stage_transitions` | StageTransition | Slice 1.3. Insert-only, one row per topic revision: `action` (`register`, `assess`, `reassess`, `route`, `reroute`, `take`, `rework`, `reject`, `escalate`, `resubmit`, `resubmit_reroute`), `from_stage_id`, `from_state` and `escalation_open` (derived from the previous transition, `TT009`), `to_stage_id` and `to_state` (derived from `tema.topic_transition_allowed`, `TT010`), `actor_id`, `actor_role` (the system has no person; an author transition is the author's own and a staff one needs the role for the topic's company, `TT011`), `decision_id` (foreign key in slice 1.4). The revision is the topic's current one (`TT012`), and the topic row shows the result (`TT013`); `assess` ends the pending assessment (`TT014`) |
+| `tema.content_texts` | Translation (and the free text of cards and replies) | Slice 1.3. Insert-only: `owner_type` (`card`, `dsr_response`; `decision` and `conflict_note` refused until slice 1.4, `TX002`; `segment` never an original, `TX001`), `owner_id`, `field`, `locale`, `text`, `source_sha256` (of the original; for an original, of its own text, computed by the database), `engine` (`original`; `human`, and `machine` and `sample` from slice 1.6, `TX002`), `engine_detail`, `is_original`, `is_canonical`, `llm_call_id`, `created_by`. One original per owner and field. A card text is written by the topic's author in the topic's original language (`TX004`, `TX005`); a reply by the protocol office in the request's scope while the request is open, never by the requester (`TX004`, `TX006`). CHECK `content_texts_originals_only` holds until the slices that add canonical and machine rows (1.4, 1.6, 1.14) drop it |
 
 ### Privileges
 
@@ -304,25 +323,47 @@ to columns:
 | `tema.dictionary_revisions`, `tema.config_versions`, `tema.config_approvals` | insert, without time columns | everything else (insert-only) |
 | `tema.consents` | insert `user_id`, `purpose`, `granted`, `text_version`, `locale`, `channel`; update `withdrawn_at` (slice 1.2; the trigger writes the time) | `given_at`; every other column after insert; no delete |
 | `tema.consent_text_versions` | read | any write (rows come from migrations) |
-| `tema.data_subject_requests` | read; insert `user_id`, `kind`, `consent_id`; update `status` | `company_id`, `received_at`, `due_at`, `answered_at`, `answered_by` (set by triggers); no delete |
+| `tema.data_subject_requests` | read; insert `user_id`, `kind`, `consent_id`, `subject_topic_id` (slice 1.3); update `status`, `refusal_reason_id`, `response_text_id` (slice 1.3) | `company_id`, `received_at`, `due_at`, `answered_at`, `answered_by` (set by triggers); no delete |
 | `tema.memberships` | insert; update `valid_to` | every other column |
 | `tema.users` | update `display_name`, `locale`, `time_zone`, `kind`, `level`, `status`, `sponsor_id` (narrowed further by `tema.users_guard`) | insert, delete |
 | `tema.access_codes` | insert; read every column except `code_hash`; update `revoked_at`, `revoked_by` | counters and lock (changed only by the redemption functions) |
 | `audit.read_events` | insert `company_id`, `actor_id`, `actor_role`, `subject_type`, `subject_id`, `scope`, `request_id` | `id`, `at` |
 | `audit.entries`, `audit.read_batches`, `audit.anchors`, `audit.chain_heads` | read (not `chain_heads`) | any write; only the `SECURITY DEFINER` functions below write them |
 | `tema.job_outbox` | insert `queue`, `singleton_key`, `payload`, `start_after` | read, update, delete (since `20261213160000`; `tema_queue` reads and sets `dispatched_at`) |
+| `tema.submissions` | read; insert `author_id`, `company_id`, `proposed_company_id`, `confidentiality`, `input_locale`, `ai_route`, `consent_personal_data_id`; update `state`, `proposed_company_id` | `manual_only`, `created_at`, `confirmed_at` (set by triggers); no delete |
+| `tema.content_segments` | read; insert `submission_id`, `source_kind`, `source_id`, `ordinal`, `locator`, `text`, `language`, `flags` | `text_sha256`, `confidence`, `hidden`, `created_at`; no update or delete |
+| `tema.card_drafts` | read; insert `submission_id`, `revision`, `origin`, `fields`, `field_sources`, `readback`, `language`, `language_source` | `llm_call_id`, `created_by`, `created_at`; no update or delete |
+| `tema.clarifying_questions` | read; insert `submission_id`, `field`, `question_key`, `chosen_by`; update `answer_segment_id` | `ordinal`, `asked_at`, `answered_at` (set by triggers); no delete |
+| `tema.topics` | read; insert `submission_id`, `original_language`, `language_source`, `card_version_id` | every other column (set at registration; changed by the worker or, from slice 1.4, by the routing and decision functions); no update or delete |
+| `tema.topic_card_versions` | read; insert `id`, `topic_id`, `card_draft_id`, `fields` | `version`, `created_by`, `created_at`; no update or delete |
+| `tema.stage_transitions` | read; insert `topic_id`, `revision`, `action`, `actor_id`, `actor_role` | the from- and to-position, `escalation_open`, `decision_id`, `created_at` (derived by the guard); no update or delete |
+| `tema.content_texts` | read; insert `owner_type`, `owner_id`, `field`, `locale`, `text`, `engine`, `is_original` | `source_sha256`, `created_by`, `created_at` (set by the guard for an original), `engine_detail`, `is_canonical`, `llm_call_id`; no update or delete |
+| `tema.topic_counters` | nothing | written only by `tema.next_topic_number` |
 
 `tema_auth` may read and write `tema.users` and the `tema.auth_*` tables only, under `tema.users_guard`.
-`tema_auditor` has `SELECT` only. `TRUNCATE` is granted to nobody.
+`tema_auditor` has `SELECT` only, and none on the eight tables of slice 1.3: the verifier needs the log, not the
+proposals, and a person in the auditor role reads topics through the application (slice 1.4). `TRUNCATE` is
+granted to nobody.
 
 `tema_worker` has `SELECT` on `tema.companies`, `tema.consent_text_versions` and `tema.stages`, `SELECT (id, company_id, code, name_i18n,
 active, revision, created_at, updated_at)` on `tema.business_lines` and `tema.departments`,
 `INSERT (queue, singleton_key, payload, start_after)` on `tema.job_outbox`, `USAGE` on schemas `tema` and
 `audit` (not `pgboss`), and `EXECUTE` on `audit.append`, `tema.effective_settings`, `tema.holding_id`,
 `tema.setting`, `tema.setting_keys`, `tema.ai_switches`, `tema.ai_task_codes`, `tema.foreign_path_gate_open`,
-`tema.job_payload_valid`, `tema.job_singleton_key_valid`, and since slice 1.2 `tema.current_consent_text_version`
-and `tema.live_consents` (§E.1 of the Stage 1 plan). It has no grant on `tema.consents` or
+`tema.job_payload_valid`, `tema.job_singleton_key_valid`, since slice 1.2 `tema.current_consent_text_version`
+and `tema.live_consents`, and since slice 1.3 `tema.is_locator`, `tema.is_card_fields` and `tema.is_field_sources`
+(the CHECK constraints of its inserts call them) (§E.1 of the Stage 1 plan). It has no grant on `tema.consents` or
 `tema.data_subject_requests`.
+
+Since slice 1.3 `tema_worker` also has `SELECT` on `tema.submissions`, `tema.content_segments`, `tema.card_drafts`,
+`tema.clarifying_questions`, `tema.topics`, `tema.topic_card_versions`, `tema.stage_transitions` and
+`tema.content_texts`; `INSERT` on `tema.content_segments` (with `confidence` and `hidden`), `tema.card_drafts`
+(with `llm_call_id`), `tema.clarifying_questions`, `tema.stage_transitions` (`topic_id`, `revision`, `action`,
+`actor_role`) and `tema.content_texts` (machine and sample columns); `UPDATE (state)` on `tema.submissions`; and
+`UPDATE (assessment_mode, assessment_reason, stage_id, revision, updated_at)` on `tema.topics`. It cannot call
+`tema.next_topic_number`, `tema.format_topic_id`, `tema.topic_year`, `tema.topic_transition_allowed` or
+`tema.intake_choices`, register a topic, write a card version or a submission, change a topic's company or a
+submission's proposed company, or read the refusal and reply columns of the rights register.
 
 `tema_queue` has `USAGE` and `CREATE` on schema `pgboss`, `USAGE` on schema `tema`, `SELECT` and
 `UPDATE (dispatched_at)` on `tema.job_outbox`, and `EXECUTE` on `tema.job_payload_valid` and
@@ -358,14 +399,25 @@ blocked or anonymised has no scope.
 | `audit.anchors` | any signed-in actor (hashes only) | nobody |
 | `tema.auth_*` | `tema_auth` only | `tema_auth` only |
 | `tema.job_outbox` | nobody (no grant since `20261213160000`) | any transaction inserts an undispatched row |
+| `tema.submissions` | the author; the protocol office of the submission company (with its subtree) up to its level | the author inserts and updates their own (the triggers narrow both) |
+| `tema.content_segments`, `tema.card_drafts`, `tema.clarifying_questions` | the submission's author; segments also whoever sees the submission's topic (`content_segments_app_topic_read`) | the author, for their own submission: typed and clarification segments, `rules` and `author` drafts, `rules` questions and their answers |
+| `tema.topics` | the author; the protocol office of the topic's company (with its subtree) up to its level, unrouted topics included. Curator, department member, top executive and the auditor role: from slice 1.4 (`tema.topic_visible_to_actor`) | the author registers their own (`topics_register`); no update |
+| `tema.topic_card_versions` | whoever sees the topic | the topic's author |
+| `tema.stage_transitions` | whoever sees the topic; the author only the author's and the system's rows of their own topic, never a decider's | the author's `register` row only |
+| `tema.content_texts` | a card text: whoever sees its card version; a reply: whoever sees its request | an original, as `created_by`, of owner `card` or `dsr_response` (the guard narrows the writer) |
+| `tema.topic_counters` | nobody | nobody (only `tema.next_topic_number`) |
 
 `tema_worker` has its own policies: it reads every row of `tema.companies`, `tema.business_lines`,
 `tema.departments`, `tema.stages` and `tema.consent_text_versions` (reference data, no personal data), and inserts undispatched rows
-into `tema.job_outbox`. It has no other policy, so it sees nothing else even where a grant exists.
+into `tema.job_outbox`. Since slice 1.3 (§E.1): it reads every row of the seven pipeline tables, and of
+`tema.content_texts` every row except replies to rights requests; it updates submissions and topics; it inserts
+segments, `rules` and `ai` drafts with no person, questions, `system` transitions of `assess` and `reassess` only,
+and machine and sample texts with no person (which the originals-only CHECK refuses in this slice). It has no other
+policy, so it sees nothing else even where a grant exists.
 `tema_queue` has two: it reads every row of `tema.job_outbox` and updates an undispatched one.
 
-Every table except `tema.users`, `tema.consents`, `tema.data_subject_requests`, the `tema.auth_*` tables and
-`tema.job_outbox` also has a policy that lets `tema_auditor` read all rows. The auditor reads the rights
+Every table except `tema.users`, `tema.consents`, `tema.data_subject_requests`, the `tema.auth_*` tables,
+`tema.job_outbox` and the tables of slice 1.3 also has a policy that lets `tema_auditor` read all rows. The auditor reads the rights
 register through the application, in the auditor role's scope, and each read is logged (`dsr.register_viewed`,
 `dsr.viewed`). The dictionaries keep
 membership-based read policies on purpose; the application narrows them by the `dictionary.read`
@@ -411,6 +463,13 @@ arguments and the acting user before they read or write past the policies.
 | `audit.unsealed_read_companies()`, `audit.read_events_to_seal(company, limit)`, `audit.seal_read_batch(...)` | definer | app | Seal read events into Merkle batches; refuse an actor-bound transaction; batches never overlap or skip an event |
 | `audit.checkpoint_inputs()`, `audit.record_anchor(body, root, short_code, witnesses)` | definer | app | One checkpoint at a time; the database re-checks hash, short code, link to the previous anchor, heads and batches |
 | `audit.short_code(root)` | invoker | owner | First 80 bits of a root hash in Crockford base32 |
+| `tema.is_locator(json)`, `tema.is_card_fields(json)`, `tema.is_field_sources(json)` | invoker | app, worker | Slice 1.3. The CHECKs of segments and drafts: a locator of the kinds of `src/platform/locator.ts`; card fields by the rules of `cardFieldsSchema` (`src/modules/pipeline/card-fields.ts`); field → array of segment IDs |
+| `tema.next_topic_number(year)` | definer | owner | Slice 1.3. The next number of the year in `tema.topic_counters` (insert or increment under the row lock); a rolled-back registration takes its number with it, so committed numbers have no gap |
+| `tema.format_topic_id(year, number)` | invoker | owner | Slice 1.3. `T-YYYY-NNNNNN`, six digits zero-padded, more without a format change; the same string as `formatTopicId` (`src/modules/pipeline/topic-id.ts`); 22023 for a year outside 1000–9999 or a number below 1 |
+| `tema.topic_year(time)` | definer | owner | Slice 1.3. The calendar year of a moment in `timeZone` of the holding-wide settings in force (tz database names, no fixed offset); `TT001` when they have none |
+| `tema.topic_transition_allowed(action, stage, state, escalated, role)` | invoker | owner | Slice 1.3. The state machine of §B.2 of the Stage 1 plan: the stage code a transition leads to, or null; the same table as `src/modules/pipeline/state-machine.ts` (`tests/pipeline-state-parity.test.ts`) |
+| `tema.topic_transition_to_state(action)`, `tema.topic_transition_escalated_after(action, escalated)` | invoker | owner | Slice 1.3. The state after a transition, and whether an escalation is open after it |
+| `tema.intake_choices()` | definer | app | Slice 1.3. Active companies (ID, parent, `name_i18n`) and, for each of the actor's author companies, the levels the actor may submit at; raises 42501 without an actor. No table grant needed |
 
 ### Triggers
 
@@ -431,10 +490,24 @@ arguments and the acting user before they read or write past the policies.
 | `consents_guard` | `tema.consents` | Takes the person's consent lock; insert only at the current text version (`TC001`); a personal-data row only granted (`TC006`); a cross-border row only while `tema.ai_switches()` reports the foreign path on (`TC002`) and only granted (`TC003`); `given_at` is `clock_timestamp()` at the insert, `withdrawn_at` starts null |
 | `consents_withdraw_only`, `consents_no_truncate` (`ENABLE ALWAYS` for truncate) | `tema.consents` | No delete; an update only sets `withdrawn_at` once, on a granted row, to `greatest(now(), given_at)` (`TC004`), and only by the person (`TC005`) |
 | `data_subject_requests_insert` | `tema.data_subject_requests` | Sets `company_id` (`tema.self_chain_company`), `received_at` and `due_at` (approved settings only); a withdrawal request needs a consent of the same person withdrawn in the same transaction (`TD001`) and enters answered by the system |
-| `data_subject_requests_forward_only`, `data_subject_requests_no_truncate` (`ENABLE ALWAYS` for truncate) | `tema.data_subject_requests` | No delete; only `status`, once, from `open` to `answered` or `refused` (`TD002`); never by the requester or without an actor (`TD003`); sets `answered_at` and `answered_by` |
+| `data_subject_requests_forward_only`, `data_subject_requests_no_truncate` (`ENABLE ALWAYS` for truncate) | `tema.data_subject_requests` | No delete; only `status`, once, from `open` to `answered` or `refused` (`TD002`), with the refusal reason and the reply (slice 1.3); never by the requester or without an actor (`TD003`); the reason is active, visible to the author and of the request's companies (`TD004`), the reply is the request's own original body text (`TD005`); sets `answered_at` and `answered_by`. `SECURITY DEFINER` since slice 1.3, so it can check a reason and a reply the closing actor's policies hide |
 | `config_versions_holding_only` (`ENABLE ALWAYS`) | `tema.config_versions` | Every switch of a settings version has the right type; a company-level version cannot switch on `ai.enabled`, `ai.foreignPath.enabled`, `ai.evals.liveEnabled` or `languages.machineTranslation.enabled` |
+| `stages_system_guard` (`ENABLE ALWAYS`) | `tema.stages` | Slice 1.3: a system stage is never deleted or deactivated and keeps its code and terminal flag (`TT020`) |
+| `submissions_consent_guard`, `submissions_insert` | `tema.submissions` | Slice 1.3, in this order (BEFORE triggers fire by name): the consent named is the author's current personal-data consent (`TS003`); the actor is the author (`TS001`), the company is one of their active author memberships (`TS002`), the proposed company is active (`TS006`), the level is allowed (`TS004`); sets `manual_only`, `state`, the times |
+| `submissions_forward_only`, `submissions_no_truncate` (`ENABLE ALWAYS` for truncate) | `tema.submissions` | Slice 1.3: no delete; a closed submission does not change; only `state` (forward) and `proposed_company_id` change (`TS005`); only the author confirms (`TS001`); sets `confirmed_at` |
+| `submissions_confirmed_has_topic` (constraint trigger, deferred, `ENABLE ALWAYS`) | `tema.submissions` | Slice 1.3: at commit, a submission confirmed in the transaction has its topic (`TT017`) |
+| `content_segments_insert`, `content_segments_insert_only`, `content_segments_no_truncate` (`ENABLE ALWAYS` for the last two) | `tema.content_segments` | Slice 1.3: an open submission (`TS007`); transcript and document sources refused until their slices, an answer names a question of the same submission (`TS008`); sets `text_sha256` and the time; insert-only |
+| `card_drafts_insert`, `card_drafts_insert_only`, `card_drafts_no_truncate` | `tema.card_drafts` | Slice 1.3: an open submission under its row lock (`TS007`); the next revision, no `ai` origin yet (`TS009`); an author draft by the author (`TS001`); field sources of the same submission (`TS008`); insert-only |
+| `clarifying_questions_limit`, `clarifying_questions_answer_once`, `clarifying_questions_no_truncate` | `tema.clarifying_questions` | Slice 1.3: under the submission's row lock, at most `intake.maxClarifyingQuestions` questions (`TS010`), numbered in order; the answer once, by a clarification segment naming the question, on an open submission (`TS011`, `TS008`, `TS007`); no delete |
+| `topics_register` | `tema.topics` | Slice 1.3: the author's own confirmed submission (`TT002`, `TT003`); sets the ID, the author and companies (`TT004`), the level, stage `new` (`TT005`), state, assessment, revision and times |
+| `topics_update_guard`, `topics_no_truncate` (`ENABLE ALWAYS`) | `tema.topics` | Slice 1.3: no delete; identity, author, level and language fixed; the next revision only (`TT006`); the assessment never returns to pending (`TT007`) |
+| `topics_revision_has_transition` (constraint trigger, deferred, `ENABLE ALWAYS`) | `tema.topics` | Slice 1.3: at commit, the topic's current revision has its transition and the row shows where it led (`TT008`) |
+| `topic_card_versions_insert`, `topic_card_versions_insert_only`, `topic_card_versions_no_truncate` | `tema.topic_card_versions` | Slice 1.3: the topic's author (`TT015`); a draft of the topic's submission at the topic's level (`TT016`); sets the version; insert-only |
+| `stage_transitions_guard`, `stage_transitions_insert_only`, `stage_transitions_no_truncate` | `tema.stage_transitions` | Slice 1.3: the worker records `assess` and `reassess` only; derives the from-position from the previous transition (`TT009`) and the to-position from the machine (`TT010`); checks who acts (`TT011`), the revision (`TT012`), that the topic row shows it (`TT013`) and that `assess` ends the pending assessment (`TT014`); insert-only |
+| `content_texts_guard`, `content_texts_insert_only`, `content_texts_no_truncate` | `tema.content_texts` | Slice 1.3: owner types, engines, fields, owners and writers (`TX001`–`TX006`); for an original sets `source_sha256`, `created_by` and the time; insert-only |
+| `data_subject_requests_subject_topic` | `tema.data_subject_requests` | Slice 1.3: a request names a topic of its requester (`TD006`) |
 
-### Database invariants enforced in Stage 0, slices 1.1 and 1.2
+### Database invariants enforced in Stage 0, slices 1.1, 1.2 and 1.3
 
 Section 5 lists the invariants of the whole model. So far the database enforces:
 
@@ -477,15 +550,35 @@ Section 5 lists the invariants of the whole model. So far the database enforces:
 16. **The rights register moves forward only** (slice 1.2): a request lands on the chain of the person's own
     actions, its status changes once from `open`, never by the requester, and a withdrawal is entered with its
     withdrawal. The due date is null until an approved settings version sets `dataSubjectRequests.responseDays`.
-   No request is refused until slice 1.3 adds the reason and the response text. Not enforced by the database:
-   that a status change or a withdrawal writes its log entry; the application does it in the same transaction
-   (the DL-F05 class, `docs/security/stage-0-check.md`).
+   Since slice 1.3 a refusal always has a dictionary reason visible to the author and a reply the person reads.
+   Not enforced by the database: that a status change or a withdrawal writes its log entry; the application
+   does it in the same transaction (the DL-F05 class, `docs/security/stage-0-check.md`).
+17. **A proposal enters only with the author's current consent, at an allowed level** (slice 1.3): a submission
+    names the author's latest personal-data consent at the current wording; C3 never reaches the table; C2 only
+    while the setting allows it and the author's own level reaches it, and always manual-only. Its state moves
+    forward only; segments, drafts, card versions and transitions are insert-only.
+18. **At most the configured number of clarifying questions** (slice 1.3), counted under the submission's row
+    lock against the settings in force; no settings, or a key a stored version lacks, mean zero.
+19. **Confirmation is registration** (slice 1.3): a submission confirmed without its topic, and a topic revision
+    without its stage transition, fail at commit. Topic numbers are counted per calendar year in the settings
+    time zone inside the registering transaction, so committed numbers have no gap.
+20. **The state machine lives in the database too** (slice 1.3): every transition is checked against
+    `tema.topic_transition_allowed`, the same table as the application's reducer; the worker records only
+    assessments, as the system; system stages cannot be deactivated or recoded.
+21. **Free text has one original per owner and field** (slice 1.3), written by its author in the declared
+    language and hashed by the database; only originals exist until the translation slices.
+    Not enforced by the database: that registration, the assessment and a refusal write their log entries;
+    `registerTopic`, `assessManual` and `closeDsr` do it in the same transaction (tested with
+    `expectAuditSameTx`).
 
 ### Not built yet
 
-Entities of sections 2–3 without a table: ChannelIdentity, EntryLink (beyond access codes), Submission,
-Attachment, Transcript, DocumentChunk, Clarification, Topic, Translation, Score, Embedding, TopicLink,
-StageTransition, Assignment, Decision, Approval, Reminder, OutboundMessage, MoneyEvent, Attribution,
-RatingSnapshot, ConflictDeclaration, AffiliationLink, OutsideProtocolReport, EvalRun. They arrive with the
-stages in `docs/ROADMAP.md`, each in the migration that first needs it.
+Entities of sections 2–3 without a table: ChannelIdentity, EntryLink (beyond access codes), Attachment,
+Transcript and DocumentChunk as their own sources (their text goes into `tema.content_segments`), Score,
+Embedding, TopicLink, Assignment, Decision, Approval, Reminder, OutboundMessage, MoneyEvent, Attribution,
+RatingSnapshot, ConflictDeclaration, AffiliationLink, OutsideProtocolReport, EvalRun. Translation exists as
+`tema.content_texts` with originals only. They arrive with the stages in `docs/ROADMAP.md`, each in the
+migration that first needs it. Deferred from slice 1.3 to 1.4: `tema.topic_visible_to_actor`, the curator,
+department-member, top-executive and auditor-role topic policies, `tema.author_topic_decisions`, and the
+`decision` and `conflict_note` owners of `tema.content_texts`.
 

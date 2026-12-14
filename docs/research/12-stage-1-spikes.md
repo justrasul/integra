@@ -652,3 +652,57 @@ CI run **49222406120** (commit `9060a7d`), **green, all four jobs**:
 - The skeleton's redelivery test reaches only the early return for a record already `unscored`; the
   locked-state branch and `ON CONFLICT DO NOTHING` are not exercised (a remark of the review, not one of
   its defects). The spike is deleted in 1.9.
+
+## Slice 1.3, part A1 — database and pipeline core (2026-12-14)
+
+The plan marks no external fact of part A1 *to verify* (the manifest question of slice 1.3 belongs to part B).
+The migrations of the slice depend on the PostgreSQL behaviours below; each was seen here and read at the
+official documentation on the date above.
+
+### Checked here (build container, PostgreSQL 18.7, Node.js 26, vitest 5.1.2)
+
+| Fact | How it was checked | Result |
+|---|---|---|
+| A function called in a CHECK constraint needs `EXECUTE` for the role that inserts | `tema.is_locator`, `tema.is_card_fields` and `tema.is_field_sources` created with `REVOKE ALL … FROM PUBLIC` and no grant, then a segment insert as `tema_app` | Refused: "permission denied for function". Fixed by `GRANT EXECUTE … TO tema_app, tema_worker` in `20261214160000_intake.sql`; `tests/worker-policies.test.ts` lists the grant for the worker |
+| A trigger function is not checked for `EXECUTE` when the trigger fires, only when the trigger is created | Every trigger function of the slice has `REVOKE ALL … FROM PUBLIC` and no grant; inserts as `tema_app` and `tema_worker` fire them | The triggers fire (every DB test of the slice). The documentation names the privilege for creating the trigger only (below) |
+| BEFORE row triggers on one event fire in name order | `submissions_consent_guard` and `submissions_insert` on `tema.submissions`; another person inserts a submission naming the author's consent | `TS003` (the consent guard) comes before `TS001` (the insert trigger); with the consent guard disabled, `TS001` (`tests/intake-db.test.ts`) |
+| Row-level security `WITH CHECK` is enforced after BEFORE triggers | The worker inserts a `route` transition, which its policy does not allow and `stage_transitions_guard` refuses | `TT011` from the guard, not 42501 from the policy (`tests/topics-db.test.ts`) |
+| `WITH CHECK` is enforced before CHECK constraints | The application inserts a non-original `human` text into `tema.content_texts`, which both the policy and CHECK `content_texts_originals_only` refuse | 42501 from the policy; the owner's insert of the same row (no policy applies to the owner) gets 23514 from the CHECK (`tests/content-texts-db.test.ts`) |
+| A stored generated column cannot be written and is computed on insert and update | `tema.stages.system` generated from the code; an update of `system` as the owner | Refused with 428C9 ("can only be updated to DEFAULT"); the nine system stages of the test fixture read `system = true` when created, a stage of the holding's own reads false (`tests/topics-db.test.ts`), and the dictionary history trigger (whole-row comparison) needed no change (`tests/config-dictionaries.test.ts`) |
+| A deferred constraint trigger runs at commit and its error aborts the commit | `topics_revision_has_transition` and `submissions_confirmed_has_topic`; a worker update of a topic without a transition, a confirmation without a topic | `TT008` and `TT017` at commit; nothing is kept (`tests/topics-db.test.ts`, `tests/intake-db.test.ts`) |
+| The per-year counter row lock and the transaction give gapless committed numbers | 24 concurrent confirmations on a pool of 24 connections, every fourth rolled back after taking its number | 18 committed, numbers contiguous; the rolled-back submissions are still drafts (`tests/topic-id.test.ts`) |
+| `AT TIME ZONE` with a tz database name gives the local calendar year at the turn of the year | Registration at local midnight computed with `make_timestamp(…) AT TIME ZONE`, for `Asia/Almaty` and then, through a new settings version, `America/Los_Angeles` | The year changes exactly at local midnight in each zone; `2027-01-01T03:00Z` is year 2026 under the second zone (`tests/topic-id.test.ts`) |
+| `session_user` inside a `SECURITY DEFINER` function is the login role, `current_user` is the owner | `stage_transitions_guard` tells the worker by `session_user = 'tema_worker'` | The worker's `assess` passes and its `route` gets `TT011`; the same rule is in `audit.append_entry` since slice 1.1 |
+
+### Sources (read 2026-12-14)
+
+- [CREATE TRIGGER](https://www.postgresql.org/docs/18/sql-createtrigger.html): "If multiple triggers of the
+  same kind are defined for the same event, they will be fired in alphabetical order by name." "The user must
+  also have EXECUTE privilege on the trigger function" (creating the trigger). Constraint triggers "must be
+  AFTER ROW triggers on plain tables" and "can be fired either at the end of the statement causing the
+  triggering event, or at the end of the containing transaction; in the latter case they are said to be
+  deferred."
+- [Overview of Trigger Behavior](https://www.postgresql.org/docs/18/trigger-definition.html): "If more than
+  one trigger is defined for the same event on the same relation, the triggers will be fired in alphabetical
+  order by trigger name."
+- [CREATE POLICY](https://www.postgresql.org/docs/18/sql-createpolicy.html): "For INSERT, UPDATE, and MERGE
+  statements, WITH CHECK expressions are enforced after BEFORE triggers are fired, and before any actual data
+  modifications are made." "WITH CHECK expressions are enforced before any other constraints."
+- [Row Security Policies](https://www.postgresql.org/docs/18/ddl-rowsecurity.html): a policy expression "will
+  be evaluated for each row prior to any conditions or functions coming from the user's query."
+- [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.html): "triggers configured as ENABLE
+  ALWAYS will fire regardless of the current replication role."
+- [Generated Columns](https://www.postgresql.org/docs/18/ddl-generated-columns.html): "A stored generated
+  column is computed when it is written (inserted or updated)"; "A generated column cannot be written to
+  directly."
+- [CREATE INDEX](https://www.postgresql.org/docs/18/sql-createindex.html): a concurrent build that fails
+  leaves "an 'invalid' index" behind, to be dropped by hand. This is why `20261214190000_audit_topic_indexes`
+  builds its two indexes inside the migration's transaction while `audit.entries` holds demo and test rows
+  only (dated note in the plan, slice 1.3).
+
+### Not verified
+
+- How long the two audit indexes take to build on a log of pilot size: no such log exists. The first
+  migration that indexes `audit.entries` after real traffic uses `CONCURRENTLY`.
+- The clarifying-question limit under many concurrent requests beyond the test's handful: the row lock
+  serialises them by construction; no load test was run.
