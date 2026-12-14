@@ -1,0 +1,24 @@
+{
+  "result": {
+    "title": "Result",
+    "kind": {
+      "take": "Taken for review",
+      "rework": "Returned for rework",
+      "reject": "Rejected",
+      "escalate": "Passed to the top executive"
+    },
+    "reason": "Reason:",
+    "comment": "Comment:",
+    "note": "Questions about the result go to the protocol office.",
+    "notChosen": "not chosen yet",
+    "resubmitTitle": "Send the topic again",
+    "resubmitIntro": "Change the card as the comment asks and send it again. If you change the company, the topic goes back to routing.",
+    "resubmit": "Send again",
+    "resubmitting": "Sending…",
+    "resubmitted": "{id} is sent again."
+  },
+  "role": {
+    "external": "External author",
+    "employee": "Employee"
+  }
+}

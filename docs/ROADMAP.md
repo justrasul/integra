@@ -105,6 +105,20 @@ list of removed invisible characters, which no reviewer has checked yet; detecti
 (research 12, "Slice 1.3, part A2"); the second reviewer of three migrations that touch the audit log
 (`docs/plans/stage-1.md` §L item 35); the Sources disclosure on the card review and resubmission (slice 1.4);
 the optional service worker (slice 1.15).
+Slice 1.4, the human funnel, is built (2026-12-14, parts A1, A2 and B; its review follows). It closes the seventh
+criterion (manual routing by the protocol office with a system proposal), the eighth (take, rework, reject with a
+reason, escalate, with a conflict-of-interest declaration before deciding) and the second half of the ninth (the
+decision and its reason in the author's cabinet), and the human path of the eleventh in part: while machine
+translation is off, a card not in English is routed only with an English title and summary that a person writes.
+The proposal comes from fixed rules (company from the card, line by keyword, the one eligible curator or the
+line's default), with its explanation, and the protocol office decides. The curator sees the author as a role and
+a company; the parties are shown only at the conflict step, and that view is logged. A rejection needs an active
+reason the author may see and a comment, both shown to the author; the top executive resolves escalations from the
+decision queue; the author resubmits a returned topic, and a changed company sends it back to routing. Checked by
+`e2e/human-funnel.spec.ts` (360 px and the `en-XA` pseudo-locale) and `e2e/stage1-demo.spec.ts`. Open from it: the
+review of the slice, the Russian and Kazakh strings awaiting the holding's review, a keyword field in Office →
+Dictionaries (slice 1.5), escalation due times once a work calendar is approved, and scores in the decision form
+(slice 1.7).
 
 Acceptance criteria:
 - Web form (PWA): consent, in-browser audio recording, file upload, text input.

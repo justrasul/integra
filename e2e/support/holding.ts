@@ -24,3 +24,9 @@ export function departmentName(companyCode: string, code: string, lang: Lang = '
 export function departmentCodes(companyCode: string): string[] {
   return company(companyCode).departments.map((d) => d.code);
 }
+
+export function lineName(companyCode: string, code: string, lang: Lang = 'en'): string {
+  const unit = company(companyCode).businessLines.find((l) => l.code === code);
+  if (!unit) throw new Error(`no demo business line ${companyCode}/${code}`);
+  return unit.name[lang] ?? unit.name.en;
+}

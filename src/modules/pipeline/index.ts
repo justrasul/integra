@@ -25,6 +25,9 @@
 //     getStaffTopic(db, actor, topicId) -> StaffTopic           topic.viewed, card:<company|subtree>
 //     getTopicAuthorIdentity(db, actor, topicId)                 topic.author_viewed, author_identity:<reach>
 //     getConflictParties(db, actor, topicId) -> ConflictParty[]  topic.parties_viewed (written by SQL)
+//     listDecisionQueue(db, actor) -> DecisionQueueRow[]        decision.queue_viewed, list:subtree (part B)
+//     decisionQueueCompanies(actor); topicIdOfPublicId(db, actor, publicId) (no content, no event)
+//     getStaffTopic adds the actor's own declaration (ownDeclaration, conflictDeclared; part B)
 //     getOwnTopic now adds the author's result (decisions with reason and comment, never the decider)
 //     topicReadAccess and topicReader serve every staff reader of §B.4 (tema.topic_visible_to_actor)
 //   actions:
@@ -75,6 +78,12 @@ export {
   getConflictParties,
 } from './conflicts';
 export {
+  type DecisionQueueRow,
+  decisionQueueCompanies,
+  listDecisionQueue,
+  topicIdOfPublicId,
+} from './decision-queue';
+export {
   type AssessmentSeen,
   type DecideTopicInput,
   type DecisionDeclaration,
@@ -108,6 +117,7 @@ export {
   type EscalationView,
   getStaffTopic,
   getTopicAuthorIdentity,
+  type OwnDeclarationView,
   openDecisionRoles,
   type StaffDecisionView,
   type StaffTopic,

@@ -88,6 +88,7 @@ export const AUDIT_ACTIONS = {
   'topic.viewed': { version: 1, lane: 'read' },
   'topic.sources_viewed': { version: 1, lane: 'read' },
   'routing.queue_viewed': { version: 1, lane: 'read' },
+  'decision.queue_viewed': { version: 1, lane: 'read' },
   // Read-lane labels of slice 1.4 (§F.0.2; views in read-views.ts): the author's identity on a staff
   // screen, the parties at the conflict step (written by tema.conflict_parties itself) and the sources
   // on the card review before confirmation. The staff topic view keeps the label topic.viewed (view
@@ -99,6 +100,8 @@ export const AUDIT_ACTIONS = {
   // Dictionaries (subject_type = dictionary kind: company, business_line, department, stage, sla,
   // rejection_reason)
   // Version 2 (2026-12-12): the label is bound as label_sha256 (version 1 had label_changed: true).
+  // Business lines also bind their routing keywords as keywords_sha256 (slice 1.4, 2026-12-14): an
+  // added key for a new column, so the version stays 2.
   'dictionary.created': { version: 2, lane: 'decision' },
   'dictionary.updated': { version: 2, lane: 'decision' },
   'dictionary.deactivated': { version: 1, lane: 'decision' },

@@ -1,0 +1,9 @@
+{
+  "label": "‏‮Escalation‬‏",
+  "raised": "‏‮Raised‬‏ {date}‏‮.‬‏",
+  "due": "‏‮Answer‬‏ ‏‮due‬‏ {date}‏‮.‬‏",
+  "noDue": "‏‮No‬‏ ‏‮due‬‏ ‏‮time‬‏ ‏‮yet:‬‏ ‏‮no‬‏ ‏‮work‬‏ ‏‮calendar‬‏ ‏‮is‬‏ ‏‮in‬‏ ‏‮force.‬‏",
+  "badge": "‏‮Escalated‬‏",
+  "badgeDue": "‏‮Escalated‬‏ ‏‮·‬‏ ‏‮due‬‏ {date}",
+  "resolveTitle": "‏‮Escalation:‬‏ ‏‮your‬‏ ‏‮decision‬‏"
+}

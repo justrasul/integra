@@ -482,7 +482,9 @@ routing queue (`routing.queue_viewed`, subject the company, scope `list:subtree`
 the content is read. Since slice 1.4 two database functions write their own read event before they return
 anything, in the caller's transaction: `tema.conflict_parties` (subject the topic, scope `conflict_parties:`
 plus the reach) and `audit.topic_extract` (subject the topic, scope `log:` plus the reach, `own` for the
-author). A failed event returns nothing, and the caller records no second event. The dictionaries keep
+author). A failed event returns nothing, and the caller records no second event. The decision queue of slice
+1.4 (`decision.queue_viewed`, subject the company of each decider membership, scope `list:subtree`) is logged
+like the routing queue, before the rows are read. The dictionaries keep
 membership-based read policies on purpose; the application narrows them by the `dictionary.read`
 permission.
 

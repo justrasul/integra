@@ -32,9 +32,19 @@ import {
   createSubmission,
   getOwnSubmission,
   markReadyForConfirmation,
+  prefill,
   submitTypedText,
 } from '@/modules/intake';
-import { assessManual } from '@/modules/pipeline';
+import {
+  type AssessmentSeen,
+  assessManual,
+  type DecisionDeclaration,
+  decideTopic,
+  declareConflict,
+  escalateTopic,
+  getConflictParties,
+} from '@/modules/pipeline';
+import { confirmRouting, type ProposeRoutingResult, proposeRouting } from '@/modules/routing';
 import { createDb, type Db, sql, type Tx } from '@/platform/db';
 import { FICTIONAL_DATA_DEPLOYMENTS, holdsFictionalDataOnly, resolveDeployment } from '@/platform/deployment';
 import { InMemoryJobQueue, type JobPayload } from '@/platform/jobs';
@@ -57,7 +67,7 @@ import {
   DEMO_SLAS,
   DEMO_STAGES,
 } from './holding';
-import { DEMO_TOPICS } from './topics';
+import { DEMO_FUNNEL_TOPICS, DEMO_TOPICS, type DemoFunnelTopicSpec, type DemoTopicSpec } from './topics';
 import { hotp, storedTotp, totpFromStored, totpParams } from './totp';
 
 // The demo seed (`pnpm db:seed`, ROADMAP Stage 0): a fictional holding with companies, business
@@ -89,12 +99,21 @@ import { hotp, storedTotp, totpFromStored, totpParams } from './totp';
 // topic meant to stay `new` the job is held back, so the screens show a topic at stage New; in a real
 // deployment every registration queues its job and the worker scores it within seconds.
 //
+// Slice 1.4 adds the human funnel. The scoring step now also proposes where each scored topic goes
+// (routing.proposed as the system, as the worker does), so the routing form of the protocol office shows a
+// proposal with its explanation. Business lines carry routing keywords, and two rejection reasons exist
+// that the decision form must not offer (one hidden from authors, one retired). The author then submits
+// the fictional proposals of DEMO_FUNNEL_TOPICS; the protocol office routes each to curator A on the
+// residential line (writing the English title and summary for a card in another language), and curator A
+// opens the conflict step (topic.parties_viewed), declares, and takes, returns, rejects or escalates the
+// topic, or declares a conflict, through the pipeline module, each with its audit entries.
+//
 // Refused outside development, test and demo and outside demo mode (seedRefusal). Idempotent: a database that already
 // carries the seed's completion marker is left alone. Finishes by verifying every audit chain with the
 // independent verifier; a chain that does not verify fails the seed.
 
 /** Seed format version, recorded in the completion marker. */
-export const SEED_VERSION = 4;
+export const SEED_VERSION = 5;
 
 export interface SeedDatabaseUrls {
   owner: string;
@@ -156,6 +175,11 @@ export interface SeedSummary {
   openAccessCodeHint: string | null;
   openAccessCodeExpiresAt: Date | null;
   passwordSource: 'default' | 'TEMA_DEMO_PASSWORD';
+  /**
+   * Public topic ID by the key of its spec in DEMO_TOPICS and DEMO_FUNNEL_TOPICS. Only on the run that
+   * seeded; empty when the database was already seeded.
+   */
+  topics: Record<string, string>;
   verification: SeedVerification;
   warnings: string[];
 }
@@ -246,7 +270,7 @@ export async function seedDemo(opts: SeedOptions): Promise<SeedSummary> {
       throw new SeedStateError('another seed is running against this database');
 
     const state = await seedState(owner);
-    let open: { code: string; hint: string; expiresAt: Date } | null = null;
+    let open: { code: string; hint: string; expiresAt: Date; topics: Record<string, string> } | null = null;
     if (state === 'partial') {
       throw new SeedStateError(
         'the database holds data but no completed demo seed (an earlier seed failed, or this is not a demo database); run `pnpm db:reset` for a fresh demo database',
@@ -275,6 +299,7 @@ export async function seedDemo(opts: SeedOptions): Promise<SeedSummary> {
       openAccessCodeHint: hint?.hint ?? null,
       openAccessCodeExpiresAt: hint?.expiresAt ?? null,
       passwordSource,
+      topics: open?.topics ?? {},
       verification,
       warnings,
     };
@@ -309,7 +334,9 @@ async function seedState(owner: Db): Promise<'fresh' | 'seeded' | 'partial'> {
   return 'partial';
 }
 
-async function seedFresh(ctx: SeedContext): Promise<{ code: string; hint: string; expiresAt: Date }> {
+async function seedFresh(
+  ctx: SeedContext,
+): Promise<{ code: string; hint: string; expiresAt: Date; topics: Record<string, string> }> {
   const holdingId = await bootstrapHolding(ctx);
   ctx.log('holding and settings version 1 (draft) created');
 
@@ -343,6 +370,7 @@ async function seedFresh(ctx: SeedContext): Promise<{ code: string; hint: string
         companyId,
         code: line.code,
         name: line.name,
+        keywords: Object.fromEntries(Object.entries(line.keywords ?? {}).map(([k, v]) => [k, [...v]])),
       });
       units.set(`${company.code}/line/${line.code}`, { id: entry.id, revision: entry.revision });
     }
@@ -374,14 +402,19 @@ async function seedFresh(ctx: SeedContext): Promise<{ code: string; hint: string
       escalateToRole: sla.escalateToRole,
     });
   }
+  const reasons = new Map<string, string>();
   for (const reason of DEMO_REJECTION_REASONS) {
-    await dictionaries.create(ctx.app, poActor, 'rejection_reason', {
+    const entry = await dictionaries.create(ctx.app, poActor, 'rejection_reason', {
       companyId: null,
       code: reason.code,
       name: reason.name,
-      visibleToAuthor: true,
+      visibleToAuthor: reason.visibleToAuthor ?? true,
       sortOrder: reason.sortOrder,
     });
+    if (reason.active === false) {
+      await dictionaries.deactivate(ctx.app, poActor, 'rejection_reason', entry.id, entry.revision);
+    }
+    reasons.set(reason.code, entry.id);
   }
   ctx.log(
     `dictionaries created by the protocol office: ${companies.size - 1} companies under the holding, ${units.size} business lines and departments, ` +
@@ -495,12 +528,32 @@ async function seedFresh(ctx: SeedContext): Promise<{ code: string; hint: string
   ctx.log('author requests: a copy of the data (answered by the protocol office), an objection (open)');
 
   // The author's topics (slice 1.3), submitted through the intake module.
-  const registered = await seedTopics(
-    ctx,
-    authorActor,
-    need(companies, DEMO_ACCESS_CODES.redeemed.companyCode),
-  );
+  const authorCompany = need(companies, DEMO_ACCESS_CODES.redeemed.companyCode);
+  const topics: Record<string, string> = {};
+  const registered: string[] = [];
+  for (const spec of DEMO_TOPICS) {
+    const topic = await seedTopic(ctx, authorActor, authorCompany, spec);
+    topics[spec.key] = topic.publicId;
+    registered.push(`${topic.publicId} (${spec.language}, ${spec.stage})`);
+  }
   ctx.log(`author topics: ${registered.join(', ')} (fictional; scored means Not AI-assessed)`);
+
+  // The human funnel (slice 1.4): routed by the protocol office to curator A, who acts on each.
+  const funnel: FunnelPeople = {
+    protocolOffice: poActor,
+    curator: curatorA,
+    companyId: need(companies, 'demo-construction'),
+    businessLineId: need(units, 'demo-construction/line/residential').id,
+    reasons,
+  };
+  const outcomes: string[] = [];
+  for (const spec of DEMO_FUNNEL_TOPICS) {
+    const topic = await seedTopic(ctx, authorActor, authorCompany, spec);
+    await seedFunnelOutcome(ctx, funnel, topic, spec);
+    topics[spec.key] = topic.publicId;
+    outcomes.push(`${topic.publicId} ${spec.outcome}`);
+  }
+  ctx.log(`funnel topics, routed to curator A: ${outcomes.join(', ')}`);
 
   // An author whose consents name the earlier wording, for the re-acceptance screen.
   const earlier = demoAccount('earlier_author');
@@ -527,7 +580,7 @@ async function seedFresh(ctx: SeedContext): Promise<{ code: string; hint: string
       },
     });
   });
-  return { code: open.code, hint: open.hint, expiresAt: open.expiresAt };
+  return { code: open.code, hint: open.hint, expiresAt: open.expiresAt, topics };
 }
 
 // --------------------------------------------------------------------------------------------------
@@ -727,72 +780,166 @@ async function joinAtEarlierWording(
 // Topics (slice 1.3)
 // --------------------------------------------------------------------------------------------------
 
+interface SeededTopic {
+  topicId: string;
+  publicId: string;
+  /** The topic's revision after the seed's last step on it. */
+  revision: number;
+  /** The routing proposal of the scoring step; null when the topic was held at stage New. */
+  proposal: ProposeRoutingResult | null;
+}
+
 /**
- * Submits each fictional proposal of DEMO_TOPICS as the author, through the intake module: the
- * submission (C1), the typed text (rule draft, language proposal, rule-chosen questions), an answer to
- * each question the spec answers, the rest skipped, and the confirmation that registers the topic. The
- * scoring job goes to a queue in memory; for a `scored` topic the seed then runs the job's step on the
- * worker role, as src/worker/jobs/scoring-score.ts does, and for a `new` topic it is held back (see the
- * file comment). Returns "<public ID> (<language>, <stage>)" per topic, for the log.
+ * Submits one fictional proposal as the author, through the intake module: the submission (C1), the
+ * typed text (rule draft, language proposal, rule-chosen questions), an answer to each question the spec
+ * answers, the rest skipped, and the confirmation that registers the topic. The scoring job goes to a
+ * queue in memory; for a `scored` topic the seed then runs the job's step on the worker role, as
+ * src/worker/jobs/scoring-score.ts does (assessManual, then the routing proposal, one transaction), and
+ * for a `new` topic it is held back (see the file comment).
  */
-async function seedTopics(ctx: SeedContext, author: Actor, companyId: string): Promise<string[]> {
-  const registered: string[] = [];
-  for (const spec of DEMO_TOPICS) {
-    const { submissionId } = await createSubmission(ctx.app, author, {
-      companyId,
-      inputLocale: spec.inputLocale,
-    });
-    const drafted = await submitTypedText(ctx.app, author, { submissionId, text: spec.text });
-    if (drafted.language !== spec.language) {
-      throw new Error(
-        `demo topic ${spec.key}: language ${drafted.language ?? 'none'}, expected ${spec.language}`,
-      );
-    }
-    let state = drafted.state;
-    if (state === 'awaiting_clarification') {
-      const asked = await getOwnSubmission(ctx.app, author, submissionId);
-      for (const question of asked.questions) {
-        const answer = spec.answers[question.field as keyof typeof spec.answers];
-        if (answer === undefined || question.answered) continue;
-        state = (
-          await answerQuestion(ctx.app, author, {
-            submissionId,
-            questionId: question.questionId,
-            text: answer,
-          })
-        ).state;
-      }
-      if (state === 'awaiting_clarification')
-        await markReadyForConfirmation(ctx.app, author, { submissionId });
-    }
-    const card = (await getOwnSubmission(ctx.app, author, submissionId)).card;
-    if (!card) throw new Error(`demo topic ${spec.key} has no card draft`);
-    const jobs = new InMemoryJobQueue();
-    const topic = await confirmSubmission(ctx.app, author, {
-      submissionId,
-      expectedRevision: card.revision,
-      jobs,
-    });
-    const scoring = (await jobs.dispatchAll(ctx.worker)).filter((job) => job.queue === 'scoring.score');
-    if (scoring.length !== 1) throw new Error(`demo topic ${spec.key}: ${scoring.length} scoring jobs`);
-    if (spec.stage === 'scored') {
-      for (const job of scoring) {
-        const payload = job.payload as JobPayload<'scoring.score'>;
-        const result = await ctx.worker.transaction().execute((tx) =>
-          assessManual(tx, {
-            topicId: payload.topic_id,
-            expectedRevision: payload.revision,
-            reason: 'settings_off',
-          }),
-        );
-        if (result.status !== 'assessed') {
-          throw new Error(`demo topic ${spec.key} was not scored (${JSON.stringify(result)})`);
-        }
-      }
-    }
-    registered.push(`${topic.publicId} (${spec.language}, ${spec.stage})`);
+async function seedTopic(
+  ctx: SeedContext,
+  author: Actor,
+  companyId: string,
+  spec: DemoTopicSpec,
+): Promise<SeededTopic> {
+  const { submissionId } = await createSubmission(ctx.app, author, {
+    companyId,
+    inputLocale: spec.inputLocale,
+  });
+  const drafted = await submitTypedText(ctx.app, author, { submissionId, text: spec.text });
+  if (drafted.language !== spec.language) {
+    throw new Error(
+      `demo topic ${spec.key}: language ${drafted.language ?? 'none'}, expected ${spec.language}`,
+    );
   }
-  return registered;
+  let state = drafted.state;
+  if (state === 'awaiting_clarification') {
+    const asked = await getOwnSubmission(ctx.app, author, submissionId);
+    for (const question of asked.questions) {
+      const answer = spec.answers[question.field as keyof typeof spec.answers];
+      if (answer === undefined || question.answered) continue;
+      state = (
+        await answerQuestion(ctx.app, author, {
+          submissionId,
+          questionId: question.questionId,
+          text: answer,
+        })
+      ).state;
+    }
+    if (state === 'awaiting_clarification') await markReadyForConfirmation(ctx.app, author, { submissionId });
+  }
+  const card = (await getOwnSubmission(ctx.app, author, submissionId)).card;
+  if (!card) throw new Error(`demo topic ${spec.key} has no card draft`);
+  const jobs = new InMemoryJobQueue();
+  const topic = await confirmSubmission(ctx.app, author, {
+    submissionId,
+    expectedRevision: card.revision,
+    jobs,
+  });
+  const scoring = (await jobs.dispatchAll(ctx.worker)).filter((job) => job.queue === 'scoring.score');
+  if (scoring.length !== 1) throw new Error(`demo topic ${spec.key}: ${scoring.length} scoring jobs`);
+  const seeded: SeededTopic = {
+    topicId: topic.topicId,
+    publicId: topic.publicId,
+    revision: 1,
+    proposal: null,
+  };
+  if (spec.stage === 'scored') {
+    const payload = scoring[0]?.payload as JobPayload<'scoring.score'>;
+    const { assessed, proposal } = await ctx.worker.transaction().execute(async (tx) => ({
+      assessed: await assessManual(tx, {
+        topicId: payload.topic_id,
+        expectedRevision: payload.revision,
+        reason: 'settings_off',
+      }),
+      proposal: await proposeRouting(tx, { topicId: payload.topic_id, matcher: prefill.matchDictionary }),
+    }));
+    if (assessed.status !== 'assessed') {
+      throw new Error(`demo topic ${spec.key} was not scored (${JSON.stringify(assessed)})`);
+    }
+    seeded.revision = assessed.revision;
+    seeded.proposal = proposal;
+  }
+  return seeded;
+}
+
+// --------------------------------------------------------------------------------------------------
+// The human funnel (slice 1.4)
+// --------------------------------------------------------------------------------------------------
+
+interface FunnelPeople {
+  protocolOffice: Actor;
+  curator: Actor;
+  /** Where the protocol office routes every funnel topic: the construction group's residential line. */
+  companyId: string;
+  businessLineId: string;
+  /** Rejection reason id by code. */
+  reasons: ReadonlyMap<string, string>;
+}
+
+/** What the decision form shows of a topic the seed scored: "Not AI-assessed", no score, no flags. */
+const NOT_AI_ASSESSED: AssessmentSeen = { mode: 'not_ai_assessed', scoreId: null, band: null, flags: [] };
+
+/**
+ * Routes the scored funnel topic to curator A as the protocol office (following the system's proposal
+ * when it names the same company, line and curator; writing the English title and summary for a card in
+ * another language), then acts as curator A: the conflict step (the parties are read and logged), the
+ * declaration, and the decision the spec's `outcome` names.
+ */
+async function seedFunnelOutcome(
+  ctx: SeedContext,
+  people: FunnelPeople,
+  topic: SeededTopic,
+  spec: DemoFunnelTopicSpec,
+): Promise<void> {
+  const app = ctx.app;
+  const curatorId = people.curator.userId;
+  const p = topic.proposal;
+  const follows =
+    p?.status === 'proposed' &&
+    p.companyId === people.companyId &&
+    p.businessLineId === people.businessLineId &&
+    p.curatorId === curatorId;
+  const routed = await confirmRouting(app, people.protocolOffice, {
+    topicId: topic.topicId,
+    expectedRevision: topic.revision,
+    companyId: people.companyId,
+    businessLineId: people.businessLineId,
+    curatorId,
+    proposalId: follows && p?.status === 'proposed' ? p.proposalId : null,
+    ...(spec.canonical ? { canonical: spec.canonical } : {}),
+  });
+  topic.revision = routed.revision;
+  if (spec.outcome === 'routed') return;
+
+  const curator = people.curator;
+  await getConflictParties(app, curator, topic.topicId);
+  const conflict = spec.outcome === 'conflict';
+  const declared = await declareConflict(app, curator, {
+    topicId: topic.topicId,
+    expectedRevision: topic.revision,
+    hasConflict: conflict,
+    relation: conflict ? 'family' : 'none',
+  });
+  if (conflict) return;
+  const declaration: DecisionDeclaration = { declarationId: declared.declarationId };
+  const common = {
+    topicId: topic.topicId,
+    expectedRevision: topic.revision,
+    declaration,
+    assessmentSeen: NOT_AI_ASSESSED,
+  };
+  const result =
+    spec.outcome === 'escalated'
+      ? await escalateTopic(app, curator, { ...common, comment: spec.comment ?? null })
+      : await decideTopic(app, curator, {
+          ...common,
+          kind: spec.outcome === 'taken' ? 'take' : spec.outcome === 'returned' ? 'rework' : 'reject',
+          reasonId: spec.reasonCode ? need(people.reasons, spec.reasonCode) : null,
+          comment: spec.comment ?? null,
+        });
+  topic.revision = result.revision;
 }
 
 /**
@@ -842,7 +989,7 @@ async function actorFor(ctx: SeedContext, userId: string, role: RoleCode): Promi
 // Helpers
 // --------------------------------------------------------------------------------------------------
 
-function need<K, V>(map: Map<K, V>, key: K): V {
+function need<K, V>(map: ReadonlyMap<K, V>, key: K): V {
   const value = map.get(key);
   if (value === undefined) throw new Error(`demo seed: ${String(key)} is not seeded`);
   return value;

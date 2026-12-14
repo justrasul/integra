@@ -1,0 +1,53 @@
+{
+  "topicTitle": "‏‮Topic‬‏",
+  "author": "‏‮Author‬‏",
+  "authorCompany": "‏‮Author''s‬‏ ‏‮company‬‏",
+  "title": "‏‮Decision‬‏",
+  "start": "‏‮Start‬‏ ‏‮a‬‏ ‏‮decision‬‏",
+  "startHint": "‏‮First‬‏ ‏‮you‬‏ ‏‮check‬‏ ‏‮the‬‏ ‏‮parties‬‏ ‏‮for‬‏ ‏‮a‬‏ ‏‮conflict‬‏ ‏‮of‬‏ ‏‮interest.‬‏ ‏‮That‬‏ ‏‮view‬‏ ‏‮is‬‏ ‏‮logged.‬‏",
+  "choose": "‏‮Choose‬‏ ‏‮a‬‏ ‏‮decision‬‏",
+  "kind": {
+    "take": "‏‮Take‬‏ ‏‮for‬‏ ‏‮review‬‏",
+    "rework": "‏‮Return‬‏ ‏‮for‬‏ ‏‮rework‬‏",
+    "reject": "‏‮Reject‬‏",
+    "escalate": "‏‮Escalate‬‏"
+  },
+  "takeHint": "‏‮The‬‏ ‏‮topic‬‏ ‏‮goes‬‏ ‏‮to‬‏ ‏‮department‬‏ ‏‮review.‬‏",
+  "comment": "‏‮Comment‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮author‬‏",
+  "commentHint": "‏‮The‬‏ ‏‮author‬‏ ‏‮reads‬‏ ‏‮this‬‏ ‏‮comment‬‏ ‏‮as‬‏ ‏‮you‬‏ ‏‮write‬‏ ‏‮it.‬‏",
+  "reason": "‏‮Rejection‬‏ ‏‮reason‬‏",
+  "reasonNone": "‏‮Choose‬‏ ‏‮a‬‏ ‏‮reason‬‏",
+  "reasonHint": "‏‮Only‬‏ ‏‮active‬‏ ‏‮reasons‬‏ ‏‮the‬‏ ‏‮author‬‏ ‏‮may‬‏ ‏‮see‬‏ ‏‮are‬‏ ‏‮listed.‬‏",
+  "draftLabel": "‏‮Draft‬‏ ‏‮—‬‏ ‏‮to‬‏ ‏‮be‬‏ ‏‮approved‬‏",
+  "noReasons": "‏‮No‬‏ ‏‮active‬‏ ‏‮rejection‬‏ ‏‮reason‬‏ ‏‮may‬‏ ‏‮be‬‏ ‏‮shown‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮author.‬‏ ‏‮Ask‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮to‬‏ ‏‮add‬‏ ‏‮one.‬‏",
+  "preview": "‏‮What‬‏ ‏‮the‬‏ ‏‮author‬‏ ‏‮will‬‏ ‏‮read‬‏",
+  "previewHint": "‏‮The‬‏ ‏‮author''s‬‏ ‏‮page‬‏ ‏‮shows‬‏ ‏‮exactly‬‏ ‏‮this,‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮card''s‬‏ ‏‮language.‬‏",
+  "escalateHint": "‏‮The‬‏ ‏‮topic‬‏ ‏‮goes‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮top‬‏ ‏‮executive,‬‏ ‏‮who‬‏ ‏‮decides.‬‏",
+  "escalateComment": "‏‮Comment‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮top‬‏ ‏‮executive‬‏",
+  "escalateCommentHint": "‏‮Optional.‬‏",
+  "saving": "‏‮Saving…‬‏",
+  "done": {
+    "take": "{id} ‏‮is‬‏ ‏‮taken‬‏ ‏‮for‬‏ ‏‮review.‬‏",
+    "rework": "{id} ‏‮is‬‏ ‏‮returned‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮author‬‏ ‏‮for‬‏ ‏‮rework.‬‏",
+    "reject": "{id} ‏‮is‬‏ ‏‮rejected.‬‏ ‏‮The‬‏ ‏‮author‬‏ ‏‮sees‬‏ ‏‮the‬‏ ‏‮reason‬‏ ‏‮and‬‏ ‏‮your‬‏ ‏‮comment.‬‏",
+    "escalate": "{id} ‏‮is‬‏ ‏‮escalated‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮top‬‏ ‏‮executive.‬‏"
+  },
+  "history": "‏‮Decisions‬‏",
+  "historyEmpty": "‏‮No‬‏ ‏‮decisions‬‏ ‏‮yet.‬‏",
+  "sourceAnswer": "‏‮Answer‬‏ ‏‮to‬‏ ‏‮a‬‏ ‏‮question‬‏",
+  "sourceTyped": "‏‮Typed‬‏ ‏‮text,‬‏ ‏‮part‬‏ {ordinal}",
+  "identity": {
+    "title": "‏‮Who‬‏ ‏‮wrote‬‏ ‏‮the‬‏ ‏‮topic‬‏",
+    "logged": "‏‮Your‬‏ ‏‮role‬‏ ‏‮may‬‏ ‏‮see‬‏ ‏‮who‬‏ ‏‮wrote‬‏ ‏‮the‬‏ ‏‮topic.‬‏ ‏‮This‬‏ ‏‮view‬‏ ‏‮is‬‏ ‏‮logged.‬‏",
+    "show": "‏‮Show‬‏ ‏‮who‬‏ ‏‮wrote‬‏ ‏‮it‬‏"
+  },
+  "logged": "‏‮Opening‬‏ ‏‮this‬‏ ‏‮topic‬‏ ‏‮is‬‏ ‏‮recorded‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮audit‬‏ ‏‮log.‬‏",
+  "back": "‏‮Back‬‏ ‏‮to‬‏ ‏‮decisions‬‏",
+  "queue": {
+    "title": "‏‮Decisions‬‏",
+    "subtitle": "‏‮Topics‬‏ ‏‮that‬‏ ‏‮wait‬‏ ‏‮for‬‏ ‏‮your‬‏ ‏‮decision.‬‏ ‏‮Escalated‬‏ ‏‮topics‬‏ ‏‮come‬‏ ‏‮first.‬‏",
+    "empty": "‏‮No‬‏ ‏‮topic‬‏ ‏‮waits‬‏ ‏‮for‬‏ ‏‮your‬‏ ‏‮decision.‬‏",
+    "open": "‏‮Open‬‏",
+    "logged": "‏‮Opening‬‏ ‏‮this‬‏ ‏‮list‬‏ ‏‮is‬‏ ‏‮recorded‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮audit‬‏ ‏‮log.‬‏"
+  }
+}

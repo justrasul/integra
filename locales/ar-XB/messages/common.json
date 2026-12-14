@@ -109,7 +109,8 @@
       "auditLog": "‏‮Who‬‏ ‏‮did‬‏ ‏‮what‬‏ ‏‮and‬‏ ‏‮when,‬‏ ‏‮with‬‏ ‏‮a‬‏ ‏‮check‬‏ ‏‮that‬‏ ‏‮nothing‬‏ ‏‮was‬‏ ‏‮changed‬‏ ‏‮afterwards.‬‏",
       "settings": "‏‮Thresholds,‬‏ ‏‮weights‬‏ ‏‮and‬‏ ‏‮deadlines.‬‏ ‏‮A‬‏ ‏‮change‬‏ ‏‮takes‬‏ ‏‮effect‬‏ ‏‮after‬‏ ‏‮a‬‏ ‏‮second‬‏ ‏‮person‬‏ ‏‮approves‬‏ ‏‮it.‬‏",
       "cabinet": "‏‮Your‬‏ ‏‮topics,‬‏ ‏‮their‬‏ ‏‮stages‬‏ ‏‮and‬‏ ‏‮the‬‏ ‏‮answers.‬‏",
-      "routing": "‏‮New‬‏ ‏‮topics‬‏ ‏‮that‬‏ ‏‮wait‬‏ ‏‮to‬‏ ‏‮be‬‏ ‏‮routed‬‏ ‏‮to‬‏ ‏‮a‬‏ ‏‮company.‬‏ ‏‮Read-only‬‏ ‏‮for‬‏ ‏‮now.‬‏"
+      "routing": "‏‮New‬‏ ‏‮topics‬‏ ‏‮that‬‏ ‏‮wait‬‏ ‏‮to‬‏ ‏‮be‬‏ ‏‮routed‬‏ ‏‮to‬‏ ‏‮a‬‏ ‏‮company.‬‏",
+      "decisions": "‏‮Topics‬‏ ‏‮that‬‏ ‏‮wait‬‏ ‏‮for‬‏ ‏‮your‬‏ ‏‮decision.‬‏"
     },
     "noTools": "‏‮Your‬‏ ‏‮role‬‏ ‏‮has‬‏ ‏‮no‬‏ ‏‮office‬‏ ‏‮tools‬‏ ‏‮yet.‬‏",
     "intakeNext": "‏‮Submitting‬‏ ‏‮topics‬‏ ‏‮by‬‏ ‏‮voice‬‏ ‏‮and‬‏ ‏‮files‬‏ ‏‮comes‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮next‬‏ ‏‮release.‬‏",

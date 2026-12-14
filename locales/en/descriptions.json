@@ -116,5 +116,17 @@
   "audit.actions.submission.sources_viewed": "Audit log label (read): the author opened the sources (their own text and answers) while checking the card before confirming.",
   "audit.subjects.content_text": "Audit log subject type: a stored text (a card field, a comment, a note).",
   "audit.subjects.conflict_declaration": "Audit log subject type: a declaration of conflict of interest on a topic.",
-  "audit.subjects.escalation": "Audit log subject type: a topic passed to the top executive for decision."
+  "audit.subjects.escalation": "Audit log subject type: a topic passed to the top executive for decision.",
+  "audit.actions.decision.queue_viewed": "Audit log label (reads): a curator or the top executive opened the list of topics waiting for their decision.",
+  "audit.subjects.decision_queue": "Audit log subject type: the list of topics waiting for a decision of a curator or the top executive.",
+  "decision.draftLabel": "Label beside the rejection-reason list: the reasons are a draft dictionary until the holding approves them. Keep the meaning \"draft, to be approved\".",
+  "conflict.identity.logged": "Heading above the author and sponsor names at the conflict-of-interest step. Must say both that the names are shown only for the conflict check and that the view is recorded in the log.",
+  "decision.preview": "Heading of the box that shows the curator exactly what the author will read after a rejection.",
+  "author.result.notChosen": "Shown in the author preview while the curator has not chosen a reason or written a comment yet; in the author's language.",
+  "routing.rule.curator.line_default": "Routing explanation: the proposed curator is the business line's default curator (dictionary setting).",
+  "routing.form.target": "The chosen company and business line, joined by a middle dot; both are dictionary names.",
+  "escalation.noDue": "No answer deadline is computed because no approved work calendar is in force yet (deadlines are counted in working days).",
+  "content.label.humanCanonical": "Label of the English title and summary that a person wrote for a card in another language (machine translation is off).",
+  "topic.log.actorNote": "Under the topic's audit log: only roles with the right to read the log see the acting person's ID; everyone else sees the role.",
+  "decision.authorCompany": "The company the author works for, on a staff screen. The curator sees the author only as a role and a company, never the person's name."
 }

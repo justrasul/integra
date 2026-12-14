@@ -164,6 +164,9 @@
     },
     "conflict": {
       "declared": "Заполнено заявление о конфликте интересов"
+    },
+    "decision": {
+      "queue_viewed": "Просмотрена очередь решений"
     }
   },
   "subjects": {
@@ -188,7 +191,8 @@
     "dsr_register": "Реестр запросов",
     "content_text": "Текст",
     "conflict_declaration": "Заявление о конфликте интересов",
-    "escalation": "Эскалация"
+    "escalation": "Эскалация",
+    "decision_queue": "Очередь решений"
   },
   "entries": {
     "title": "Записи",

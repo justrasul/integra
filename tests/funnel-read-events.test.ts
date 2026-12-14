@@ -5,9 +5,11 @@ import { getSubmissionSources, getTopicSources } from '../src/modules/intake';
 import {
   type AssessmentSeen,
   decideTopic,
+  escalateTopic,
   getConflictParties,
   getStaffTopic,
   getTopicAuthorIdentity,
+  listDecisionQueue,
 } from '../src/modules/pipeline';
 import { confirmRouting } from '../src/modules/routing';
 import { sql } from '../src/platform/db';
@@ -28,6 +30,8 @@ import { openSubmission, SAMPLE_CARD } from './topic-fixtures';
 //     (getSubmissionSources).
 //   - topic.sources_viewed for staff: the segment viewer now serves every staff reader of the topic
 //     (getTopicSources through topicReadAccess and tema.topic_visible_to_actor).
+//   - decision.queue_viewed: the decision queue (listDecisionQueue, part B), one list event per decider
+//     membership's company.
 // DB; runs here. All people, companies and texts are fictional.
 
 let t: TestDatabase;
@@ -257,6 +261,66 @@ describe('topic.sources_viewed: the segment viewer for every staff reader', () =
     await expect(getTopicSources(t.app, w.curatorB.actor, topicId)).rejects.toMatchObject({
       code: 'errors.not_found',
     });
+  });
+});
+
+describe('decision.queue_viewed: the decision queue', () => {
+  it('records one list event per decider company and returns only the topics a decision is open on', async () => {
+    const before = (await eventsOf(w.curatorA.id)).length;
+    const rows = await listDecisionQueue(t.app, w.curatorA.actor);
+    expect(rows.map((r) => [r.topicId, r.roles])).toEqual([[topicId, ['curator']]]);
+    expect((await eventsOf(w.curatorA.id)).slice(before)).toEqual([
+      {
+        subject_type: 'decision_queue',
+        subject_id: w.coA,
+        scope: 'list:subtree',
+        company_id: w.coA,
+        actor_role: 'curator',
+      },
+    ]);
+    // Another company's curator and the top executive (nothing escalated) get an empty list, logged.
+    expect(await listDecisionQueue(t.app, w.curatorB.actor)).toEqual([]);
+    expect(await listDecisionQueue(t.app, w.topExec.actor)).toEqual([]);
+    expect((await eventsOf(w.topExec.id)).at(-1)).toMatchObject({
+      subject_type: 'decision_queue',
+      scope: 'list:subtree',
+      actor_role: 'top_executive',
+    });
+    // No decider role, no queue.
+    await expect(listDecisionQueue(t.app, w.officeA.actor)).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('puts an escalated topic first for the top executive and drops it from the curator’s list', async () => {
+    const second = await scoredTopic(t, w.authorA, {
+      companyId: w.coA,
+      proposedCompanyId: w.coA,
+      fields: { ...SAMPLE_CARD, proposed_company_id: w.coA },
+    });
+    await confirmRouting(t.app, w.officeA.actor, {
+      topicId: second.topicId,
+      expectedRevision: 2,
+      companyId: w.coA,
+      businessLineId: w.lineA,
+      curatorId: w.curatorA.id,
+    });
+    await escalateTopic(t.app, w.curatorA.actor, {
+      topicId: second.topicId,
+      expectedRevision: 3,
+      declaration: { noConflict: true },
+      assessmentSeen: NOT_AI,
+    });
+    const executive = await listDecisionQueue(t.app, w.topExec.actor);
+    expect(executive.map((r) => [r.topicId, r.roles])).toEqual([[second.topicId, ['top_executive']]]);
+    expect(executive[0]?.escalation).toMatchObject({ dueAt: null });
+    const curator = await listDecisionQueue(t.app, w.curatorA.actor);
+    expect(curator.map((r) => r.topicId)).toEqual([topicId]);
+  });
+
+  it('returns nothing when the read event cannot be written', async () => {
+    const before = (await eventsOf(w.curatorA.id)).length;
+    await failReadEvents();
+    await expect(listDecisionQueue(t.app, w.curatorA.actor)).rejects.toThrow('read event refused');
+    expect(await eventsOf(w.curatorA.id)).toHaveLength(before);
   });
 });
 

@@ -76,6 +76,12 @@ export const READ_VIEWS = {
     view: 'list',
     writer: 'app',
   },
+  'decision.queue_viewed': {
+    label: 'decision.queue_viewed',
+    subjectType: 'decision_queue',
+    view: 'list',
+    writer: 'app',
+  },
 } as const satisfies Record<string, ReadViewSpec>;
 
 /** A view the application records with recordView. */

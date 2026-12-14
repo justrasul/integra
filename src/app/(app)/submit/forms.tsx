@@ -6,6 +6,7 @@ import { CARD_CURRENCIES } from '@/app/_lib/currencies';
 import { FieldError, FormMessage } from '@/components/FormMessage';
 import { SubmitButton } from '@/components/SubmitButton';
 import { useFormAction } from '@/components/useFormAction';
+import { resubmitAction } from '../cabinet/actions';
 import {
   answerQuestionAction,
   confirmAction,
@@ -265,27 +266,46 @@ export interface CardFormValues {
 const LONG_FIELDS = new Set(['summary', 'ask', 'author_brings']);
 const TEXT_FIELDS = ['title', 'summary', 'counterparty', 'ask', 'timeline_text', 'author_brings'] as const;
 
-/** The card's edit form: every editable field; the level cannot change and is not on the form. */
+/**
+ * The card's edit form: every editable field; the level cannot change and is not on the form. With
+ * `resubmit` (slice 1.4) the same form sends a returned topic's card again: `revision` is then the
+ * topic's revision and the button says so.
+ */
 export function CardForm({
   submissionId,
   revision,
   values,
   companies,
+  resubmit,
 }: {
   submissionId: string;
   revision: number;
   values: CardFormValues;
   companies: CompanyOption[];
+  resubmit?: { topicId: string; publicId: string; label: string; pendingLabel: string };
 }) {
   const t = useTranslations('intake.card');
   const tf = useTranslations('card.field');
-  const [state, onSubmit, pending] = useFormAction(editCardAction, IDLE, { announce: true });
+  const [state, onSubmit, pending] = useFormAction(resubmit ? resubmitAction : editCardAction, IDLE, {
+    announce: !resubmit,
+  });
   const fieldMessage = (name: string) => state.fields?.[name];
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate data-testid="card-form">
+    <form
+      onSubmit={onSubmit}
+      className="flex flex-col gap-4"
+      noValidate
+      data-testid={resubmit ? 'resubmit-form' : 'card-form'}
+    >
       <FormMessage state={state} testId="card-message" />
       <input type="hidden" name="submissionId" value={submissionId} />
       <input type="hidden" name="revision" value={revision} />
+      {resubmit ? (
+        <>
+          <input type="hidden" name="topicId" value={resubmit.topicId} />
+          <input type="hidden" name="publicId" value={resubmit.publicId} />
+        </>
+      ) : null}
       {TEXT_FIELDS.map((name) => (
         <div key={name} className="field">
           <label htmlFor={`card-edit-${name}`} className="label">
@@ -391,8 +411,12 @@ export function CardForm({
         />
         <FieldError id="card-edit-date-msg" message={fieldMessage('timeline_date')} />
       </div>
-      <SubmitButton pendingText={t('saving')} pending={pending} testId="card-save">
-        {t('save')}
+      <SubmitButton
+        pendingText={resubmit ? resubmit.pendingLabel : t('saving')}
+        pending={pending}
+        testId={resubmit ? 'resubmit-send' : 'card-save'}
+      >
+        {resubmit ? resubmit.label : t('save')}
       </SubmitButton>
     </form>
   );

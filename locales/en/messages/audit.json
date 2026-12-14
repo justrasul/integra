@@ -164,6 +164,9 @@
     },
     "conflict": {
       "declared": "Conflict of interest declaration made"
+    },
+    "decision": {
+      "queue_viewed": "Decision queue viewed"
     }
   },
   "subjects": {
@@ -188,7 +191,8 @@
     "dsr_register": "Register of requests",
     "content_text": "Text",
     "conflict_declaration": "Conflict of interest declaration",
-    "escalation": "Escalation"
+    "escalation": "Escalation",
+    "decision_queue": "Decision queue"
   },
   "entries": {
     "title": "Records",

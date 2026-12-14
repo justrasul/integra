@@ -4,5 +4,8 @@
     "ru": "‏‮Russian‬‏",
     "kk": "‏‮Kazakh‬‏",
     "other": "‏‮Other‬‏ ‏‮language‬‏ ‏‮(‬‏{code}‏‮)‬‏"
+  },
+  "label": {
+    "humanCanonical": "‏‮English,‬‏ ‏‮written‬‏ ‏‮by‬‏ ‏‮a‬‏ ‏‮person‬‏"
   }
 }

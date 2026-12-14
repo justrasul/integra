@@ -1,0 +1,29 @@
+{
+  "identity": {
+    "logged": "Shown for the conflict check — this view is logged"
+  },
+  "question": "Do you have a conflict of interest with these parties?",
+  "none": "No conflict",
+  "yes": "I have a conflict of interest",
+  "relation": "Relation",
+  "relationNone": "Choose the relation",
+  "relations": {
+    "financial": "Financial interest",
+    "family": "Family tie",
+    "employment": "Work tie",
+    "other": "Other"
+  },
+  "note": "Note",
+  "noteHint": "Optional. Stored with your declaration.",
+  "submit": "Declare",
+  "declaredNone": "You declared no conflict of interest for this version of the topic.",
+  "declaredConflict": "Your conflict of interest is recorded. Ask the protocol office to reroute the topic.",
+  "blocked": "You declared a conflict of interest on this topic, so you cannot decide on it. Ask the protocol office to reroute it.",
+  "party": "{party}: {name}, {company}",
+  "parties": {
+    "author": "Author",
+    "sponsor": "Sponsor"
+  },
+  "noCompany": "no company",
+  "noParties": "No parties to show."
+}

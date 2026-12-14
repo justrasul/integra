@@ -15,6 +15,7 @@ import {
   demoPassword,
   isDemo,
 } from '../src/modules/demo';
+import { DEMO_REJECTION_REASONS } from '../src/modules/demo/holding';
 import {
   cookieHeaders,
   formatSeedSummary,
@@ -24,7 +25,7 @@ import {
   seedDemo,
   seedRefusal,
 } from '../src/modules/demo/seed';
-import { DEMO_TOPICS } from '../src/modules/demo/topics';
+import { DEMO_FUNNEL_TOPICS, DEMO_TOPICS } from '../src/modules/demo/topics';
 import { TOPIC_ID_RE } from '../src/modules/pipeline';
 import { sql, withActor } from '../src/platform/db';
 import { resetEnvForTests } from '../src/platform/env';
@@ -101,7 +102,7 @@ describe('seed on a fresh database', () => {
       departments: 9,
       stages: 9,
       slas: 6,
-      rejectionReasons: 6,
+      rejectionReasons: 8,
       settingsVersions: 2,
       calendarVersions: 1,
       users: 9,
@@ -110,7 +111,7 @@ describe('seed on a fresh database', () => {
       memberships: 9,
       accessCodes: 3,
       openAccessCodes: 1,
-      topics: 4,
+      topics: 12,
     });
     expect(first.openAccessCode).toMatch(/^TEMA-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     expect(first.openAccessCodeHint).not.toBeNull();
@@ -126,8 +127,10 @@ describe('seed on a fresh database', () => {
       // Root company, settings v1, first protocol-office membership, the earlier author's consent
       // wording, completion marker.
       'system.seeded': 5,
-      // 5 companies, 9 business lines, 9 departments, 9 stages, 6 deadlines, 6 rejection reasons.
-      'dictionary.created': 44,
+      // 5 companies, 9 business lines, 9 departments, 9 stages, 6 deadlines, 8 rejection reasons.
+      'dictionary.created': 46,
+      // The retired rejection reason (slice 1.4).
+      'dictionary.deactivated': 1,
       // Two default curators and a department head.
       'dictionary.updated': 3,
       // 7 staff and 2 authors (the redemption logs the author's account).
@@ -146,17 +149,29 @@ describe('seed on a fresh database', () => {
       // executive approved the settings.
       'config.proposed': 2,
       'config.approved': 1,
-      // Four fictional topics through the intake module (slice 1.3): one rule draft each from the text,
-      // one more for each answer that fills a field (four asks and a company).
-      'submission.created': 4,
-      'submission.text_added': 4,
-      'card.drafted': 9,
-      'clarification.asked': 7,
-      'clarification.answered': 5,
-      'submission.ready_for_confirmation': 4,
-      'topic.registered': 4,
-      // Three scored by the scoring step as the system; one held back at stage New.
-      'topic.assessed': 3,
+      // Twelve fictional topics through the intake module (slice 1.3 four, slice 1.4 eight): one rule
+      // draft each from the text, one more for each answer that fills a field (twelve asks and a company).
+      'submission.created': 12,
+      'submission.text_added': 12,
+      'card.drafted': 25,
+      'clarification.asked': 15,
+      'clarification.answered': 13,
+      'submission.ready_for_confirmation': 12,
+      'topic.registered': 12,
+      // Eleven scored by the scoring step as the system; one held back at stage New. Each scored topic
+      // gets a routing proposal in the same step (slice 1.4).
+      'topic.assessed': 11,
+      'routing.proposed': 11,
+      // Slice 1.4: the protocol office routes the eight funnel topics to curator A, writing the English
+      // title and summary of the seven Russian cards (one entry per text); curator A declares on six (one
+      // with a conflict) and decides on five.
+      'topic.routed': 8,
+      'content.canonical_written': 14,
+      'conflict.declared': 6,
+      'topic.taken': 1,
+      'topic.returned': 2,
+      'topic.rejected': 1,
+      'topic.escalated': 1,
     });
     const bySystem = await t.owner
       .selectFrom('audit.entries')
@@ -164,7 +179,7 @@ describe('seed on a fresh database', () => {
       .where('actor_role', '=', 'system')
       .execute();
     expect(new Set(bySystem.map((e) => e.action))).toEqual(
-      new Set(['system.seeded', 'user.created', 'topic.assessed']),
+      new Set(['system.seeded', 'user.created', 'topic.assessed', 'routing.proposed']),
     );
     const withAddress = await sql<{ n: number }>`
       select count(*)::int as n from audit.entries where body like '%@%'`.execute(t.owner);
@@ -317,7 +332,7 @@ describe('seed on a fresh database', () => {
 });
 
 describe('the author topics (slice 1.3)', () => {
-  it('registers four fictional topics in three languages, three scored "Not AI-assessed" and one still New', async () => {
+  it('registers the fictional topics in three languages, all scored "Not AI-assessed" but one still New', async () => {
     const authorId = await userId('author@example.com');
     const topics = await sql<{
       public_id: string;
@@ -332,14 +347,19 @@ describe('the author topics (slice 1.3)', () => {
              t.author_id, t.confidentiality
         from tema.topics t join tema.stages s on s.id = t.stage_id
        order by t.public_id`.execute(t.owner);
-    expect(topics.rows).toHaveLength(DEMO_TOPICS.length);
+    const specs = [...DEMO_TOPICS, ...DEMO_FUNNEL_TOPICS];
+    expect(topics.rows).toHaveLength(specs.length);
     for (const row of topics.rows) {
       expect(row.public_id).toMatch(TOPIC_ID_RE);
       expect(row).toMatchObject({ author_id: authorId, confidentiality: 1 });
     }
-    // Registered in the order of DEMO_TOPICS, so the numbers follow it.
+    // Registered in the order of DEMO_TOPICS, then DEMO_FUNNEL_TOPICS, so the numbers follow it; the
+    // summary maps each spec key to its topic ID.
+    expect(topics.rows.map((r) => r.public_id)).toEqual(specs.map((spec) => first.topics[spec.key]));
     expect(
-      topics.rows.map((r) => [r.original_language, r.stage, r.assessment_mode, r.assessment_reason]),
+      topics.rows
+        .slice(0, DEMO_TOPICS.length)
+        .map((r) => [r.original_language, r.stage, r.assessment_mode, r.assessment_reason]),
     ).toEqual(
       DEMO_TOPICS.map((spec) =>
         spec.stage === 'scored'
@@ -347,6 +367,9 @@ describe('the author topics (slice 1.3)', () => {
           : [spec.language, 'new', 'pending', null],
       ),
     );
+    for (const row of topics.rows.slice(DEMO_TOPICS.length)) {
+      expect(row).toMatchObject({ assessment_mode: 'not_ai_assessed', assessment_reason: 'settings_off' });
+    }
     expect(new Set(topics.rows.map((r) => r.original_language))).toEqual(new Set(['kk', 'ru', 'en']));
     // The seed ran the scoring step itself; nothing waits in the outbox.
     const outbox = await sql<{ n: number }>`select count(*)::int as n from tema.job_outbox`.execute(t.owner);
@@ -367,12 +390,142 @@ describe('the author topics (slice 1.3)', () => {
       ['demo-roads', '2500000000', 'KZT'],
       ['demo-energy', '12000000', 'USD'],
       ['demo-energy', null, null],
+      // Slice 1.4: the construction group's funnel topics.
+      ['demo-construction', '600000000', 'KZT'],
+      ['demo-construction', '500000000', 'KZT'],
+      ['demo-construction', '1800000000', 'KZT'],
+      ['demo-construction', '300000000', 'KZT'],
+      ['demo-construction', '700000000', 'KZT'],
+      ['demo-construction', '200000000', 'KZT'],
+      ['demo-construction', '90000000000', 'KZT'],
+      ['demo-construction', '400000000', 'KZT'],
     ]);
-    expect(cards.rows.map((r) => r.fields.timeline_date ?? null)).toEqual([
+    expect(cards.rows.slice(0, 4).map((r) => r.fields.timeline_date ?? null)).toEqual([
       '2027-06-30',
       '2027-09-01',
       '2027-03-31',
       null,
+    ]);
+  });
+});
+
+describe('the human funnel (slice 1.4)', () => {
+  it('proposes a route for every scored topic, naming the line by keyword where the card mentions one', async () => {
+    const rows = await sql<{
+      public_id: string;
+      company: string;
+      line: string | null;
+      curator: string | null;
+      explanation: { rule_ids: string[]; line_via: string | null; candidates: number };
+    }>`
+      select t.public_id, c.code as company, l.code as line, u.email as curator, p.explanation
+        from tema.routing_proposals p
+        join tema.topics t on t.id = p.topic_id
+        join tema.companies c on c.id = p.proposed_company_id
+        left join tema.business_lines l on l.id = p.proposed_business_line_id
+        left join tema.users u on u.id = p.proposed_curator_id
+       order by t.public_id`.execute(t.owner);
+    const funnel = new Set(DEMO_FUNNEL_TOPICS.map((spec) => first.topics[spec.key]));
+    expect(rows.rows).toHaveLength(11);
+    for (const row of rows.rows.filter((r) => funnel.has(r.public_id))) {
+      expect(row).toMatchObject({
+        company: 'demo-construction',
+        line: 'residential',
+        curator: 'curator.a@example.com',
+      });
+      expect(row.explanation.rule_ids).toEqual([
+        'company.from_card',
+        'line.keyword',
+        'curator.single_candidate',
+      ]);
+    }
+  });
+
+  it('routes the funnel topics to curator A and leaves each where its spec says', async () => {
+    const rows = await sql<{
+      public_id: string;
+      stage: string;
+      state: string;
+      company: string;
+      curator: string | null;
+      routed: boolean;
+      escalated: boolean;
+    }>`
+      select t.public_id, s.code as stage, t.state, c.code as company, u.email as curator,
+             t.routed_at is not null as routed,
+             exists (select 1 from tema.escalations e
+                      where e.topic_id = t.id
+                        and not exists (select 1 from tema.escalation_resolutions r
+                                         where r.escalation_id = e.id)) as escalated
+        from tema.topics t
+        join tema.stages s on s.id = t.stage_id
+        join tema.companies c on c.id = t.company_id
+        left join tema.users u on u.id = t.curator_id`.execute(t.owner);
+    const byId = new Map(rows.rows.map((r) => [r.public_id, r]));
+    const expected: Record<string, { state: string; escalated: boolean }> = {
+      routed: { state: 'active', escalated: false },
+      taken: { state: 'active', escalated: false },
+      returned: { state: 'returned', escalated: false },
+      rejected: { state: 'rejected', escalated: false },
+      escalated: { state: 'active', escalated: true },
+      conflict: { state: 'active', escalated: false },
+    };
+    for (const spec of DEMO_FUNNEL_TOPICS) {
+      const row = byId.get(first.topics[spec.key] ?? '');
+      expect(row, spec.key).toMatchObject({
+        company: 'demo-construction',
+        curator: 'curator.a@example.com',
+        routed: true,
+        ...expected[spec.outcome],
+      });
+    }
+    // The other topics still wait in the routing queue, or at stage New.
+    for (const spec of DEMO_TOPICS) {
+      expect(byId.get(first.topics[spec.key] ?? '')?.routed, spec.key).toBe(false);
+    }
+  });
+
+  it('records the rejection with its dictionary reason and comment, and the declared conflict', async () => {
+    const rejected = DEMO_FUNNEL_TOPICS.find((spec) => spec.outcome === 'rejected');
+    const decision = await sql<{ kind: string; reason: string | null; comment: string | null }>`
+      select d.kind, r.code as reason, c.text as comment
+        from tema.decisions d
+        join tema.topics t on t.id = d.topic_id
+        left join tema.rejection_reasons r on r.id = d.rejection_reason_id
+        left join tema.content_texts c on c.id = d.comment_text_id
+       where t.public_id = ${first.topics[rejected?.key ?? ''] ?? ''}`.execute(t.owner);
+    expect(decision.rows).toEqual([
+      { kind: 'reject', reason: rejected?.reasonCode, comment: rejected?.comment },
+    ]);
+    const conflict = DEMO_FUNNEL_TOPICS.find((spec) => spec.outcome === 'conflict');
+    const declarations = await sql<{ has_conflict: boolean; relation: string }>`
+      select d.has_conflict, d.relation
+        from tema.conflict_declarations d join tema.topics t on t.id = d.topic_id
+       where t.public_id = ${first.topics[conflict?.key ?? ''] ?? ''}`.execute(t.owner);
+    expect(declarations.rows).toEqual([{ has_conflict: true, relation: 'family' }]);
+    // Curator A opened the conflict step (the parties, logged in the read lane) before each declaration.
+    const reads = await sql<{ n: number }>`
+      select count(*)::int as n from audit.read_events
+       where subject_type = 'topic' and scope like 'conflict_parties:%'`.execute(t.owner);
+    expect(reads.rows[0]?.n).toBe(6);
+  });
+
+  it('keeps one rejection reason hidden from authors and one retired, so the decision form offers neither', async () => {
+    const rows = await t.owner
+      .selectFrom('tema.rejection_reasons')
+      .select(['code', 'visible_to_author', 'active'])
+      .orderBy('sort_order')
+      .execute();
+    expect(rows).toEqual(
+      DEMO_REJECTION_REASONS.map((r) => ({
+        code: r.code,
+        visible_to_author: r.visibleToAuthor ?? true,
+        active: r.active ?? true,
+      })),
+    );
+    expect(rows.filter((r) => !r.visible_to_author || !r.active).map((r) => r.code)).toEqual([
+      'internal_security_review',
+      'budget_year_closed',
     ]);
   });
 });

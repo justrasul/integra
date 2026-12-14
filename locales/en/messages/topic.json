@@ -14,5 +14,25 @@
     "active": "Active",
     "returned": "Returned for rework",
     "rejected": "Rejected"
+  },
+  "log": {
+    "open": "Audit log",
+    "title": "Audit log",
+    "pageTitle": "Log of {id}",
+    "subtitle": "Entries about this topic, oldest first, with the check status of each chain.",
+    "decisions": "Decisions and changes",
+    "empty": "No entries.",
+    "chain": {
+      "verified": "Chain verified {date}",
+      "failed": "Chain check failed {date}",
+      "not_verified": "Chain not covered by the check of {date}",
+      "never": "Chain not checked yet"
+    },
+    "actorNote": "Roles that may read the log see who acted as an ID; others see the role only.",
+    "reads": "Reads",
+    "readsIntro": "Who opened the topic, its sources, the parties at the conflict step and this log.",
+    "readsEmpty": "No reads recorded.",
+    "logged": "Opening this log is recorded in the audit log.",
+    "back": "Back to the topic"
   }
 }

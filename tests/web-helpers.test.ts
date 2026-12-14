@@ -54,6 +54,7 @@ describe('navItems', () => {
   it('shows every entry, in menu order, when everything is allowed', () => {
     expect(navItems(() => true).map((i) => i.key)).toEqual([
       'home',
+      'decisions',
       'dictionaries',
       'accessCodes',
       'requests',

@@ -17,5 +17,6 @@
   "signedInAs": "‏‮Signed‬‏ ‏‮in‬‏ ‏‮as‬‏ {name}",
   "security": "‏‮Security‬‏",
   "cabinet": "‏‮My‬‏ ‏‮topics‬‏",
-  "routing": "‏‮Routing‬‏ ‏‮queue‬‏"
+  "routing": "‏‮Routing‬‏ ‏‮queue‬‏",
+  "decisions": "‏‮Decisions‬‏"
 }

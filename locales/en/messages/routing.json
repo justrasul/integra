@@ -1,6 +1,6 @@
 {
   "title": "Routing queue",
-  "subtitle": "Topics that wait for routing. The list is read-only: routing comes in the next release.",
+  "subtitle": "Topics that wait for routing. Open a topic to confirm the proposal or send it elsewhere.",
   "scope": "Queue of {company}",
   "queue": {
     "unassigned": "Unassigned"
@@ -8,5 +8,60 @@
   "empty": "No topics wait for routing.",
   "count": "{count, plural, one {# topic} other {# topics}}",
   "received": "Received {date}",
-  "logged": "Opening this queue is recorded in the audit log."
+  "logged": "Opening this queue is recorded in the audit log.",
+  "open": "Route",
+  "notScored": "Waits for the assessment step.",
+  "routed": "{id} is routed.",
+  "rerouted": "{id} is rerouted.",
+  "reroutingBadge": "Re-routing required",
+  "reroutingRequired": "Re-routing required: the author sent the topic again with another company.",
+  "proposal": {
+    "title": "System proposal",
+    "none": "None",
+    "why": "Why",
+    "candidates": "{count, plural, =0 {No curator can take it at its level} one {# curator can take it} other {# curators can take it}}",
+    "advice": "This is advice. You decide where the topic goes.",
+    "empty": "No proposal for this version of the topic. Choose the company, line and curator yourself."
+  },
+  "rule": {
+    "company": {
+      "from_card": "The card names this company."
+    },
+    "line": {
+      "name": "The line's name appears in the author's text.",
+      "keyword": "A keyword of the line appears in the author's text."
+    },
+    "curator": {
+      "single_candidate": "Only one curator can take the topic.",
+      "line_default": "This person is the line's default curator."
+    }
+  },
+  "form": {
+    "title": "Routing",
+    "rerouteTitle": "Rerouting",
+    "closed": "This topic cannot be routed now.",
+    "company": "Company",
+    "line": "Business line",
+    "lineNone": "No line",
+    "lineHint": "Without a curator, the curators of the line see the topic.",
+    "showCurators": "Show curators",
+    "where": "Where it goes",
+    "target": "{company} · {line}",
+    "department": "Department",
+    "departmentNone": "No department",
+    "curator": "Curator",
+    "curatorNone": "No curator: the line's curators see the topic",
+    "noCurators": "No curator of this company and line can take the topic at its level.",
+    "lineDefault": "Line default",
+    "unknownPerson": "Person not shown",
+    "canonicalIntro": "The card is not in English and machine translation is off. Write the English title and summary yourself.",
+    "canonicalTitle": "English title",
+    "canonicalSummary": "English summary",
+    "route": "Route",
+    "reroute": "Reroute",
+    "routing": "Routing…",
+    "logged": "Opening this topic and routing it are recorded in the audit log.",
+    "back": "Back to the queue",
+    "openTopic": "Open the topic"
+  }
 }

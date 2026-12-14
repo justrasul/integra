@@ -107,7 +107,19 @@ export interface StaffTopic {
   reroutingRequired: boolean;
   transitions: TopicTransitionView[];
   decisions: StaffDecisionView[];
+  /** The actor's own declaration for the current revision (the conflict step), or null. */
+  ownDeclaration: OwnDeclarationView | null;
+  /** The actor declared a conflict on this topic at any revision: every later decision is blocked (TK003). */
+  conflictDeclared: boolean;
   createdAt: Date;
+}
+
+/** The actor's own conflict declaration (tema.conflict_declarations): codes and IDs only. */
+export interface OwnDeclarationView {
+  declarationId: string;
+  revision: number;
+  hasConflict: boolean;
+  relation: 'none' | 'financial' | 'family' | 'employment' | 'other';
 }
 
 const DECIDER_ROLES: readonly DeciderRole[] = ['curator', 'top_executive'];
@@ -224,6 +236,15 @@ export async function getStaffTopic(db: Db, actor: Actor, topicId: string): Prom
           .where('id', '=', t.openEscalationId)
           .executeTakeFirst()
       : undefined;
+    const declarations = await tx
+      .selectFrom('tema.conflict_declarations')
+      .select(['id', 'topic_revision', 'has_conflict', 'relation'])
+      .where('topic_id', '=', t.topicId)
+      .where('user_id', '=', actor.userId)
+      .orderBy('created_at', 'desc')
+      .orderBy('id', 'desc')
+      .execute();
+    const own = declarations.find((d) => d.topic_revision === t.revision);
     const last = transitions.at(-1);
     return {
       topicId: t.topicId,
@@ -274,6 +295,15 @@ export async function getStaffTopic(db: Db, actor: Actor, topicId: string): Prom
           comment: c ? { textId: c.id, locale: c.locale, text: c.text } : null,
         };
       }),
+      ownDeclaration: own
+        ? {
+            declarationId: own.id,
+            revision: own.topic_revision,
+            hasConflict: own.has_conflict,
+            relation: own.relation as OwnDeclarationView['relation'],
+          }
+        : null,
+      conflictDeclared: declarations.some((d) => d.has_conflict),
       createdAt: t.createdAt,
     };
   });

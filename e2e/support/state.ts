@@ -50,6 +50,8 @@ export interface E2eState {
   companies: Record<string, string>;
   /** Department id by "<company code>/<department code>". */
   departments: Record<string, string>;
+  /** Seeded topic ID (T-YYYY-NNNNNN) by the key of its spec in src/modules/demo/topics.ts. */
+  topics: Record<string, string>;
 }
 
 let cached: E2eState | undefined;
@@ -75,6 +77,13 @@ export function account(key: AccountKey): E2eAccount {
 export function companyId(code: string): string {
   const id = readState().companies[code];
   if (!id) throw new Error(`company ${code} is not in the e2e state`);
+  return id;
+}
+
+/** The public ID of a seeded topic, by the key of its spec in src/modules/demo/topics.ts. */
+export function seededTopic(key: string): string {
+  const id = readState().topics[key];
+  if (!id) throw new Error(`seeded topic ${key} is not in the e2e state`);
   return id;
 }
 

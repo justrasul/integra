@@ -69,3 +69,24 @@ export const storedName = z
   .object({ en: z.string() })
   .catchall(z.string())
   .transform((n) => n as I18nName);
+
+/**
+ * Routing keywords per locale as entered (business lines, slice 1.4): the shape tema.is_i18n_keywords
+ * accepts — a locale code to at most 200 one-line keywords of 1 to 100 characters, blanks dropped.
+ */
+export const keywordsInput = z.record(
+  z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/),
+  z
+    .array(
+      z
+        .string()
+        .trim()
+        .max(100)
+        .regex(/^[^\r\n]*$/),
+    )
+    .max(200)
+    .transform((list) => list.filter((k) => k.length > 0)),
+);
+
+/** Routing keywords per locale as stored. */
+export const storedKeywords = z.record(z.string(), z.array(z.string()));

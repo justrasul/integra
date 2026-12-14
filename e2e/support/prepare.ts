@@ -10,8 +10,8 @@
 //    consent v3 spec, issued through the access module.
 // 4. Exports to .data/e2e/state.json (git-ignored): the open access code (printed once by the seed,
 //    only its hash is stored), each demo staff account's one-time-code key as an authenticator app
-//    holds it (checked against the demo helper currentTotp), the demo password and the ids of the
-//    fictional companies and departments.
+//    holds it (checked against the demo helper currentTotp), the demo password, the ids of the
+//    fictional companies and departments, and the seeded topics' IDs by spec key (slice 1.4).
 // 5. Verifies every audit chain with the independent verifier; the run fails if any chain is broken.
 //
 // Refused in production: the seed refuses NODE_ENV=production, and the database name is checked.
@@ -206,6 +206,7 @@ async function main(): Promise<void> {
       accounts: accounts as Record<AccountKey, E2eAccount>,
       companies,
       departments,
+      topics: summary.topics,
     };
     await mkdir(STATE_DIR, { recursive: true });
     await writeFile(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });

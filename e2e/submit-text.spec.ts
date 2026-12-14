@@ -169,9 +169,11 @@ test('an author submits typed text, confirms, and the topic reaches the cabinet 
         where t.public_id = $1 and e.subject_type = 'topic' order by e.id`,
       [publicId],
     );
+    // Since slice 1.4 the scoring job also proposes a routing: the card names a company of the holding.
     expect(entries.map((e) => [e.action, e.actor_role])).toEqual([
       ['topic.registered', 'author'],
       ['topic.assessed', 'system'],
+      ['routing.proposed', 'system'],
     ]);
     expect(entries[0]?.actor_id).toBe(author.userId);
     const views = await queryE2e<{ n: number }>(

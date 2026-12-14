@@ -6,10 +6,12 @@ import {
   durationUnit,
   hyphenCode,
   idInput,
+  keywordsInput,
   nameInput,
   positiveInt,
   roleCode,
   sortOrder,
+  storedKeywords,
   storedName,
   underscoreCode,
 } from './fields';
@@ -49,6 +51,8 @@ export interface BusinessLineEntry extends EntryBase {
   code: string;
   name: I18nName;
   defaultCuratorId: string | null;
+  /** Routing keywords per locale (slice 1.4): dictionary data the routing proposal matches. */
+  keywords: Record<string, string[]>;
 }
 
 export interface DepartmentEntry extends EntryBase {
@@ -103,6 +107,7 @@ const create = {
     code: hyphenCode,
     name: nameInput,
     defaultCuratorId: nullableId.default(null),
+    keywords: keywordsInput.default({}),
   }),
   department: z.strictObject({
     companyId: idInput,
@@ -135,7 +140,9 @@ const create = {
 // Codes, owning company, parent company and stage are permanent (also enforced by column grants).
 const update = {
   company: z.strictObject({ name: nameInput }).partial(),
-  business_line: z.strictObject({ name: nameInput, defaultCuratorId: nullableId }).partial(),
+  business_line: z
+    .strictObject({ name: nameInput, defaultCuratorId: nullableId, keywords: keywordsInput })
+    .partial(),
   department: z.strictObject({ name: nameInput, headUserId: nullableId }).partial(),
   rejection_reason: z.strictObject({ name: nameInput, visibleToAuthor: z.boolean(), sortOrder }).partial(),
   stage: z.strictObject({ name: nameInput, sortOrder, isTerminal: z.boolean() }).partial(),
@@ -211,6 +218,7 @@ export const KINDS: { readonly [K in DictionaryKind]: KindSpec } = {
       code: 'code',
       name: 'name_i18n',
       defaultCuratorId: 'default_curator_id',
+      keywords: 'keywords_i18n',
     },
     row: z.object({
       ...base,
@@ -218,6 +226,7 @@ export const KINDS: { readonly [K in DictionaryKind]: KindSpec } = {
       code: z.string(),
       name_i18n: storedName,
       default_curator_id: id.nullable(),
+      keywords_i18n: storedKeywords,
     }),
     create: create.business_line,
     update: update.business_line,

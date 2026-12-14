@@ -1,6 +1,8 @@
+import { effectiveRoles, ForbiddenError } from '@/modules/access/policy';
 import type { Actor } from '@/modules/access/types';
 import { type Db, sql, withActor } from '@/platform/db';
 import { DomainError } from '@/platform/errors';
+import { type READ_VIEWS, readViewOf } from './read-views';
 
 // A topic's log extract (docs/plans/stage-1.md slice 1.4 "Audit conventions"; §F.0.2 audit.log_viewed,
 // view `log`). audit.topic_extract (20261214231200_topic_extract.sql) decides everything in one
@@ -89,5 +91,61 @@ export async function getTopicLogExtract(
       if ((error as { code?: unknown }).code === 'TL002') throw new DomainError('errors.not_found');
       throw error;
     }
+  });
+}
+
+/** A read event about a topic or its submission, as the auditor role reads the reads lane. */
+export interface TopicReadEvent {
+  id: string;
+  at: Date;
+  /** The reader's user ID: the reads lane is the auditor role's (audit.read_events row-level security). */
+  actorId: string;
+  actorRole: string | null;
+  subjectType: string;
+  subjectId: string;
+  scope: string | null;
+  /** The registry view the event names (READ_VIEWS key), or null for none. */
+  view: keyof typeof READ_VIEWS | null;
+}
+
+/**
+ * The reads lane of a topic for the auditor role (slice 1.4, demo step 9): the read events whose subject
+ * is the topic or its submission, newest first. Row-level security returns only the companies where the
+ * actor holds the auditor role (read_events_app_read); the policy check here refuses anyone without an
+ * auditor role with a second factor. The screen calls it after the log extract, which records the
+ * audit.log_viewed event of the page. Errors: errors.not_found, ForbiddenError.
+ */
+export async function listTopicReadEvents(db: Db, actor: Actor, topicId: string): Promise<TopicReadEvent[]> {
+  if (typeof topicId !== 'string' || !UUID_RE.test(topicId)) throw new DomainError('errors.not_found');
+  if (!effectiveRoles(actor).some((r) => r.role === 'auditor')) throw new ForbiddenError('audit.read');
+  return withActor(db, { userId: actor.userId, requestId: actor.requestId }, async (tx) => {
+    const topic = await tx
+      .selectFrom('tema.topics')
+      .select(['id', 'submission_id'])
+      .where('id', '=', topicId)
+      .executeTakeFirst();
+    if (!topic) throw new DomainError('errors.not_found');
+    const rows = await tx
+      .selectFrom('audit.read_events')
+      .select(['id', 'at', 'actor_id', 'actor_role', 'subject_type', 'subject_id', 'scope'])
+      .where((eb) =>
+        eb.or([
+          eb.and([eb('subject_type', '=', 'topic'), eb('subject_id', '=', topic.id)]),
+          eb.and([eb('subject_type', '=', 'submission'), eb('subject_id', '=', topic.submission_id)]),
+        ]),
+      )
+      .orderBy('id', 'desc')
+      .limit(500)
+      .execute();
+    return rows.map((r) => ({
+      id: String(r.id),
+      at: r.at,
+      actorId: r.actor_id,
+      actorRole: r.actor_role,
+      subjectType: r.subject_type,
+      subjectId: r.subject_id,
+      scope: r.scope,
+      view: readViewOf(r.subject_type, r.scope),
+    }));
   });
 }

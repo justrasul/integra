@@ -56,7 +56,13 @@ export {
   recordView,
 } from './read-views';
 export { type RecordReadInput, recordRead, type SealedReadBatch, sealPendingReadBatches } from './reads';
-export { type ChainStatus, getTopicLogExtract, type TopicLogEntry } from './topic-extract';
+export {
+  type ChainStatus,
+  getTopicLogExtract,
+  listTopicReadEvents,
+  type TopicLogEntry,
+  type TopicReadEvent,
+} from './topic-extract';
 export { type VerifyNowOptions, type VerifyNowResult, verifyNow } from './verify';
 export {
   type AnchorRecord,

@@ -5,7 +5,8 @@ import type { RoleAction } from '@/modules/access';
 // again on the server, so hiding is a courtesy, not the control. The author's own entries (submit a
 // topic, their topics, privacy) are shown to people with the author role; everyone reaches Privacy from
 // the account menu as well. The routing queue is the protocol office's (slice 1.3): `topic.read` also
-// allows authors (their own topics), so the entry needs the protocol-office role as well.
+// allows authors (their own topics), so the entry needs the protocol-office role as well. The decision
+// queue (slice 1.4) is for the roles that decide (topic.decide: curators and the top executive).
 
 export type NavKey =
   | 'home'
@@ -13,6 +14,7 @@ export type NavKey =
   | 'cabinet'
   | 'privacy'
   | 'routing'
+  | 'decisions'
   | 'dictionaries'
   | 'accessCodes'
   | 'requests'
@@ -45,6 +47,7 @@ const NAV: readonly NavSpec[] = [
   { key: 'cabinet', href: '/cabinet', anyOf: [], author: true },
   { key: 'privacy', href: '/cabinet/privacy', anyOf: [], author: true },
   { key: 'routing', href: '/office/routing', anyOf: ['topic.read'], protocolOffice: true },
+  { key: 'decisions', href: '/topics', anyOf: ['topic.decide'] },
   { key: 'dictionaries', href: '/office/dictionaries', anyOf: ['dictionary.read'] },
   { key: 'accessCodes', href: '/office/codes', anyOf: ['access_code.list', 'access_code.issue'] },
   { key: 'requests', href: '/office/requests', anyOf: ['dsr.read'] },

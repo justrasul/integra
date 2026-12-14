@@ -25,12 +25,20 @@ export interface DemoCompany {
 export interface DemoUnit {
   code: string;
   name: I18nName;
+  /** Business lines only: routing keywords per locale (slice 1.4, whole words with soft endings). */
+  keywords?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** Root company. Company codes allow letters, digits and hyphens only (tema.companies CHECK). */
 export const DEMO_HOLDING_CODE = 'demo-holding';
 
-const unit = (code: string, en: string, ru: string, kk: string): DemoUnit => ({ code, name: { en, ru, kk } });
+const unit = (
+  code: string,
+  en: string,
+  ru: string,
+  kk: string,
+  keywords?: Readonly<Record<string, readonly string[]>>,
+): DemoUnit => ({ code, name: { en, ru, kk }, ...(keywords ? { keywords } : {}) });
 
 /** Parents come before their children. The holding has no business lines or departments of its own. */
 export const DEMO_COMPANIES: readonly DemoCompany[] = [
@@ -50,7 +58,12 @@ export const DEMO_COMPANIES: readonly DemoCompany[] = [
       kk: 'Құрылыс тобы (демо)',
     },
     businessLines: [
-      unit('residential', 'Residential construction', 'Жилищное строительство', 'Тұрғын үй құрылысы'),
+      // Routing keywords (slice 1.4): the routing proposal names this line when the card mentions them.
+      unit('residential', 'Residential construction', 'Жилищное строительство', 'Тұрғын үй құрылысы', {
+        en: ['residential block', 'flats'],
+        ru: ['жилой квартал', 'жилой дом'],
+        kk: ['тұрғын үй'],
+      }),
       unit('infrastructure', 'Infrastructure', 'Инфраструктура', 'Инфрақұрылым'),
     ],
     departments: [
@@ -80,7 +93,11 @@ export const DEMO_COMPANIES: readonly DemoCompany[] = [
       kk: 'Тау-кен металлургия тобы (демо)',
     },
     businessLines: [
-      unit('copper', 'Copper', 'Медь', 'Мыс'),
+      unit('copper', 'Copper', 'Медь', 'Мыс', {
+        en: ['concentrator', 'copper'],
+        ru: ['фабрика', 'медь'],
+        kk: ['фабрика', 'мыс'],
+      }),
       unit('ferroalloys', 'Ferroalloys', 'Ферросплавы', 'Ферроқорытпалар'),
     ],
     departments: [
@@ -226,11 +243,17 @@ export interface DemoRejectionReason {
   code: string;
   sortOrder: number;
   name: I18nName;
+  /** Default true. A reason hidden from authors is never offered on the decision form (slice 1.4). */
+  visibleToAuthor?: boolean;
+  /** Default true. The seed retires an inactive reason after creating it (dictionary.deactivated). */
+  active?: boolean;
 }
 
 /**
- * draft — to be approved. Holding-wide rejection reasons, all visible to the author (SEC-2), as
- * drafted on the decision screen of the UX concept (docs/UX.md screen 3, design/prototype).
+ * draft — to be approved. Holding-wide rejection reasons as drafted on the decision screen of the UX
+ * concept (docs/UX.md screen 3, design/prototype), all visible to the author (SEC-2). Slice 1.4 adds two
+ * that the decision form must not offer, so the demo and the end-to-end tests can show the filter: one
+ * hidden from authors and one retired.
  */
 export const DEMO_REJECTION_REASONS: readonly DemoRejectionReason[] = [
   {
@@ -278,6 +301,26 @@ export const DEMO_REJECTION_REASONS: readonly DemoRejectionReason[] = [
       ru: 'Конфликт интересов не снят',
       kk: 'Мүдделер қақтығысы шешілмеген',
     },
+  },
+  {
+    code: 'internal_security_review',
+    sortOrder: 70,
+    name: {
+      en: 'Internal security review (hidden from authors)',
+      ru: 'Внутренняя проверка безопасности (не видна автору)',
+      kk: 'Ішкі қауіпсіздік тексеруі (авторға көрінбейді)',
+    },
+    visibleToAuthor: false,
+  },
+  {
+    code: 'budget_year_closed',
+    sortOrder: 80,
+    name: {
+      en: 'Budget year closed (retired)',
+      ru: 'Бюджетный год закрыт (выведена из списка)',
+      kk: 'Бюджет жылы жабылды (тізімнен шығарылған)',
+    },
+    active: false,
   },
 ];
 

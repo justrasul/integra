@@ -15,7 +15,7 @@ export function toColumns(spec: KindSpec, data: Row): Row {
   for (const [field, value] of Object.entries(data)) {
     const column = spec.columns[field];
     if (!column) throw new Error(`${spec.kind}.${field} is not a column`);
-    out[column] = column === 'name_i18n' ? JSON.stringify(value) : value;
+    out[column] = column === 'name_i18n' || column === 'keywords_i18n' ? JSON.stringify(value) : value;
   }
   return out;
 }

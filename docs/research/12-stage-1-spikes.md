@@ -948,3 +948,43 @@ depends on the behaviours below of the code and database already in the reposito
   them editable).
 - Concurrency between two offices routing the same topic at once: the database's revision check (`TT025`)
   decides, and the loser gets `errors.conflict.stale_revision`; no concurrent run was tried here.
+
+## Slice 1.4, part B — screens, seed and end-to-end tests (2026-12-14)
+
+Part B adds the routing form, the decision queue, the staff topic view with the conflict step and the decision
+forms, the log extract, the author's result and resubmission, the seed's funnel topics and the end-to-end
+tests. No model is called. The plan marks no external fact of slice 1.4 *to verify*, and part B checked none at
+an external source; each behaviour below was seen here.
+
+### Checked here (build container, Node.js v26.15.0, Next.js 16.5.0, Playwright 1.65.2, Chromium from /opt/pw-browsers, PostgreSQL 18.7)
+
+| Fact | How it was checked | Result |
+|---|---|---|
+| A Russian keyword in its dictionary form finds the word in another case | A scratch probe ran `matchDictionary` over the demo text "…для двух фабрик." with the business-line keyword `фабрика`, then with `фабрика` and `фабрик` | The same match both times (`via: keyword`, `locale: ru`, characters 95 to 101): the matcher lets a final vowel change, so the seed keeps `фабрика` alone and the plan does not ask the office to write case forms |
+| The per-account sign-in limit counts every spec of one end-to-end run | The first full run signed the protocol office in 13 times | Two specs got HTTP 429 at the password step (`ACCESS_DEFAULTS.signInAccountRateLimit`, 10 in 15 minutes per e-mail address). With one signed-in page per account in the two funnel specs (`SignedInPages`, `e2e/support/ui.ts`) the office signs in 9 times and the run passes |
+| A development server started before `pnpm e2e:prepare` keeps the holding it loaded | Sign-in against a running `next dev` after the database was recreated | HTTP 500 at the TOTP step; after a restart of the server the same sign-in passes. Local runs restart the server after each prepare; `pnpm e2e` starts its own servers after the prepare |
+| The `en-XA` check catches a name built into a sentence | The `pseudo-locales` project of `e2e/human-funnel.spec.ts` on the decision queue and the staff view | The first run flagged the author's company and the canonical texts; the company is now its own row inside `<bdi>`, the canonical texts are marked user content, and names inside sentences are isolated (`isolate`, FSI/PDI) |
+| Badges keep within 360 px in the production build | `expectNoSidewaysScroll` (`e2e/support/intake.ts`) on the topic log at 360 px, `e2e/human-funnel.spec.ts` in the `app` project | The log's chain badge ("Chain not covered by the check of …") reached past the viewport; badges that hold a sentence now wrap (`whitespace-normal`) |
+
+### End-to-end run (here, 2026-12-14)
+
+`pnpm e2e:prepare`, then `pnpm e2e` (production build, development server and worker): 31 passed, 1 skipped,
+2.1 minutes, on the final tree; the run before it gave the same result. The skipped test is
+`e2e/cobrand.spec.ts` "a logo the server may not read…", which skips itself when run as root. The first full
+run had 27 passed and 4 failed: the chain badge's overflow, the two 429s above, and `e2e/submit-text.spec.ts`,
+which expected no `routing.proposed` entry in the log; a scored topic now gets one from the system, and the
+expectation lists it.
+
+### Corrections to earlier notes
+
+- Part A2's "Not verified" says part B makes the keywords editable. It does not: the dictionary store accepts
+  `keywords` and the seed sets them, but Office → Dictionaries has no keyword field yet (plan, slice 1.5 note).
+
+### Not verified
+
+- The Russian and Kazakh strings of the slice: written here, not yet reviewed by the holding.
+- Phones and browsers other than Chromium at a 360 px viewport.
+- Escalation due times on the screens with an approved work calendar: the seed's calendar is proposed, so the
+  seed's escalations show "no due time"; the due-time arithmetic is tested in part A2 only.
+- The `en-XA` check of this slice covers the decision queue and the staff topic view; the routing form, the log
+  extract and the author's result are checked in English only.

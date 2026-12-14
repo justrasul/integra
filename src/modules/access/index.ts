@@ -163,4 +163,4 @@ export { type AuthService, createAuthService, getAuthService, registerSessionPre
 export { ACCESS_DEFAULTS, ACCESS_LIMITS } from './settings';
 export { getSsoAdapter, type SsoAdapter, type SsoIdentity } from './sso';
 export { type Actor, type ActorRole, isStaff } from './types';
-export { getOwnConsents, type OwnConsents, setUserLocale } from './users';
+export { getOwnConsents, type OwnConsents, setUserLocale, staffDisplayNames } from './users';

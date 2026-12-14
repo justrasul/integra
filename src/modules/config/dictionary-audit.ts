@@ -7,7 +7,12 @@ import type { KindSpec } from './dictionary-kinds';
 // canonical JSON (RFC 8785), so rewriting what a rejection reason says, even together with its stored
 // revisions, no longer matches the anchored log (entry version 2 of dictionary.created and
 // dictionary.updated). The audit guard refuses keys named `code` or `name` (they usually mean access
-// codes and personal names), so the permanent dictionary code is recorded under `key`.
+// codes and personal names), so the permanent dictionary code is recorded under `key`. A business
+// line's routing keywords (slice 1.4) are localised text as well: they are bound the same way, as
+// `keywords_sha256`.
+
+/** Localised fields bound by hash instead of copied. */
+const HASHED: Readonly<Record<string, string>> = { name: 'label_sha256', keywords: 'keywords_sha256' };
 
 type JsonObject = { [key: string]: JsonValue };
 type Values = Record<string, unknown>;
@@ -43,7 +48,8 @@ export function labelHash(name: unknown): string {
 export function createdState(spec: KindSpec, entry: Values): JsonObject {
   const after: JsonObject = {};
   for (const field of Object.keys(spec.columns)) {
-    if (field === 'name') after.label_sha256 = labelHash(entry.name);
+    const hashed = HASHED[field];
+    if (hashed) after[hashed] = labelHash(entry[field]);
     else after[auditKey(spec, field)] = json(entry[field]);
   }
   after.active = json(entry.active);
@@ -53,8 +59,8 @@ export function createdState(spec: KindSpec, entry: Values): JsonObject {
 
 /** True if the field holds a different value in `patch` than in `current`. */
 export function differs(field: string, current: Values, patch: Values): boolean {
-  if (field === 'name') {
-    return canonicalize(current.name as JsonValue) !== canonicalize(patch.name as JsonValue);
+  if (HASHED[field]) {
+    return canonicalize(current[field] as JsonValue) !== canonicalize(patch[field] as JsonValue);
   }
   return current[field] !== patch[field];
 }
@@ -69,9 +75,10 @@ export function changeStates(
   const b: JsonObject = { revision: json(before.revision) };
   const a: JsonObject = { revision: json(after.revision) };
   for (const field of fields) {
-    if (field === 'name') {
-      b.label_sha256 = labelHash(before.name);
-      a.label_sha256 = labelHash(after.name);
+    const hashed = HASHED[field];
+    if (hashed) {
+      b[hashed] = labelHash(before[field]);
+      a[hashed] = labelHash(after[field]);
       continue;
     }
     const key = auditKey(spec, field);

@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { NextIntlClientProvider } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { languageMessage } from '@/app/_lib/content-language';
+import { minorToDecimalInput } from '@/app/_lib/intake-form';
 import { nameIn, shortId } from '@/app/_lib/names';
 import { hasAuthorRole } from '@/app/_lib/nav';
 import { requestFormat } from '@/app/_lib/request-format';
@@ -11,14 +13,16 @@ import { CardFieldList } from '@/components/CardFieldList';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
 import { ForbiddenError } from '@/modules/access';
+import { currencyMinorDigits, loadMessages } from '@/modules/i18n';
 import { getIntakeOptions, getTopicSources } from '@/modules/intake';
-import { getOwnTopic, listOwnTopics, type OwnTopic } from '@/modules/pipeline';
+import { type AuthorDecision, getOwnTopic, listOwnTopics, type OwnTopic } from '@/modules/pipeline';
 import { db } from '@/platform/db';
 import { isDomainError } from '@/platform/errors';
+import { CardForm } from '../../submit/forms';
 import { ASSESSMENT_BADGE, assessmentKey, reasonKey, stageKey, topicIdFromParam } from '../display';
 
 type Params = Promise<{ publicId: string }>;
-type Search = Promise<{ registered?: string; sources?: string }>;
+type Search = Promise<{ registered?: string; sources?: string; resubmitted?: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { publicId } = await params;
@@ -31,6 +35,25 @@ function asString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+function digitsOf(currency: string | null): number {
+  if (!currency) return 2;
+  try {
+    return currencyMinorDigits(currency);
+  } catch {
+    return 2;
+  }
+}
+
+/** The comment as the reader reads it: a version in the reader's language if there is one, else the original. */
+function commentFor(d: AuthorDecision, locale: string) {
+  const base = locale.split('-')[0];
+  return (
+    d.comments.find((c) => c.locale === locale || c.locale === base) ??
+    d.comments.find((c) => c.isOriginal) ??
+    null
+  );
+}
+
 /**
  * The author's own topic (slice 1.3): its ID, stage ("New", then "Scored" with "Not AI-assessed" once
  * the scoring job has run), the confirmed card in the author's own words, and its history. Opening it
@@ -41,7 +64,7 @@ function asString(value: unknown): string | null {
 export default async function TopicPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { publicId: raw } = await params;
   const publicId = topicIdFromParam(raw);
-  const { registered, sources: sourcesParam } = await searchParams;
+  const { registered, sources: sourcesParam, resubmitted } = await searchParams;
   const actor = await requirePageActor(publicId ? `/cabinet/${publicId}` : '/cabinet');
   if (!hasAuthorRole(actor)) return <Forbidden />;
   if (!publicId) notFound();
@@ -71,11 +94,23 @@ export default async function TopicPage({ params, searchParams }: { params: Para
   const reason = reasonKey(topic.assessmentReason);
   const language = languageMessage(topic.originalLanguage);
   const card = topic.card;
+  // The author's result: the decisions that reached them, newest first (slice 1.4). Never who decided.
+  const results = [...topic.decisions].reverse();
+  const latest = results[0];
+  const companyOptions = options.companies
+    .filter((c) => c.parentId !== null)
+    .map((c) => ({ id: c.companyId, name: nameIn(c.nameI18n, fmt.locale) }));
+  const currency = asString(card.currency);
 
   return (
-    <>
+    <NextIntlClientProvider messages={loadMessages(fmt.locale, ['common', 'errors', 'intake', 'card'])}>
       <PageHeader title={topic.publicId} subtitle={t('cabinet.topic.card')} />
       <div className="flex max-w-2xl flex-col gap-4" data-testid="topic-page">
+        {resubmitted === '1' ? (
+          <p className="notice notice-ok" role="status" data-testid="topic-resubmitted">
+            {t('author.result.resubmitted', { id: topic.publicId })}
+          </p>
+        ) : null}
         {registered === '1' ? (
           <p className="notice notice-ok" role="status" data-testid="topic-registered">
             {t('cabinet.topic.registered', { id: topic.publicId })}
@@ -125,6 +160,97 @@ export default async function TopicPage({ params, searchParams }: { params: Para
             </dd>
           </dl>
         </section>
+
+        {latest ? (
+          <section
+            className="card p-5"
+            aria-labelledby="topic-result-title"
+            data-testid="topic-result"
+            data-kind={latest.kind}
+          >
+            <h2 id="topic-result-title" className="text-lg font-bold">
+              {t('author.result.title')}
+            </h2>
+            <ol className="mt-3 flex flex-col gap-3">
+              {results.map((d) => {
+                const comment = commentFor(d, fmt.locale);
+                return (
+                  <li
+                    key={d.decisionId}
+                    className="flex flex-col gap-1 rounded-[12px] border border-line p-3"
+                    data-testid="topic-decision"
+                    data-kind={d.kind}
+                  >
+                    <span className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold" data-testid="topic-decision-outcome">
+                        {t(`author.result.kind.${d.kind}`)}
+                      </span>
+                      <time dateTime={d.decidedAt.toISOString()} className="hint">
+                        {fmt.dateTime(d.decidedAt)}
+                      </time>
+                    </span>
+                    {d.reasonNames ? (
+                      <p>
+                        <span className="text-muted">{t('author.result.reason')}</span>{' '}
+                        <bdi data-testid="topic-decision-reason">{nameIn(d.reasonNames, fmt.locale)}</bdi>
+                      </p>
+                    ) : null}
+                    {comment ? (
+                      <>
+                        <p className="text-muted">{t('author.result.comment')}</p>
+                        <p className="whitespace-pre-line break-words">
+                          <bdi
+                            data-user-content=""
+                            lang={comment.locale}
+                            dir="auto"
+                            data-testid="topic-decision-comment"
+                          >
+                            {comment.text}
+                          </bdi>
+                        </p>
+                      </>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+            <p className="hint mt-3">{t('author.result.note')}</p>
+          </section>
+        ) : null}
+
+        {topic.state === 'returned' ? (
+          <section className="card p-5" aria-labelledby="topic-resubmit-title" data-testid="topic-resubmit">
+            <h2 id="topic-resubmit-title" className="text-lg font-bold">
+              {t('author.result.resubmitTitle')}
+            </h2>
+            <p className="hint">{t('author.result.resubmitIntro')}</p>
+            <div className="mt-4">
+              <CardForm
+                submissionId={topic.submissionId}
+                revision={topic.revision}
+                companies={companyOptions}
+                resubmit={{
+                  topicId: topic.topicId,
+                  publicId: topic.publicId,
+                  label: t('author.result.resubmit'),
+                  pendingLabel: t('author.result.resubmitting'),
+                }}
+                values={{
+                  title: topic.texts.title ?? '',
+                  summary: topic.texts.summary ?? '',
+                  counterparty: topic.texts.counterparty ?? '',
+                  ask: topic.texts.ask ?? '',
+                  timeline_text: topic.texts.timeline ?? '',
+                  author_brings: topic.texts.author_brings ?? '',
+                  proposed_company_id: asString(card.proposed_company_id) ?? '',
+                  amount_minor: minorToDecimalInput(asString(card.amount_minor), digitsOf(currency)),
+                  currency: currency ?? '',
+                  timeline_date: asString(card.timeline_date) ?? '',
+                }}
+              />
+            </div>
+          </section>
+        ) : null}
 
         <section className="card p-5" aria-labelledby="topic-card-title" data-testid="topic-card">
           <h2 id="topic-card-title" className="text-lg font-bold">
@@ -244,6 +370,6 @@ export default async function TopicPage({ params, searchParams }: { params: Para
           </Link>
         </p>
       </div>
-    </>
+    </NextIntlClientProvider>
   );
 }

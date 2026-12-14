@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, type Response, test } from '@playwright/test';
+import { type Browser, expect, type Locator, type Page, type Response, test } from '@playwright/test';
 import { type AccountKey, account, readState } from './state';
 import { totp } from './totp';
 
@@ -40,6 +40,37 @@ async function authStep(
     test.info().annotations.push({ type: 'rate-limited', description: `${path}: waited ${seconds} s` });
     await page.waitForTimeout(seconds * 1000 + 500);
     await beforeRetry?.();
+  }
+}
+
+/**
+ * One signed-in page per account, for the specs that switch between people often. The sign-in limit
+ * per account (ACCESS_DEFAULTS.signInAccountRateLimit: 10 in 15 minutes) counts the sign-ins of every
+ * spec in a run, so an account in a pool signs in once. Close the pool when the spec ends
+ * (test.afterAll); a worker that restarts after a failure starts with an empty pool.
+ */
+export class SignedInPages {
+  private readonly pages = new Map<AccountKey, Page>();
+
+  constructor(private readonly viewport: { width: number; height: number }) {}
+
+  /** The account's page, signed in on first use, at `next`. */
+  async open(browser: Browser, key: AccountKey, next: string): Promise<Page> {
+    const open = this.pages.get(key);
+    if (open && !open.isClosed()) {
+      await open.goto(next);
+      return open;
+    }
+    const context = await browser.newContext({ viewport: this.viewport });
+    const page = await context.newPage();
+    await signIn(page, key, { next });
+    this.pages.set(key, page);
+    return page;
+  }
+
+  async close(): Promise<void> {
+    for (const page of this.pages.values()) await page.context().close();
+    this.pages.clear();
   }
 }
 

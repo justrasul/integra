@@ -64,3 +64,28 @@ export async function getOwnConsents(db: Db, actor: Actor): Promise<OwnConsents>
   };
   return { personalData: latest('personal_data'), aiProcessing: latest('ai_processing') };
 }
+
+/**
+ * The names of the given people as row-level security shows them to the actor (tema.users: the actor
+ * and the staff of the companies where the actor holds a staff role). A staff screen uses it where it
+ * offers a person to choose, as the routing form does with curators (slice 1.4); people the actor does
+ * not see are left out. A person's own data, never interface text.
+ */
+export async function staffDisplayNames(
+  db: Db,
+  actor: Actor,
+  userIds: readonly string[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds)].filter((id) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id),
+  );
+  if (ids.length === 0) return new Map();
+  return withActor(db, { userId: actor.userId, requestId: actor.requestId }, async (tx) => {
+    const rows = await tx
+      .selectFrom('tema.users')
+      .select(['id', 'display_name'])
+      .where('id', 'in', ids)
+      .execute();
+    return new Map(rows.map((r) => [r.id, r.display_name]));
+  });
+}

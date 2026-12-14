@@ -164,6 +164,9 @@
     },
     "conflict": {
       "declared": "Мүдделер қақтығысы туралы мәлімдеме толтырылды"
+    },
+    "decision": {
+      "queue_viewed": "Шешімдер кезегі қаралды"
     }
   },
   "subjects": {
@@ -188,7 +191,8 @@
     "dsr_register": "Сұраулар тізілімі",
     "content_text": "Мәтін",
     "conflict_declaration": "Мүдделер қақтығысы туралы мәлімдеме",
-    "escalation": "Эскалация"
+    "escalation": "Эскалация",
+    "decision_queue": "Шешімдер кезегі"
   },
   "entries": {
     "title": "Жазбалар",

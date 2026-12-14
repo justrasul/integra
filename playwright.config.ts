@@ -79,8 +79,9 @@ export default defineConfig({
     },
     {
       name: 'pseudo-locales',
-      // The layout smoke test, and the tests of other specs tagged @pseudo-locale (submit-text).
-      testMatch: [/rtl-smoke\.spec\.ts$/, /submit-text\.spec\.ts$/],
+      // The layout smoke test, and the tests of other specs tagged @pseudo-locale (submit-text,
+      // human-funnel).
+      testMatch: [/rtl-smoke\.spec\.ts$/, /submit-text\.spec\.ts$/, /human-funnel\.spec\.ts$/],
       grep: [PSEUDO_TAG, /rtl-smoke\.spec\.ts/],
       // The development server compiles each route on its first request.
       timeout: 240_000,

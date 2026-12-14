@@ -13,7 +13,7 @@ import { dictionaries } from '@/modules/config';
 import { listRoutingQueue, type RoutingQueue, routingQueueCompanies } from '@/modules/pipeline';
 import { db } from '@/platform/db';
 
-type Search = Promise<{ company?: string }>;
+type Search = Promise<{ company?: string; routed?: string; action?: string }>;
 
 const allowed = (actor: Actor) => routingQueueCompanies(actor).length > 0;
 
@@ -22,16 +22,18 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * The read-only routing queue of the protocol office (slice 1.3; routing itself is slice 1.4): the
- * topics not routed yet, grouped by queue code — `unassigned` while a topic names no company, else the
- * proposed company — rendered from the catalog and the company dictionary. No action. Opening it records
+ * The routing queue of the protocol office (slice 1.3; routing from slice 1.4): the topics not routed
+ * yet, grouped by queue code — `unassigned` while a topic names no company, else the proposed company —
+ * rendered from the catalog and the company dictionary. Each topic opens the routing form; a topic
+ * resubmitted with another company is marked "Re-routing required". Opening it records
  * routing.queue_viewed (listRoutingQueue) before anything is shown.
  */
 export default async function RoutingQueuePage({ searchParams }: { searchParams: Search }) {
   const actor = await requirePageActor('/office/routing');
   const scopes = routingQueueCompanies(actor);
   if (scopes.length === 0) return <Forbidden />;
-  const { company } = await searchParams;
+  const { company, routed, action } = await searchParams;
+  const routedId = routed && /^T-\d{4}-\d{6}$/.test(routed) ? routed : null;
   const companyId = company && scopes.includes(company) ? company : (scopes[0] as string);
 
   let queue: RoutingQueue;
@@ -67,6 +69,11 @@ export default async function RoutingQueuePage({ searchParams }: { searchParams:
               </Link>
             ))}
           </nav>
+        ) : null}
+        {routedId ? (
+          <p className="notice notice-ok" role="status" data-testid="routing-done">
+            {t(action === 'reroute' ? 'routing.rerouted' : 'routing.routed', { id: routedId })}
+          </p>
         ) : null}
         <p className="font-semibold" data-testid="routing-scope">
           {t('routing.scope', { company: nameOf(companyId) })}
@@ -104,6 +111,7 @@ export default async function RoutingQueuePage({ searchParams }: { searchParams:
                       className="flex flex-col gap-1 rounded-[12px] border border-line p-3"
                       data-testid="routing-topic"
                       data-public-id={topic.publicId}
+                      data-rerouting={topic.reroutingRequired ? 'true' : 'false'}
                     >
                       <span className="flex flex-wrap items-center justify-between gap-2">
                         <span className="mono font-semibold">{topic.publicId}</span>
@@ -134,7 +142,26 @@ export default async function RoutingQueuePage({ searchParams }: { searchParams:
                               : 'common.confidentiality.c1',
                           )}
                         </span>
+                        {topic.reroutingRequired ? (
+                          <span
+                            className="badge badge-warn whitespace-normal"
+                            data-testid="routing-topic-rerouting"
+                          >
+                            {t('routing.reroutingBadge')}
+                          </span>
+                        ) : null}
                       </span>
+                      {topic.stage === 'scored' ? (
+                        <Link
+                          href={`/office/routing/${encodeURIComponent(topic.publicId)}`}
+                          className="btn btn-primary btn-sm self-start"
+                          data-testid="routing-open"
+                        >
+                          {t('routing.open')}
+                        </Link>
+                      ) : (
+                        <span className="hint">{t('routing.notScored')}</span>
+                      )}
                     </li>
                   );
                 })}

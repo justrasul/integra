@@ -13,6 +13,7 @@ export function SubmitButton({
   name,
   value,
   pending: pendingProp,
+  disabled = false,
 }: {
   children: ReactNode;
   pendingText: string;
@@ -23,6 +24,8 @@ export function SubmitButton({
   value?: string;
   /** For forms that dispatch from onSubmit (useFormAction): the action's pending state. */
   pending?: boolean;
+  /** Not ready yet (for example a reject form without a reason and a comment). */
+  disabled?: boolean;
 }) {
   const status = useFormStatus();
   const pending = pendingProp ?? status.pending;
@@ -31,8 +34,8 @@ export function SubmitButton({
       type="submit"
       name={name}
       value={value}
-      disabled={pending}
-      aria-disabled={pending}
+      disabled={pending || disabled}
+      aria-disabled={pending || disabled}
       data-testid={testId}
       className={`btn btn-${variant} ${className}`}
     >
