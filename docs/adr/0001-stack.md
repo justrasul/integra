@@ -60,3 +60,29 @@ AGPL, SSPL and source-available licences in our code path; update bot with human
 
 MinIO, Redis 8 and later, Inngest server, self-hosted Sentry, PyMuPDF, Surya/Marker, MinerU, the
 archived WhatsApp SDK, Auth.js (maintenance only), Prisma (release candidate published as latest).
+
+## Amendment (Stage 1, slice 1.1)
+
+Decided while building slice 1.1 on 2026-12-13 and changed by its review on 2026-12-14
+(`docs/plans/stage-1.md` §B "Job outbox", §E.1, §E.2). The choice of pg-boss stands; how jobs reach it changes.
+
+- **Pipeline jobs go through an outbox.** Code that enqueues a pipeline job, in the web application or in a
+  worker handler, inserts a row into `tema.job_outbox` in the transaction of the state change that causes it
+  (`OutboxJobQueue` in `src/platform/jobs.ts`); a rollback removes the job with the change. The table's
+  CHECKs admit IDs, hashes, integer revisions and a trigger code only, a singleton key derived from the
+  payload, and a start no later than 24 hours after the row was written
+  (`20261213110000_worker_role.sql`, `20261213140000_outbox_hardening.sql`).
+- **One dispatcher hands each row to pg-boss exactly once** (`src/worker/dispatcher.ts`): in one transaction
+  it locks undispatched rows, calls pg-boss `send` with `{ db }` set to that transaction, and marks the rows.
+  It and the audit scheduling in `src/worker/worker.ts` are the only callers of pg-boss `send`
+  (`tests/job-enqueue-boundary.test.ts`, which resolves the calls with the TypeScript checker).
+- **A sixth database role, `tema_queue`, owns schema `pgboss`** and runs pg-boss and the dispatcher in the
+  worker process, and nothing else (`20261213160000_queue_role.sql`). Neither `tema_worker` (the pipeline
+  handlers, `20261213110000_worker_role.sql`) nor `tema_app` (the web application and the two audit jobs)
+  has any privilege on schema `pgboss`; `tema_app` may only insert into the outbox. This departs from the
+  plan as approved, which ran the dispatcher as `tema_app` and left the pg-boss tables owned by it: any
+  web-application session could then insert a job straight into pg-boss, past the outbox CHECKs. The
+  migration drops and recreates schema `pgboss`, losing only pg-boss's own queues, schedules and history
+  (its header states what is dropped and why).
+- The worker holds three database handles: `tema_queue` for pg-boss and the dispatcher, `tema_app` for the
+  audit jobs, `tema_worker` for the pipeline handlers (`src/worker/worker.ts`).

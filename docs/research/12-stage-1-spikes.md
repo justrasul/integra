@@ -236,6 +236,91 @@ was checked here, in tests, on 2026-12-13 (Node.js 26.15.0, Zod 4, next-intl 4, 
   so until a second person approves a version. The plan's §L item 30 lists the technical limits for the
   owner. Approval by the top executive in the demo is a demo step, not the owner's decision.
 - **The foreign-path lock is a code constant.** `foreignPathLocked()` returns true until slice 1.7 adds the
-  evaluation runs and the production gate; there is no database rule behind it yet.
+  evaluation runs and the production gate; there is no database rule behind it yet. *(Superseded on
+  2026-12-14: the database rule exists now, `tema.foreign_path_gate_open()`; see "Review fixes of slice 1.1".)*
 - **Kazakh and Russian wording** of the new catalog keys is a machine draft (both locales are
   `machine-draft`); a native reviewer has not read it.
+
+## Review fixes of slice 1.1 (2026-12-14)
+
+Each defect of the review was reproduced before it was changed; the reproductions ran against scratch
+databases on the local PostgreSQL 18.7 and are summarised here with what now holds.
+
+### Checked here (build container, PostgreSQL 18.7, Node 26, pg 8.23.1, dbmate 2.38.2)
+
+- **Outbox race.** With `dispatched_at = now()`, a row enqueued by a transaction that began after the
+  dispatcher's `BEGIN` and committed before its scan was refused by the CHECK `dispatched_at >= created_at`
+  (23514), rolling back the batch. With `clock_timestamp()` at the update (`20261213140000_outbox_hardening.sql`)
+  the same interleaving marks the row. `tests/job-outbox.test.ts`, "began after the dispatch transaction".
+- **Actor-less appends (DL-F05), non-canonical bodies (DL-F06), the worker's bodies.** Before the writer
+  rules: as `tema_app` without an actor an entry naming the top executive on another chain was accepted, as
+  `tema_auth` a `config.approved` entry, as `tema_worker` a `topic.decided` entry, an unknown entry version
+  and a 1 MB transcript in `after`; a non-canonical body from each of the three roles. After
+  `20261213150000_audit_writer_rules.sql`: each refused (42501 or 22023). `tests/audit-writer-rules.test.ts`.
+- **pg-boss as the web role.** Before: `tema_app` had USAGE and CREATE on schema `pgboss`, could create a
+  table there and mark an outbox row dispatched without sending it. After `20261213160000_queue_role.sql`:
+  no privilege, both refused; the pg-boss tables are owned by `tema_queue`. `tests/worker-policies.test.ts`,
+  `tests/worker.test.ts`.
+- **The foreign path in the database.** An owner-inserted, approved holding-wide settings version with the
+  foreign path on made `tema.ai_switches()` report it on; after `20261213170000_foreign_path_gate.sql` it
+  reads false. `tests/settings-v1-guards.test.ts`.
+- **Verifier across the review migrations.** A scratch database at the migrations of `d0f516d` had a
+  witnessed checkpoint taken by the worker; after `20261213140000` to `20261213180000`, the worker's
+  verification job (with the witness directory) reported no problems: 113 entries, 6 chains, 2 checkpoints,
+  2 witness files.
+- **Health route.** With a lock held on the version table and 12 probes, the old route wrote 12 warning lines,
+  left 10 application connections waiting and blocked an ordinary application query. With its own pool
+  (one connection, `statement_timeout` 2 s, one query in flight), a 1 s result cache and a log line only on
+  a change of state: 1 warning line, at most 1 waiting connection, and the application query answered in
+  6 ms. pg 8.23.1 applies the pool option `statement_timeout: 2000` per connection (`SHOW statement_timeout`
+  gives `2s`). `tests/health.test.ts`.
+- **Waiting sessions are counted through `pg_locks`.** Seen as `tema_owner`, the wait columns of
+  `pg_stat_activity` for sessions of other roles were empty, so the tests count ungranted locks instead.
+- **dbmate reads `DATABASE_URL` from its environment** (2.38.2): every `pnpm test` run migrates its
+  template database through `migrate()`, which now passes the owner URL only there (SEC-F09). A stand-in
+  `dbmate` that records its arguments showed the password on the command line before the change and not
+  after.
+- **Policy fail-closed.** Before: `can(curator, 'access_code.revoke', {})` and `can(curator, 'user.read', {})`
+  were true (company not looked up), and so was the owner-only revoke with no `ownerId`. After: false.
+  `tests/access-policy-stage1.test.ts`.
+- **Enqueue boundary.** The regular-expression scan flagged `jobs.send(` on the outbox queue and missed an
+  aliased pg-boss `insert`. The test now resolves each call with the TypeScript 6.0.3 checker and reports
+  only those whose declaration is in pg-boss. `tests/job-enqueue-boundary.test.ts` with two fixtures.
+- **Path filter.** The old inline filter, after a cancelled run on `c1` and a docs-only push `c2`, printed
+  "heavy jobs: false". `scripts/ci/heavy-jobs.sh` takes the base from the newest run whose `e2e` and
+  `compose-smoke` jobs both succeeded and gives `true` there. `tests/ci-heavy-jobs.test.ts`, against a fake
+  API and a local repository.
+
+### On GitHub
+
+- **Collation.** CI run 49207295555: the PostgreSQL service sorted `auth.signed_in` before
+  `auth.sign_in_failed`; the local cluster sorts them bytewise. A test that compares ordered text now
+  orders with `collate "C"`.
+- **The path filter on the runner.** CI run 49207957141 (commit `608aa69`): the job, with `actions: read`
+  and the workflow token, listed the runs of `ci.yml` on the branch, found the base `d0f516d` proven by run
+  49152274978, fetched it by its SHA with depth 1, and printed "heavy jobs: true (more than documentation
+  changed since …)". So `jq` is on the runner, the token may read Actions, and GitHub serves a base commit
+  fetched by its SHA (§M item 15 of the plan).
+
+### GitHub documentation (read 2026-12-14)
+
+- [List workflow runs for a workflow](https://docs.github.com/en/rest/actions/workflow-runs?apiVersion=2022-11-28#list-workflow-runs-for-a-workflow):
+  `workflow_id` takes the ID or the workflow file name; `branch` and `status` (`completed` among the values)
+  filter; anyone with read access to the repository may call it. The order of the results is not stated, so
+  the script sorts by `created_at` itself.
+- [List jobs for a workflow run](https://docs.github.com/en/rest/actions/workflow-jobs?apiVersion=2022-11-28#list-jobs-for-a-workflow-run):
+  `filter=latest` (the default) returns the jobs of the most recent attempt; each job has `name` and
+  `conclusion` (`success`, `failure`, `cancelled`, `skipped`, … or null).
+- [Workflow syntax, `permissions`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax):
+  `actions` is the scope for working with GitHub Actions; once any permission is given, the others are
+  `none`; job-level permissions are applied after the workflow level. The same page: "Scheduled workflows
+  run on the latest commit on the default branch" (§M item 15, first point).
+
+### Not verified
+
+- **A second reviewer** for `20261213110000_worker_role.sql` and `20261213150000_audit_writer_rules.sql`, as
+  the `audit-log` skill asks: none has reviewed them (ADR 0007).
+- **The health pool under a real outage** (database host down, not a held lock): only the lock case and a
+  wrong configuration were run.
+- **The path filter on a pull request** from this repository: only `push` events ran on GitHub.
+

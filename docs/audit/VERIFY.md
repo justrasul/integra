@@ -11,7 +11,7 @@ provided a checkpoint and an independent witness exist from before the change.
 pnpm audit:checkpoint                       # seal pending views, anchor every chain, write the witness
 pnpm audit:verify                           # verify the whole log (DATABASE_AUDITOR_URL)
 pnpm audit:verify --witness-dir .data/witness
-pnpm audit:verify --url postgres://tema_auditor:...@replica:5432/tema --json
+DATABASE_AUDITOR_URL=postgres://tema_auditor:...@replica:5432/tema pnpm audit:verify --json
 pnpm audit:verify --company <uuid> --company <uuid>   # only these chains and read batches
 pnpm audit:verify --max-anchor-age-hours 26  # also fail when the newest checkpoint is older than 26 h
 ```
@@ -22,7 +22,9 @@ pnpm audit:verify --max-anchor-age-hours 26  # also fail when the newest checkpo
 | `audit:verify` | `--url`, or `DATABASE_AUDITOR_URL` (read-only auditor role) | nothing |
 
 `audit:verify` reads `.env.local` and then `.env` only when `--url` is not given; variables already
-set in the shell take precedence. Exit codes: **0** everything verified, **1** at least one problem
+set in the shell take precedence. Give the connection in `DATABASE_AUDITOR_URL`, as above, or in an env
+file readable only by the auditor: a password in `--url` is visible in the process list and stays in the
+shell history (security check SEC-F09). Use `--url` only for a connection string that carries no password. Exit codes: **0** everything verified, **1** at least one problem
 found, **2** the check could not run (bad arguments, no connection). The human report ends with
 `RESULT: VERIFIED` or `RESULT: FAILED, N problem(s)`; `--json` prints the full report.
 

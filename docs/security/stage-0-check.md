@@ -238,7 +238,9 @@ text is the probes' own output.
 ## Findings
 
 All 63 findings. Status of every finding: reported with evidence, not reproduced by a second pass; reproduction is
-the first step of the fix. None is fixed in the tree that was checked.
+the first step of the fix. None is fixed in the tree that was checked. *Updated 2026-12-14:* findings fixed in
+passing in Stage 1 slice 1.1 (owner decision of 2026-12-13: fix a finding when its code is changed) carry a
+**Fixed** line under their details, with the reproduction and the test.
 
 | Id | Severity | Title | Status |
 |---|---|---|---|
@@ -246,13 +248,13 @@ the first step of the fix. None is fixed in the tree that was checked.
 | SC-F01 | medium | The pnpm checksum pin covers only a small wrapper; the native pnpm binary that actually runs every install is fetched without a pinned checksum | reported, not reproduced |
 | SC-F04 | medium | Continuous dependency monitoring from the policy is not built yet: no scheduled advisory check, no OSV scanner in CI, no image scan, no update bot | reported, not reproduced |
 | SEC-F01 | medium | Demo accounts with the published password keep working when a demo-seeded database is served by a production deployment | reported, not reproduced |
-| SEC-F02 | medium | Demo mode and the demo seed are allowed in a staging deployment (deny-list of 'production' instead of an allow-list) | reported, not reproduced |
+| SEC-F02 | medium | Demo mode and the demo seed are allowed in a staging deployment (deny-list of 'production' instead of an allow-list) | fixed in slice 1.1 (reproduced) |
 | SEC-F03 | medium | The documented secret scanner (pre-commit and CI) does not exist | reported, not reproduced |
 | SEC-F04 | medium | Log redaction is one level deep and raw error objects are logged, so personal data can reach the logs | reported, not reproduced |
 | DL-F02 | medium | Entries and views recorded after the last checkpoint can be removed or rewritten without detection | reported, not reproduced |
 | DL-F03 | medium | The verifier run without --witness-dir reports VERIFIED after checkpoints were rewritten or rolled back | reported, not reproduced |
 | DL-F04 | medium | The application role can record a checkpoint with a made-up date and a claimed witness result | reported, not reproduced |
-| DL-F05 | medium | With raw SQL as the application role, audit entries can be written in anyone's name and any user's view can be assumed | reported, not reproduced |
+| DL-F05 | medium | With raw SQL as the application role, audit entries can be written in anyone's name and any user's view can be assumed | narrowed in slice 1.1 (reproduced); part open |
 | WEB-F01 | medium | A hidden 'trust this device' option lets a staff sign-in skip the second factor for 30 days, and sign-out does not end it | reported, not reproduced |
 | WEB-F02 | medium | Content-Security-Policy is not built for the application pages | reported, not reproduced |
 | SC-F02 | low | The Dockerfile build frontend is a floating tag, not a digest | reported, not reproduced |
@@ -264,13 +266,13 @@ the first step of the fix. None is fixed in the tree that was checked.
 | SC-F09 | low | An LGPL native image library ships in the web runtime output although its licence exception says it is not used | reported, not reproduced |
 | SC-F10 | low | The clickable prototype site loads its fonts from a third-party font service at runtime | reported, not reproduced |
 | SEC-F05 | low | .gitignore does not cover the env file names Next.js loads by itself, nor token and key files | reported, not reproduced |
-| SEC-F06 | low | Production accepts weak or publicly known secrets and settings | reported, not reproduced |
+| SEC-F06 | low | Production accepts weak or publicly known secrets and settings | fixed in slice 1.1 (reproduced) |
 | SEC-F07 | low | The web process does not stop on an invalid secret configuration; it stays up and answers 500 | reported, not reproduced |
-| SEC-F08 | low | compose.yaml defaults to demo mode and renders empty secrets without stopping | reported, not reproduced |
-| SEC-F09 | low | The schema-owner database password is passed on the command line of the migration tool | reported, not reproduced |
+| SEC-F08 | low | compose.yaml defaults to demo mode and renders empty secrets without stopping | fixed in slice 1.1 |
+| SEC-F09 | low | The schema-owner database password is passed on the command line of the migration tool | fixed in slice 1.1 (reproduced) |
 | SEC-F10 | low | Nine commits in the pushed history carry the checkout directory name, which equals the co-brand company's name; the current file still holds absolute temp paths | reported, not reproduced |
 | SEC-F14 | low | No rotation procedure for the session secret or the database role passwords | reported, not reproduced |
-| DL-F06 | low | One non-canonical entry from the application role makes the verifier fail forever | reported, not reproduced |
+| DL-F06 | low | One non-canonical entry from the application role makes the verifier fail forever | fixed in slice 1.1 (reproduced) |
 | DL-F07 | low | Five trigger and check functions have no fixed search path, and the application role may create objects in one schema | reported, not reproduced |
 | DL-F08 | low | Deleting the oldest witness file is not reported | reported, not reproduced |
 | DL-F09 | low | E-mail changes and new session rows written directly by the authentication role leave no log entry | reported, not reproduced |
@@ -290,7 +292,7 @@ the first step of the fix. None is fixed in the tree that was checked.
 | SC-F12 | info | A tracked agent-instruction file is generated by a dependency and tells coding agents to follow text emitted by that dependency | reported, not reproduced |
 | SC-F13 | info | CI hardening notes that are accepted or minor | reported, not reproduced |
 | SC-F14 | info | One deprecated transitive package and seven direct dependencies without provenance attestations | reported, not reproduced |
-| SEC-F11 | info | A server-actions encryption key is generated at build time and stored inside the image; the app does not require the runtime key | reported, not reproduced |
+| SEC-F11 | info | A server-actions encryption key is generated at build time and stored inside the image; the app does not require the runtime key | fixed in slice 1.1 |
 | SEC-F12 | info | The worker receives secrets it does not use | reported, not reproduced |
 | SEC-F13 | info | Session tokens are stored as issued in the database (library default) | reported, not reproduced |
 | DL-F12 | info | The owner role can switch the insert-only guard off; row-level security is not forced for it | reported, not reproduced |
@@ -339,6 +341,7 @@ the first step of the fix. None is fixed in the tree that was checked.
 - Impact: A staging installation, which normally holds a copy of real configuration or data, can show the demo password and the live one-time codes of every demo staff account on its public sign-in page, and can be seeded with published-password accounts, by one environment variable.
 - Evidence: Probe: "NODE_ENV=production, TEMA_DEPLOYMENT=staging, DEMO=1 -> OK deployment=staging TEMA_DEMO=true isDemo()=true"; "seedRefusal, staging + TEMA_DEMO=1: null". `src/platform/env.ts`:55 refuses only "deployment === 'production'".
 - Fix: Allow demo only where the deployment is development, test or demo: in env.ts throw when TEMA_DEMO is on and TEMA_DEPLOYMENT is anything else; make isDemo() and seedRefusal() use the same allow-list (one shared constant, as RESETTABLE_DEPLOYMENTS already is). Add the staging cases to tests/seed.test.ts.
+- **Fixed (slice 1.1, 2026-12-14).** Reproduced first: `env()` accepted `TEMA_DEPLOYMENT=staging` with `TEMA_DEMO=1`, and `seedRefusal` returned null for it. Now one allow-list, `FICTIONAL_DATA_DEPLOYMENTS` (development, test, demo) in `src/platform/deployment.ts`, is used by `env()`, `isDemo()` and `seedRefusal()`; staging, production and any unknown name are refused. `TEMA_DEPLOYMENT` is required (no fallback from `NODE_ENV` except under the test runner), and `demo` with `NODE_ENV=production` needs `TEMA_DEMO=1`. Tests: `tests/env.test.ts`, `tests/seed.test.ts` (staging, production and an unknown name).
 
 **SEC-F03. The documented secret scanner (pre-commit and CI) does not exist**
 
@@ -375,6 +378,7 @@ the first step of the fix. None is fixed in the tree that was checked.
 - Impact: Row-level security and actor binding protect against application bugs and cross-company requests. They do not protect against a compromise of the application process or an SQL injection: such an attacker reads every company's data and can add (not change or delete) false log entries. Documented limit in docs/audit/VERIFY.md.
 - Evidence: As tema_app with no actor set: audit.append accepted entries naming the top executive and the protocol office on other chains ("FORGED seq 8", "FORGED seq 75", rolled back). With the actor setting chosen by hand: 110 audit entries, 15 users, 16 memberships readable. With an actor set by the application the same forgeries are refused (DL-25).
 - Fix: Narrow what a transaction without an actor may append: only entries with no actor and role 'system', or an allow-list of sign-in actions for tema_auth; give the worker its own database role so that the web process never needs actor-less appends. Keep parameterised queries only (already the case with the query builder) and treat the application database password as a top-level secret.
+- **Narrowed (slice 1.1, 2026-12-14); part open.** Reproduced first: as `tema_app` with no actor, an entry naming the top executive on another chain was accepted; as `tema_auth`, a `config.approved` entry naming a person was accepted. `20261213150000_audit_writer_rules.sql` adds `audit.writer_actions`: without an actor, `tema_app` may append only its two audit-job actions as the system, `tema_auth` only its three sign-in actions about a user; any other role is refused. The worker has its own role (`tema_worker`) with tighter rules, and pg-boss its own (`tema_queue`), so the web process needs no other actor-less append. Tests: `tests/audit-writer-rules.test.ts`, verified against a checkpoint taken before the migration (ADR 0007). **Open:** a session that sets `tema.actor_id` by hand still reads and writes as that person; this stays for the security fix round after Stage 1.
 
 **WEB-F01. A hidden 'trust this device' option lets a staff sign-in skip the second factor for 30 days, and sign-out does not end it**
 
@@ -449,6 +453,7 @@ the first step of the fix. None is fixed in the tree that was checked.
 - Impact: A copy-paste from .env.example, from a test or from CI into a real deployment passes validation. With a known AUTH_SECRET an attacker can sign session cookies and recompute access-code hashes; with the placeholder role […]
 - Evidence: env() probe with TEMA_DEPLOYMENT=production: "AUTH_SECRET = 32 x "a" (no entropy), production -> OK"; "AUTH_SECRET = test fixture value, production -> OK" (the value is committed in tests/access-fixtures.ts:13); "dev placeholder DB password, production -> OK" (app-dev from .env.example:8); […]
 - Fix: In env.ts, for staging and production: reject the committed fixture and placeholder values (test secrets, owner-dev/app-dev/auth-dev/auditor-dev, the -ci variants, 'postgres'), require a minimum number of distinct characters in […]
+- **Fixed (slice 1.1, 2026-12-14).** Reproduced first: the placeholder role passwords and the committed fixture secret passed `env()` for staging. Outside development and test, `src/platform/env.ts` now refuses the placeholder passwords (the `-dev` and `-ci` values, including `worker-dev` and `worker-ci`, and `postgres`), the session secrets committed in this repository, and a session secret with too few distinct characters; each message names the variable, never its value. Tests: `tests/env.test.ts`.
 
 **SEC-F07. The web process does not stop on an invalid secret configuration; it stays up and answers 500**
 
@@ -461,12 +466,14 @@ the first step of the fix. None is fixed in the tree that was checked.
 - Impact: If this file is reused for the pilot, as tests/deploy-config.test.ts:7 anticipates, forgetting two variables brings the stack up in demo mode with seeded published-password accounts and codes on the sign-in page […]
 - Evidence: compose.yaml:21-22 "TEMA_DEMO: ${TEMA_DEMO:-1}", "TEMA_DEPLOYMENT: ${TEMA_DEPLOYMENT:-demo}"; :19 "AUTH_SECRET: ${AUTH_SECRET}"; :31 "POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}". docker compose config with no env file: "exit=0", 28 "variable is not set" warnings, "app: AUTH_SECRET='' TEMA_DEMO='1' […]
 - Fix: Keep compose.yaml as the demo file but make secrets mandatory with the ${VAR:?message} form. Create the pilot file separately (compose.prod.yaml or an override) where TEMA_DEPLOYMENT is required with no default, TEMA_DEMO is […]
+- **Fixed (slice 1.1).** `compose.yaml` has no demo default: `TEMA_DEPLOYMENT`, `TEMA_DEMO`, `AUTH_SECRET`, `POSTGRES_PASSWORD`, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` and the role passwords use `${VAR:?run scripts/dev-up.sh}`, so `docker compose config` stops without them; `scripts/dev-up.sh` writes them to `.env.compose.local`. Test: `tests/deploy-config.test.ts`. The separate pilot compose file is not written yet.
 
 **SEC-F09. The schema-owner database password is passed on the command line of the migration tool**
 
 - Impact: Any local user or monitoring agent that can list processes on the host or in the container sees the password of the role that owns every table, including the audit log, while a migration runs; shell history keeps the […]
 - Evidence: src/platform/dbadmin.ts:162-165 spawnSync(bin, ['--url', ownerUrl, ...]). Reproduced with a marker: "process list entries showing the password while a migration runs: 2" - "dbmate/dist/cli.js --url postgres://tema_owner:ARGVMARK@127.0.0.1:1/...". docs/audit/VERIFY.md documents "pnpm audit:verify […]
 - Fix: Pass the URL in the child's environment (dbmate reads DATABASE_URL, option --env) instead of --url in dbadmin.ts migrate(); in docs/audit/VERIFY.md show DATABASE_AUDITOR_URL in the environment or a password file as the normal […]
+- **Fixed (slice 1.1, 2026-12-14).** Reproduced first with a stand-in `dbmate` that records its arguments: the owner password was on the command line (`--url postgres://tema_owner:<marker>@…`). `migrate()` in `src/platform/dbadmin.ts` now passes the URL as `DATABASE_URL` in the child's environment and no `--url`. `docs/audit/VERIFY.md` shows `DATABASE_AUDITOR_URL` in the environment. Tests: `tests/db-admin.test.ts` (the argument list holds no URL; a stand-in `dbmate` receives it in its environment).
 
 **SEC-F10. Nine commits in the pushed history carry the checkout directory name, which equals the co-brand company's name; the current file still holds absolute temp paths**
 
@@ -485,6 +492,7 @@ the first step of the fix. None is fixed in the tree that was checked.
 - Impact: No data is lost and the problem is reported loudly, but the log is insert-only, so the red result cannot be cleared. A permanently red verifier trains people to ignore it.
 - Evidence: T8: "tema_app appended a non-canonical body at seq 12"; verifier: "RESULT: FAILED, 1 problem(s)" [chain.body_not_canonical]; still FAILED after the next normal entry. audit.append checks keys and types but not canonical form (db/migrations/20261212150000_audit_scope.sql lines 77-106).
 - Fix: In audit.append add: IF p_body &lt;> tema.canonical_json(b) THEN RAISE EXCEPTION (the SQL canonicaliser already exists, access migration line 41). Add a test for it.
+- **Fixed (slice 1.1, 2026-12-14).** Reproduced first: a non-canonical body was accepted from the application role. `audit.append_entry` now refuses any body that is not exactly `tema.canonical_json` of itself (22023), for every login role. Tests: `tests/audit-writer-rules.test.ts`, one per role (`tema_app`, `tema_auth`, `tema_worker`).
 
 **DL-F07. Five trigger and check functions have no fixed search path, and the application role may create objects in one schema**
 
@@ -607,6 +615,7 @@ the first step of the fix. None is fixed in the tree that was checked.
 - Impact: Anyone who can pull the image can read that key. It only protects values captured by inline server actions, of which there are none today; the risk appears if such […]
 - Evidence: Next.js 16.5.0 runtime (next/dist/server/app-render/encryption-utils.js:78): "const rawKey = process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY || serverActionsManifest.encryptionKey". […]
 - Fix: Add NEXT_SERVER_ACTIONS_ENCRYPTION_KEY to the env schema as required for staging and production (32 bytes, base64) and document it in .env.example and […]
+- **Fixed (slice 1.1).** `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` is in the environment schema, required for staging and production (32 bytes, base64), and listed in `.env.example` and `compose.yaml`. Tests: `tests/env.test.ts`. The key generated at build time is still inside the image; it is no longer used where the runtime key is set.
 
 **SEC-F12. The worker receives secrets it does not use**
 

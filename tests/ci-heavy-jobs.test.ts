@@ -123,7 +123,8 @@ async function decide(
   requests.length = 0;
   const output = path.join(dir, `out-${Math.random().toString(36).slice(2)}`);
   writeFileSync(output, '');
-  const env = {
+  const env: NodeJS.ProcessEnv = {
+    NODE_ENV: 'test',
     PATH: process.env.PATH ?? '/usr/bin:/bin',
     HOME: dir,
     EVENT: opts.event ?? 'push',

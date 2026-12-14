@@ -5,6 +5,30 @@ People are referred to by role. Real company names are kept out of the repositor
 git-ignored `docs/private/` folder and, at runtime, in the deployment's dictionaries.
 "Delegated" means the owner asked the team to propose a default that can be changed quickly.
 
+## 2026-12-14 — open questions raised by the Stage 1 plan (§L items 20 to 31)
+
+No answers yet. The Stage 1 plan (`docs/plans/stage-1.md` §L) raised these through its own defaults; items
+1 to 19 of §L restate questions already open here or in the plan's header table. Until each is answered
+the system runs on the default stated here. "Carried by" names the setting, policy, label or check that
+holds the default, so an answer changes that one place; where it lands in a later slice, the slice is
+named. Every default below is also labelled "draft — to be approved" where a person can see it. None
+blocks Stage 1; items 27 and 31 sit behind production start-up refusals, so they block a pilot.
+
+| # | Question | Who answers | Default meanwhile | Carried by |
+|---|---|---|---|---|
+| 20 | May a rejection reason ever be hidden from the author? (The 2026-12-12 question below, now numbered.) | Owner | No. Stage 1 accepts only reasons that are active and visible to the author; the author always sees reason and comment. The reason dictionary is a draft — to be approved. | Dictionary column `rejection_reasons.visible_to_author` (now); trigger `tema.decisions_guard` and the draft label on the reason picker (slice 1.4) |
+| 21 | Does AI review need a consent, or only a notice? (The 2026-12-12 question below, now numbered.) | Lawyers | Kept as a consent, the stricter of the two, with neither option preselected. | Consent purpose `ai_processing` on the join form (now); the consent screen of wording v3 (slice 1.2) |
+| 22 | Is team-written sample output acceptable in the demo, under its label? | Owner | Yes, always labelled "Sample output — written by the team, not produced by a model" (and "Sample translation — …"); never shown as recorded or machine output. | `llm_calls.output_origin` and catalog key `ai.sample.label` (slice 1.6); `content.label.sample` (slice 1.14) |
+| 23 | May fictional eval cases be sent to a foreign model API before §L item 1 is answered? Who provides the key and the place for a live run? | Owner; lawyers for the first part | No. The switch is off, no key exists, no live run is made. | Holding-only setting `ai.evals.liveEnabled`, off (now) |
+| 24 | Who accepts a live eval report? | Owner | The protocol office, at holding scope, as an audited action. | Policy `eval.accept_report` (slice 1.7) |
+| 25 | A manual-only topic has no embedding, so it is outside the cross-language duplicate check (amends ADR 0004 D6). Acceptable? | Owner | Yes. Text match still runs; the topic and the registry show "Cross-language duplicate check not run". | `decideAiRoute`, task `embedding` (slice 1.2); label `duplicates.vectorNotRun` (slice 1.13) |
+| 26 | Which real speech may be used to test transcription? | Owner; the research track proposes | In order: public read-speech clips fetched at run time and never committed, under a recorded licence exception; offline text-to-speech; a fictional text read by a consenting team member, kept outside the repository. Quality on Kazakh and mixed speech stays "not measured". | `evals/speech/manifest.json` and label `intake.transcript.unmeasured` (slice 1.11) |
+| 27 | Who reviews the Russian and Kazakh consent and AI-notice texts, and when? | Owner names a native reviewer; lawyers own the wording | Machine drafts labelled "Draft translation — awaiting human review"; production refuses to start with them. | Review records in `src/modules/access/consent-versions/` (slice 1.2) |
+| 28 | When the consent wording changes, is the earlier AI choice carried over? After a withdrawal, what happens to data already derived? | Lawyers | Not carried over: the person re-accepts and chooses again, and no model task runs on their work until then. Derived data (transcripts, extracted text, an existing score) is kept; all further model processing stops. | `tema.live_consents` and the re-acceptance screen (slice 1.2) |
+| 29 | Is "canonical English for the title and the summary only" acceptable for AC11 while machine translation is off? | Owner | Yes, recorded as partly met. Other fields are shown in the original, marked "Original only", unless the author or the protocol office adds English. | Holding-only setting `languages.machineTranslation.enabled`, off (now); label `content.label.originalOnly` (slice 1.14) |
+| 30 | Limits that look technical but are the owner's to approve: upload size, upload-token lifetime, orphan-sweep grace, re-scan window, OCR text threshold, minimum valid runs. | Owner | All draft — to be approved, on the settings screen. Re-scan window empty (every clean file); orphan grace empty (the sweep deletes nothing and warns); OCR threshold 1 character per page; minimum valid runs equal to the number of runs; upload size and token lifetime proposed in slice 1.8. | Settings `intake.maxFileBytes`, `intake.uploadTokenMinutes`, `storage.orphanGraceHours`, `attachments.rescanWindowDays`, `documents.ocrMinCharsPerPage`, `temaMeter.minValidRuns` (now, on the settings screen) |
+| 31 | Which in-country object store and cloud provider? | Owner | None chosen. File-system store in development and demo; any deployment other than development, test or demo refuses to start without `OBJECT_STORE_IN_COUNTRY=attested`. | Start-up check `object_store_not_attested` (`src/platform/startup-checks.ts`, now); ADR 0008 |
+
 ## 2026-12-13 — Stage 1 first, then the security fix round
 
 The team offered a separate round to close the high and medium findings of the Stage 0 security check

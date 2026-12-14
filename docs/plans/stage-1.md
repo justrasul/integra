@@ -49,7 +49,7 @@
 | ADR 0003 | The provisional engine and its CPU benchmark results; the speech source used for the bench; Kazakh and mixed-speech quality recorded as unmeasured. | 1.11 |
 | ADR 0002 | **PWA web channel.** Files and audio go through an upload route, not Server Actions. | 1.8 |
 | ADR 0008 | **Start-up check** `OBJECT_STORE_IN_COUNTRY=attested`. | 1.8 |
-| ADR 0001 | **Job enqueueing.** Pipeline jobs are enqueued through `tema.job_outbox` in the caller's transaction and handed to pg-boss by a dispatcher that runs as `tema_app`. The pg-boss objects stay owned by `tema_app`; `tema_worker` gets no privilege on schema `pgboss`. | 1.1 |
+| ADR 0001 | **Job enqueueing.** Pipeline jobs are enqueued through `tema.job_outbox` in the caller's transaction and handed to pg-boss by a dispatcher that runs as `tema_queue`, a sixth role that owns schema `pgboss`; neither `tema_app` nor `tema_worker` has any privilege there. (Changed in the slice 1.1 review: the plan first ran the dispatcher as `tema_app`, which let any web session insert into pg-boss past the outbox CHECKs.) | 1.1 |
 | `docs/DATA_MODEL.md` §1 | None. The plan uses the documented six-digit topic ID, `T-YYYY-NNNNNN`. | — |
 | `docs/DATA_MODEL.md` §4 | **Returned → Scored** changes. The topic either stays at its stage with the same curator, or returns to Scored when company or business line changed.<br>**Stage 1 stops at Department review.** | 1.4 |
 | `docs/DATA_MODEL.md` §6 | The draft "author always visible to the curator" is replaced by the rule of §B.4. | 1.4 |
@@ -173,6 +173,7 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 - `tema.ai_switches()` returns one row built **only** from the highest approved settings version with `company_id IS NULL`: `config_version_id`, `ai_enabled`, `foreign_enabled`, `evals_live_enabled`, `machine_translation_enabled` and `tasks` (the task switches).
   - With no approved holding-wide version, every value is `false`.
   - A company-level version never contributes, whoever approved it.
+  - `foreign_enabled` is also false while `tema.foreign_path_gate_open()` is false, which it is until slice 1.7 adds the accepted evaluation report (`20261213170000_foreign_path_gate.sql`, slice 1.1 review). Whatever is stored, the foreign path reads as off before then.
 
 **The worker role sees rows only through explicit policies.** Every table below that the worker touches has a policy `TO tema_worker`; §E.1 lists them.
 
@@ -626,14 +627,14 @@ Every write runs in a transaction that also calls `audit.append` (CLAUDE.md inva
 **`tema.job_outbox`** (new). Insert-only, plus a one-time update of `dispatched_at`. Every pipeline job is enqueued here, in the transaction of the state change that causes it (§E.2).
 - `id` bigint identity
 - `queue` CHECK in the queue list of §D.2
-- `singleton_key` text CHECK `^[a-z0-9_:.-]{1,200}$`
+- `singleton_key` text CHECK `^[a-z0-9_:.-]{1,200}$`, and derived from the payload in the formats of §E.2 (`tema.job_singleton_key_valid`, added in the slice 1.1 review)
 - `payload` jsonb CHECK: keys within `('submission_id', 'topic_id', 'attachment_id', 'score_id', 'content_text_id', 'sha256', 'revision', 'trigger')`; every value is a UUID, a hex SHA-256, an integer or a `trigger` enum value. Free text cannot be enqueued.
-- `start_after` timestamptz, nullable
+- `start_after` timestamptz, nullable, at most 24 hours after `created_at` (a technical bound; slice 1.1 review)
 - `created_at`
-- `dispatched_at` (a one-time update, by `tema_app` only)
-- Grants: `tema_app` and `tema_worker` insert; `tema_app` selects and updates `dispatched_at`. There is no policy for people.
+- `dispatched_at` (a one-time update, by `tema_queue` only; the trigger sets it to the clock at the update)
+- Grants: `tema_app` and `tema_worker` insert; `tema_queue` selects and updates `dispatched_at` (`20261213160000_queue_role.sql`). There is no policy for people.
 
-**Why an outbox.** The pg-boss tables are created at run time and owned by `tema_app` (`db/migrations/20261212140000_worker.sql`; pg-boss runs with `createSchema: false, migrate: true`). A migration run as `tema_owner` cannot grant on them, and `USAGE` on the schema does not let `tema_worker` insert a job. With the outbox, `tema_worker` needs nothing in schema `pgboss`, and the payload CHECK is enforced by the database for every pipeline job.
+**Why an outbox.** The pg-boss tables are created at run time and owned by the role pg-boss runs as, `tema_queue` since the slice 1.1 review (`db/migrations/20261212140000_worker.sql`, `20261213160000_queue_role.sql`; pg-boss runs with `createSchema: false, migrate: true`). A migration run as `tema_owner` cannot grant on them, and `USAGE` on the schema does not let `tema_worker` insert a job. With the outbox, `tema_worker` needs nothing in schema `pgboss`, and the payload CHECK is enforced by the database for every pipeline job.
 
 #### Dictionary and config changes
 
@@ -881,7 +882,7 @@ export interface JobQueue {
 ```
 
 - Production: `OutboxJobQueue`. `send` inserts one `tema.job_outbox` row in the caller's transaction, whichever role the caller is (`tema_app` or `tema_worker`). It returns `null` when a row with the same queue and singleton key is still undispatched.
-- **Dispatcher** (`src/worker/dispatcher.ts`), on the worker's `tema_app` handle. In one transaction it locks undispatched rows (`FOR UPDATE SKIP LOCKED`), calls pg-boss `send(name, data, { db, singletonKey, startAfter })` on that same transaction, and sets `dispatched_at`. So a job is handed over exactly once, or not at all.
+- **Dispatcher** (`src/worker/dispatcher.ts`), on the worker's queue handle (`tema_queue`). In one transaction it locks undispatched rows (`FOR UPDATE SKIP LOCKED`), calls pg-boss `send(name, data, { db, singletonKey, startAfter })` on that same transaction, and sets `dispatched_at`. So a job is handed over exactly once, or not at all.
   - The `db` option takes an `executeSql`-style adapter over our transaction. Verified in the installed 12.41.0: `SendOptions` includes `db?: IDatabase` with `executeSql(text, values)`, plus `singletonKey`, `startAfter` and `deadLetter` (research 11 §1).
   - The poll interval is a technical default in `src/worker/jobs/pipeline-settings.ts`.
 - Test: `InMemoryJobQueue`, which records sends and drops them on rollback.
@@ -1185,18 +1186,19 @@ The rules are checked in this order.
 - It is used only by the pipeline handlers. The existing `audit.checkpoint` and `audit.verify` jobs stay on `tema_app`.
 - It is `NOINHERIT`, `NOBYPASSRLS` and a member of no other role.
 
-**Two database handles in the worker process.**
+**Three database handles in the worker process** (two in the plan as approved; the queue role was added in the slice 1.1 review, ADR 0001 amendment).
 
 | Handle | Role | Used for |
 |---|---|---|
-| queue handle | `tema_app` | pg-boss itself (start, fetch, complete, schedules, dead-letter queues); the **dispatcher**; the two audit jobs |
+| queue handle | `tema_queue` | pg-boss itself (start, fetch, complete, schedules, dead-letter queues); the **dispatcher** |
+| app handle | `tema_app` | the two audit jobs |
 | pipeline handle | `tema_worker` | every pipeline handler's reads and writes |
 
 **Enqueueing: one path** (§B.1, "Job outbox").
 - Any code that enqueues a pipeline job, in the app or in a handler, inserts a `tema.job_outbox` row in its own transaction. A rollback removes the job with the state change.
 - The dispatcher (`src/worker/dispatcher.ts`) runs in the worker on the queue handle. In one transaction it takes undispatched rows with `FOR UPDATE SKIP LOCKED`, calls pg-boss `send(queue, payload, {db, singletonKey, startAfter})` on that same transaction, and sets `dispatched_at`. Either both happen or neither.
 - The singleton key makes a repeated dispatch harmless; the handlers are idempotent in any case (§E.2).
-- `tema_worker` has **no** privilege on schema `pgboss`. The app does not call pg-boss `send` for pipeline jobs either; `tests/job-enqueue-boundary.test.ts` parses the imports and allows `send` only in the dispatcher and in the existing audit scheduling.
+- Neither `tema_worker` nor `tema_app` has any privilege on schema `pgboss`. The app does not call pg-boss `send` for pipeline jobs either; `tests/job-enqueue-boundary.test.ts` resolves every call with the TypeScript checker and allows pg-boss `send` only in the dispatcher and in the existing audit scheduling.
 - Cost: one polling interval of latency (a technical default; the dispatcher also wakes on `LISTEN tema_job_outbox`, notified by an insert trigger).
 
 **Grants and policies for `tema_worker`.** RLS is enabled and forced on every table below, so a grant without a policy gives nothing. Each policy is written `TO tema_worker`, in the migration of the slice that creates the table. `tests/worker-policies.test.ts` (DB; run here) connects as `tema_worker` and asserts each line, including the refusals.
@@ -1232,7 +1234,7 @@ The rules are checked in this order.
 - This changes behaviour, not format. The ten body keys, the hash formula and the verifier are untouched.
 - It still follows the `audit-log` skill's procedure for an audit migration: additive, a note in ADR 0007, a second reviewer, and `pnpm audit:verify` green against a checkpoint taken before the migration.
 - Tests (DB; run here): a worker entry naming a person is refused; a worker entry with a role other than `system` is refused; a system entry is accepted and verifies; the existing `tema_app` and `tema_auth` paths behave as before.
-- The no-actor path of `tema_app` and `tema_auth` is Stage 0 behaviour and stays (sign-in and the audit jobs need it). It is listed for the security review (§N).
+- The no-actor path of `tema_app` and `tema_auth` is Stage 0 behaviour and stays (sign-in and the audit jobs need it). It is listed for the security review (§N). *Narrowed in the slice 1.1 review (`20261213150000_audit_writer_rules.sql`, ADR 0007): without an actor each login role may append only the actions registered for it in `audit.writer_actions`; every body must be canonical; the worker's values are bounded.*
 
 **Registry.** `src/worker/jobs/index.ts` is split into:
 - `audit-jobs.ts`, existing and unchanged;
@@ -1632,6 +1634,7 @@ The read-lane names used elsewhere in this plan (`topic.viewed` and so on) are r
 
 **The route is recomputed from live consent at every call** (§D.2).
 - The gateway and every sandbox model task (STT, OCR, embedding) read `tema.live_consents` and `tema.ai_switches()` at the moment of the call.
+  - **On every call, with no cache** (note from the slice 1.1 review): the AI route reads `tema.ai_switches()` in the call's own transaction each time. A switch turned off, or `foreign_enabled` reading false because the gate of slice 1.7 is closed, stops the next call; no process keeps a copy taken at start-up or at submission.
 - A withdrawal between submission and scoring therefore ends in `not_ai_assessed` with reason `consent_withdrawn`, and no model call is made.
 - What a withdrawal does to data already derived (transcripts, extracted text, an existing score) is a lawyers' question; the working default keeps them and stops all further model processing (§L item 28).
 
@@ -3277,7 +3280,7 @@ What this plan cannot close by itself: each needs a key, real data, a person, or
 | 11 | **GitHub Actions behaviour is assumed, not recorded** (schedule on the default branch, base SHA of a push and of a pull request) | Not in research 11 (§M) | Unknown base means every heavy job runs; the evals guard uses committed hashes and needs none of it | Reading the documentation and the first CI run of slice 1.1 |
 | 12 | **Legal texts are not reviewed by people.** The Russian and Kazakh consent and AI-notice texts are machine drafts; the English wording awaits the lawyers | It needs the lawyers and a native reviewer (§L items 2 and 27) | Draft labels on the screens; production refuses to start; a pilot blocker in `docs/ROADMAP.md` | The reviews, recorded per locale in the consent-version file |
 | 13 | **A request in flight when a switch is turned off, or a consent withdrawn, completes** | The ledger guard runs when the row is written, immediately before the request; a request already sent cannot be recalled | The window is one call timeout. The outcome is recorded in the ledger as usual | Nothing in Stage 1. It is written into `docs/security/THREAT_MODEL.md` at close-out |
-| 14 | **The no-actor path of `audit.append` for `tema_app` and `tema_auth`** stays as in Stage 0: when no session actor is set, the function does not check the actor the caller passes | Sign-in and the audit jobs need it. Stage 1 closes the path for `tema_worker` only | Listed for the `security-review` at the end of slice 1.1 | That review's finding, as its own change under the `audit-log` skill's procedure |
+| 14 | **The no-actor path of `audit.append` for `tema_app` and `tema_auth`** — narrowed in the slice 1.1 review: without an actor, `tema_app` appends only its audit-job actions as the system and `tema_auth` only its sign-in actions (`20261213150000_audit_writer_rules.sql`). What stays: a session that sets `tema.actor_id` by hand acts as that person | The application role binds the actor; the database cannot tell a forged binding from a real one | The writer rules; the application binds the actor only from a verified session | The security fix round after Stage 1; the second reviewer of the audit migrations |
 | 15 | **AC11 is partly met** while machine translation is off: English for the title and the summary only | Machine translation waits for the lawyers; nobody has accepted writing the other fields by hand | "Original only"; the original first, then English; optional "Add English" | §L items 1, 9 and 29 |
 | 16 | **Manual-only topics are outside the cross-language duplicate check** | "Without AI" turns off embeddings too | Text match still runs; "Cross-language duplicate check not run" on the topic and in the registry | §L item 25 |
 | 17 | **The track-record criterion has no low or high eval case** | The rule gives every author the neutral value until Stage 4 | Its rule is unit-tested; the panel says "Neutral: no history yet" | Stage 4 |

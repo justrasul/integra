@@ -135,7 +135,42 @@ and the independent verifier are unchanged.
   checkpoint taken before the migration. The second reviewer the skill asks for has not reviewed it yet.
 - Still open: a session of `tema_app` or `tema_auth` without an actor may write an entry naming any person
   (Stage 0 behaviour, needed by sign-in and the audit jobs; security check DL-F05). It is listed for the
-  security review of slice 1.1.
+  security review of slice 1.1. *(Narrowed by the writer rules below.)*
+
+**Amendment (Stage 1, slice 1.1): writer rules** (review of slice 1.1, 2026-12-13 to 2026-12-14; security
+check DL-F05 and DL-F06; `20261213150000_audit_writer_rules.sql`). Behaviour only: the ten body keys, the
+hash formula, the tables, every stored row and the independent verifier are unchanged; the functions only
+refuse more.
+
+- *Who may write without an actor* (DL-F05, narrowed): a new insert-only table, `audit.writer_actions`,
+  filled by migrations only, says which login role may append which action, entry version and subject type
+  when no actor is bound. `tema_app` without an actor may write only the two audit-job actions, as the system
+  and on the holding's chain; `tema_auth` only the three sign-in actions about a user on the holding's chain
+  (a sign-in names an existing session of that user; a failed sign-in names no actor), and never with an
+  actor bound. Any other login role is refused. `tema_owner` (migrations and the demo seed, whose system
+  entries use that role) is not bound by these rules. The database's own access triggers keep writing
+  through the internal `audit.append_entry`.
+- *Only canonical bodies* (DL-F06): an entry whose body is not exactly its canonical text
+  (`tema.canonical_json`, the same text as `src/modules/audit/canonical.ts`) is refused with 22023, so no
+  role can store a body the verifier would later report.
+- *What the worker may write*: besides `actor_id` null and `actor_role` `system`, the action, version and
+  subject type must be registered for `tema_worker` (none is yet; each slice registers its handlers'
+  actions), the IDs are null or a UUID, the body is at most 4 KB, and every value in `before` and `after`
+  is null, a boolean, a short integer or a short code. Transcript or file text cannot fit.
+- pg-boss no longer runs as `tema_app`: it moved to the sixth role, `tema_queue`, which has no audit
+  function at all (ADR 0001, amendment of slice 1.1). The two audit jobs stay on `tema_app`.
+- Procedure (skill `audit-log`): additive; `tests/audit-writer-rules.test.ts` migrates a database to the
+  migration before, writes entries for each role, takes a witnessed checkpoint, applies the rules and runs
+  the verifier green against that checkpoint, then checks each refusal (one test per role for a
+  non-canonical body). On 2026-12-14 a scratch database at the migrations of commit `d0f516d` (before the
+  review) had a witnessed checkpoint taken by the worker; after `20261213140000` to `20261213180000` were
+  applied, the worker's verification job, which also reads the witness directory, reported no problems
+  (113 entries, 6 chains, 2 checkpoints, 2 witness files). **The second reviewer
+  the skill asks for has not reviewed `20261213110000` or `20261213150000` yet**; the review of slice 1.1
+  that found these gaps was not that second reviewer.
+- Still open: a session that sets `tema.actor_id` by hand acts as that person, for reads and for entries;
+  the application role is trusted to bind the actor. It stays on the list for the security fix round after
+  Stage 1.
 
 ## Consequences
 

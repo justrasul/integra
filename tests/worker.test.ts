@@ -17,7 +17,7 @@ import { PGBOSS_SCHEMA, startWorker, WorkerStartError } from '../src/worker/work
 import { createTestDatabase, type TestDatabase, testUrls } from './helpers/test-db';
 
 // The worker's jobs against a real database. Handlers are called directly (no cron timing); one test
-// starts pg-boss itself to prove the tema_app role can run it in the pgboss schema. All data is
+// starts pg-boss itself to prove the tema_queue role can run it in the pgboss schema. All data is
 // fictional: a holding and one company with a few system entries.
 
 const open: TestDatabase[] = [];

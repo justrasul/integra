@@ -46,6 +46,34 @@ phone or magic-link sign-in.
    but not decisions or the log; the auditor reads everything and changes nothing; database
    administrator access is itself logged off-host.
 
+## Amendment (Stage 1, slice 1.1)
+
+Built in slice 1.1 on 2026-12-13 and made to fail closed by its review on 2026-12-14
+(`docs/plans/stage-1.md` §C.1, §C.2). The two functions of point 1 stay; what they decide on grows, in
+`src/modules/access/policy.ts`.
+
+- **Resource attributes.** `can(actor, action, resource)` and `authorize` take the record's attributes:
+  company, owner, confidentiality level, assigned curator, business line, department, routed, escalated.
+  The resource is required; there is no default.
+- **Relation predicates** per action and role (`RELATIONS`): a grant needs the matrix role, the company
+  scope, the owner-only rule and every predicate listed for that action and role (`levelAllowed`,
+  `routedOnly`, `inLineScope`, `inDepartmentScope`, `assignedCurator`, `escalatedOnly`, combined with
+  `anyOf`). The table is empty until the slices that add topic actions fill it, each with the SQL twin in
+  its row-level security policies and rows in `tests/access-policy-stage1.test.ts`.
+- **Self actions** (`consent.grant`, `consent.withdraw`, `dsr.create`): any signed-in person, on their own
+  record only, with no role, company or second factor.
+- **Fail closed.** An attribute a rule needs that was not looked up (undefined) is refused like null: a role
+  action needs the record's company as a string inside the role's scope, an owner-only rule needs the
+  record's owner as a string equal to the actor, and each predicate is false without its attribute. Checks
+  that have no record yet (navigation, a role gate before validation, the upper bound of a list filter)
+  say so explicitly with `canInAnyCompany()` or `authorizeInAnyCompany()`; leaving the company out is no
+  longer a way to ask "any company". The matrix, the owner-only table and `RELATIONS` are frozen to the
+  last array, so no code can change a rule after start.
+- **The database backstop grows with it.** The worker role sees rows only through policies written to
+  `tema_worker` (`20261213110000_worker_role.sql`), without the person columns of lines and departments
+  (`20261213180000_worker_reference_columns.sql`); settings are read in SQL only through the accessors of
+  `20261213120000_settings_accessors.sql`, which take the AI switches from approved holding-wide versions only.
+
 ## Consequences
 
 - Permission logic is in one place and fully covered by tests that read like the access matrix.

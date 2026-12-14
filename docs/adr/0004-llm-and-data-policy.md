@@ -80,6 +80,29 @@ trimming — not the vendor of the cheap steps.
    with every call.
 8. **A provider or model switch is a release gated by evals** (ADR 0011), never a configuration tweak in production.
 
+## Amendment (Stage 1, slice 1.1)
+
+Decided while building slice 1.1 on 2026-12-13 and tightened by its review on 2026-12-14
+(`docs/plans/stage-1.md` §B "Settings are read in SQL only through two accessors", §C.3).
+
+- **AI switches are holding-wide only.** `ai.enabled`, `ai.foreignPath.enabled`, `ai.evals.liveEnabled` and
+  `languages.machineTranslation.enabled` are read only through `tema.ai_switches()`, built from the highest
+  approved settings version with no company (`20261213120000_settings_accessors.sql`). With none approved,
+  everything is off; every value is already combined with `ai.enabled`. A company-level version cannot
+  switch any of them on: no reader takes them from it, and the trigger `tema.config_versions_holding_only`
+  refuses such a version when it is stored. The settings module refuses it earlier with
+  `errors.config.holding_only` (`src/modules/config/settings.ts`).
+- **The foreign path stays off in the database until slice 1.7.** `tema.ai_switches()` reports
+  `foreign_enabled` true only when the stored switches are on and `tema.foreign_path_gate_open()` says an
+  accepted evaluation report allows it. No report can be accepted before slice 1.7 adds that step, so the
+  function answers false whatever is stored (`20261213170000_foreign_path_gate.sql`). The settings module
+  also refuses to propose or approve a version that switches the path on (`foreignPathLocked()`,
+  `errors.config.foreign_path_locked`). Point 8 above is therefore enforced by the database, not only by
+  process.
+- **Every model call reads the switches at the moment of the call** (slice 1.2): the AI route is computed
+  from `tema.live_consents` and `tema.ai_switches()` for each call, never from a copy taken at submission,
+  so turning a switch off stops the next call.
+
 ## Consequences
 
 - At pilot volume the model bill is tens of dollars a month; the meaningful costs are the
