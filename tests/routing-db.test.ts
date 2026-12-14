@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { appendAudit, routingProposedBody } from '../src/modules/audit';
+import { appendAudit, canonicalWrittenBody, routingProposedBody } from '../src/modules/audit';
 import { sql, withActor } from '../src/platform/db';
 import { verifyLog } from './config-fixtures';
 import {
@@ -460,9 +460,11 @@ describe('the human canonical English title and summary (AC11 while machine tran
     });
   }
 
+  // The row and, as the domain does (pipeline/canonical.ts), its content.canonical_written entry in the
+  // same transaction: the database requires it at commit (TJ001).
   async function writeCanonical(who: Person, cardVersionId: string, field: string, text: string) {
-    return withActor(t.app, { userId: who.id }, (tx) =>
-      tx
+    return withActor(t.app, { userId: who.id }, async (tx) => {
+      const row = await tx
         .insertInto('tema.content_texts')
         .values({
           owner_type: 'card',
@@ -475,8 +477,30 @@ describe('the human canonical English title and summary (AC11 while machine tran
           is_canonical: true,
         } as never)
         .returning(['id', 'source_sha256', 'created_by'])
-        .executeTakeFirstOrThrow(),
-    );
+        .executeTakeFirstOrThrow();
+      const topic = await tx
+        .selectFrom('tema.topic_card_versions as v')
+        .innerJoin('tema.topics as tp', 'tp.id', 'v.topic_id')
+        .select(['tp.id', 'tp.submission_id', 'tp.company_id', 'tp.author_company_id'])
+        .where('v.id', '=', cardVersionId)
+        .executeTakeFirstOrThrow();
+      const own = who.actor.roles.some((r) => r.role === 'author');
+      await appendAudit(tx, {
+        companyId: own ? topic.author_company_id : topic.company_id,
+        ...canonicalWrittenBody({
+          textId: row.id,
+          topicId: topic.id,
+          submissionId: topic.submission_id,
+          cardVersionId,
+          field: field as 'title' | 'summary',
+          locale: 'en',
+          sourceSha256: row.source_sha256,
+        }),
+        actor: { id: who.id, role: own ? 'author' : 'protocol_office' },
+        requestId: null,
+      });
+      return row;
+    });
   }
 
   it('routing waits for the English title and summary written by a person (TR007)', async () => {

@@ -17,7 +17,8 @@ import { type Person, SAMPLE_CARD } from './topic-fixtures';
 //   - an author cannot select decisions, declarations, escalations, routing proposals or events, nor the
 //     decision comment rows, directly, and sees only author and system transitions;
 //   - tema.author_topic_decisions gives the author every decision with its kind, time, decider role code,
-//     reason (ID and name_i18n) and comment, never the decider; the reason is still returned after it is
+//     reason (ID and name_i18n) and comment, never the decider, and no escalation comment (a note to the
+//     top executive; migration 20261214231300); the reason is still returned after it is
 //     deactivated or hidden in the dictionary; nobody else calls it (TL003);
 //   - tema.topic_author_ref returns a role code and a company ID only, to staff who see the topic (TL002).
 // All people, companies and texts are fictional; reasons are test codes.
@@ -172,7 +173,13 @@ describe('tema.author_topic_decisions', () => {
 
   it("lists every decision in order: escalation, the top executive's rework", async () => {
     const topic = await routedTopic();
-    await decide(t.app, w.curatorA, topic.topicId, { revision: 3, kind: 'escalate' });
+    // The escalation comment is a note to the top executive, not to the author (slice 1.4 review fix,
+    // migration 20261214231300): the author gets the escalation without it; the top executive reads it.
+    const escalation = await decide(t.app, w.curatorA, topic.topicId, {
+      revision: 3,
+      kind: 'escalate',
+      comment: 'Above my approval level; the budget is the holding call.',
+    });
     await decide(t.app, w.topExec, topic.topicId, {
       revision: 4,
       kind: 'rework',
@@ -185,7 +192,19 @@ describe('tema.author_topic_decisions', () => {
       [4, 'rework', 'top_executive', null],
     ]);
     expect(rows[0]?.comment_texts).toEqual([]);
+    expect(JSON.stringify(rows)).not.toContain('approval level');
     expect(rows[1]?.comment_texts.map((c) => c.text)).toEqual(['Please add the expected volumes.']);
+    const staffSide = await withActor(t.app, { userId: w.topExec.id }, (tx) =>
+      tx
+        .selectFrom('tema.content_texts')
+        .select('text')
+        .where('owner_type', '=', 'decision')
+        .where('owner_id', '=', escalation.decision_id)
+        .execute(),
+    );
+    expect(staffSide.map((r) => r.text)).toEqual([
+      'Above my approval level; the budget is the holding call.',
+    ]);
   });
 
   it("is read by the topic's author only (TL003)", async () => {

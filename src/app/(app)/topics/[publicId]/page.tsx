@@ -85,8 +85,14 @@ export default async function StaffTopicPage({
   const allReasons = await dictionaries.list(db(), actor, 'rejection_reason', { includeInactive: true });
   const companies = await dictionaries.list(db(), actor, 'company', { includeInactive: true });
   const chain = companyChain(companies, topic.companyId);
-  // The author reads the result in their language; the card's language stands in for it in the preview.
-  const previewLocale = isSupportedLocale(topic.originalLanguage) ? topic.originalLanguage : 'en';
+  // The author reads the result in their interface language: the preview shows it in the author's
+  // locale (tema.topic_author_locale), else in the card's language, else in English.
+  const previewLocale =
+    topic.authorLocale !== null && isSupportedLocale(topic.authorLocale)
+      ? topic.authorLocale
+      : isSupportedLocale(topic.originalLanguage)
+        ? topic.originalLanguage
+        : 'en';
   const reasons: ReasonOption[] = allReasons
     .filter((r) => r.active && r.visibleToAuthor && (r.companyId === null || chain.has(r.companyId)))
     .map((r) => ({
@@ -129,7 +135,7 @@ export default async function StaffTopicPage({
                 data-stage={topic.stage}
                 data-state={topic.state}
               >
-                {stage ? t(stage as 'topic.stage.new') : topic.stage}
+                {stage ? t(stage as 'topic.stage.new') : t('topic.stage.other')}
               </span>
               {topic.state !== 'active' ? (
                 <span className="badge badge-neutral" data-testid="staff-topic-state">
@@ -225,6 +231,14 @@ export default async function StaffTopicPage({
                 </p>
               ) : null}
             </div>
+          ) : null}
+          {topic.originalLanguage !== 'en' && !(topic.canonical.title && topic.canonical.summary) ? (
+            // A resubmitted version that stayed with its curator has no English title and summary yet: the
+            // protocol office writes them at routing only (slice 1.4 review; the step outside routing is
+            // open for slice 1.14, docs/plans/stage-1.md).
+            <p className="hint mt-3" data-testid="staff-topic-canonical-missing">
+              {t('content.label.canonicalMissing')}
+            </p>
           ) : null}
         </section>
 
@@ -408,7 +422,9 @@ export default async function StaffTopicPage({
                   data-testid="staff-topic-transition"
                   data-action={tr.action}
                 >
-                  <span className="font-semibold">{to ? t(to as 'topic.stage.new') : tr.toStage}</span>
+                  <span className="font-semibold" data-stage={tr.toStage}>
+                    {to ? t(to as 'topic.stage.new') : t('topic.stage.other')}
+                  </span>
                   <span className="hint">
                     {tr.actorRole === 'system'
                       ? t('cabinet.topic.system')

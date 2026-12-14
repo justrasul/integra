@@ -241,6 +241,37 @@ every stored row and the independent verifier are unchanged.
   (an index on `audit.entries`)**, the two of the three that touch the audit schema, as for the three before
   them (OWNER_DECISIONS §L item 35).
 
+**Amendment (Stage 1, review of slice 1.4): the funnel's entries required, and who the extract names**
+(2026-12-14; plan slice 1.4 "Review fixes", §B.4, §C.2, §F.0.1; `20261214231500_topic_extract_identity.sql`,
+`20261214231600_funnel_audit_required.sql`). The ten body keys, the hash formula, every stored row and the
+independent verifier are unchanged.
+
+- *Point 1 in the database for the funnel.* The constraint trigger `tema.funnel_audit_written()`, deferred
+  to commit, makes a route, reroute, take, rework, reject, escalation or resubmission transition, a conflict
+  declaration, an escalation resolution and a human canonical text commit only with the matching entry
+  (action, subject, actor, and for a transition the topic revision in `after`) appended by the same top-level
+  transaction: the entry's `xmin` must be the current transaction ID, the test the `TX007`, `TT024` and
+  `TT028` checks already use. Otherwise the commit fails with `TJ001`. The rest of each body still comes
+  only from the TypeScript builders. Registration, assessment, the worker's proposal and the rights register
+  are not covered yet (DL-F05). This replaces the "not enforced by the database" bullet of the slice 1.4
+  amendment above for those ten actions.
+- *Entry type versions.* `content.canonical_written` is version 2: it adds `source_sha256`, the hash of the
+  original the English text was written from (§F.0.1); version 1 rows keep their shape and hash.
+- *The extract and the author.* `audit.topic_extract` (replaced, same signature, grants and read event)
+  returns the `actor_id` of the author's own entries only to a caller who also holds
+  `topic.read_author_identity` (protocol office, auditor), not to the top executive, and gives the author no
+  `conflict.declared` entry. The topic's read list for the auditor shows the newest 500 events and says when
+  older ones were left out.
+- *A read event in a rolled-back savepoint is lost*, as with a full rollback: the event is written in the
+  caller's transaction and the application role is trusted to commit it (DL-F05). The domain uses no
+  savepoints.
+- Procedure (skill `audit-log`), 2026-12-14: a scratch database was built at the migrations before
+  `20261214231300` and seeded (306 entries, 6 chains), a checkpoint was taken with the file-system witness,
+  then `20261214231300` to `20261214231700` were applied, and `pnpm audit:verify --witness-dir` reported
+  VERIFIED (6 chains, 306 entries, 1 batch, 1 checkpoint, 1 witness file). Only `20261214231500` touches the
+  audit schema (a function, no table); **the second reviewer the skill asks for has not reviewed it**
+  (OWNER_DECISIONS §L item 35).
+
 ## Consequences
 
 - The promise we make to the owner and auditors is precise: *nobody can change history without it

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { type Action, type Actor, authorize, can } from '@/modules/access';
 import { appendAudit, escalationResolvedBody, topicDecisionBody } from '@/modules/audit';
-import { replyLanguage, writeOriginal } from '@/modules/content';
+import { hasWords, replyLanguage, writeOriginal } from '@/modules/content';
 import { type Db, sql, type Tx, withActor } from '@/platform/db';
 import { ConflictError, DomainError } from '@/platform/errors';
 import { uuidv7 } from '@/platform/ids';
@@ -125,7 +125,9 @@ export async function decideIn(
   const seen = parsed.data;
   if (seen.mode !== t.assessmentMode) throw new ConflictError('errors.decision.assessment_changed');
   const role = decisionRoleFor(actor, t, input.kind);
-  const comment = typeof input.comment === 'string' && input.comment.trim() !== '' ? input.comment : null;
+  // A comment says something: a letter or a digit, not only white space or invisible characters such as
+  // U+200B (hasWords; the database refuses the others too, CHECK content_texts_words).
+  const comment = typeof input.comment === 'string' && hasWords(input.comment) ? input.comment : null;
   if ((input.kind === 'reject' || input.kind === 'rework') && comment === null) {
     throw new DomainError('errors.field.required', { field: 'comment' });
   }

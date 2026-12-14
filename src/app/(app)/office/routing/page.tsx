@@ -129,8 +129,8 @@ export default async function RoutingQueuePage({ searchParams }: { searchParams:
                         )}
                       </span>
                       <span className="flex flex-wrap items-center gap-2">
-                        <span className="badge badge-neutral">
-                          {stage ? t(stage as 'topic.stage.new') : topic.stage}
+                        <span className="badge badge-neutral" data-stage={topic.stage}>
+                          {stage ? t(stage as 'topic.stage.new') : t('topic.stage.other')}
                         </span>
                         <span className={`badge ${ASSESSMENT_BADGE[topic.assessmentMode]}`}>
                           {t(assessmentKey(topic.assessmentMode))}

@@ -718,6 +718,9 @@ Tests (DB; run here):
   - The counterparty is a card field and is visible on the card to everyone who sees the topic.
   - Protocol office and auditor see the identity through `topic.read_author_identity`, also logged.
   - `docs/DATA_MODEL.md` §6 (draft: "always visible") and ADR 0006 are amended in slice 1.4.
+  - *(2026-12-14, review of slice 1.4)* **Who may read the person.** `users_app_read` used to show every member of a company where the actor holds a staff role, authors included: a curator, a department member or the top executive could resolve the author ID of a topic, a transition or a card text to a name and an e-mail. Migration `20261214231400` narrows it (`tema.actor_visible_user_ids`): authors are readable only by the protocol office and the auditor role of their company (and its parents), staff stay readable by their staff colleagues. The application no longer holds the author's ID for staff (`readTopicRow` returns it for the author and the system only; content texts give `created_by` to their writer). Still open for the security fix round (DL-F05): `tema_app` reads the opaque author ID through `topics.author_id`, `stage_transitions.actor_id`, `topic_card_versions.created_by`, `content_texts.created_by`, `memberships` and the issuer's access-code redemptions; without the users row it names nobody but links one author's topics together. Column grants without those columns and definer accessors are the planned fix.
+  - *(2026-12-14, review of slice 1.4)* **The escalation comment** is a note from the curator to the top executive. `tema.author_topic_decisions` returns no comment for an `escalate` decision (migration `20261214231300`, choice (a) of the review: the database withholds it; relabelling it for the author was the rejected alternative), and the author's page skips it too. Staff readers still see it on the staff view.
+  - *(2026-12-14, review of slice 1.4)* **The preview of the author's result** renders in the author's interface locale: `tema.topic_author_locale(topic)` (definer, `TL002` when the topic is not visible) returns the code only, to a person who sees the topic; the staff view asks for it only when the reader has a decision open. Before, the preview used the card's language.
 
 ### B.5 Versioning (nothing overwritten)
 
@@ -815,6 +818,8 @@ Staff roles count only with 2FA, as today. Every server action calls `authorize(
 - **Company scoping.** Scope is role-scoped and includes descendants, as in `tema.actor_role_company_ids`.
 - **Routing and declarations.** The protocol office of the holding can route any unassigned topic. A company protocol office can route topics whose proposed company is theirs. Protocol office routing does not need a conflict declaration in Stage 1 (owner question, §L item 13).
 - **Topic log extract.** `audit.topic_extract(topic_id)` needs `topic.read` on the topic. It returns `actor_id` only when the caller holds `topic.read_log` for the topic's company; otherwise the column is null and only `actor_role` is returned. So a curator does not learn the author's identity from the log, and the author does not learn the decider's.
+  - *(2026-12-14, review of slice 1.4)* **The top executive and the author's ID.** The table gives the top executive `topic.read_log` but not `topic.read_author_identity`, and §B.4 keeps the author's identity from the top executive outside the conflict step. Migration `20261214231500` settles the conflict: the extract returns the `actor_id` of the author's own entries only to a caller who also holds `topic.read_author_identity` (protocol office, auditor); the top executive keeps every other actor ID. The author's extract leaves out `conflict.declared`: whether a decider declared a conflict, and the relation, is staff-side information that row-level security already hides from the author.
+- *(2026-12-14, review of slice 1.4)* **The escalation comment is not the author's.** An escalation's comment is the curator's note to the top executive. Of the two choices the review offered, (a) is taken: `tema.author_topic_decisions` returns no comment for an `escalate` decision, and the author's page skips it (`20261214231300`). The rejected alternative, (b), would have shown it to the author under its own label. Staff who read the topic still read it. Tested in `tests/author-decisions-fn.test.ts` (the author gets none; the top executive reads it).
 
 ---
 
@@ -1397,12 +1402,12 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
 | `topic.registered` | `topic` | `public_id`, `card_version_id`, `confidentiality`, `to_stage`, `revision` | — |
 | `topic.assessed`, `topic.reassessed` | `topic` | `mode`, `reason`, `score_id`, `to_stage`, `revision` | `mode`, `reason` |
 | `routing.proposed` | `topic` | `proposal_id`, `rule_ids`, `settings_version_id` | — |
-| `topic.routed`, `topic.rerouted` | `topic` | `routing_event_id`, `target_company_id`, `business_line_id`, `department_id`, `curator_id`, `followed_proposal`, `to_stage`, `revision` | `target_company_id`, `business_line_id`, `curator_id` |
-| `content.canonical_written` | `content_text` | `owner_type`, `field`, `locale`, `source_sha256`, `engine` | — |
-| `conflict.declared` | `topic` | `declaration_id`, `has_conflict`, `relation`, `revision` | — |
-| `topic.taken`, `topic.returned`, `topic.rejected`, `topic.escalated` | `topic` | `decision_id`, `kind`, `reason_id`, `to_stage`, `to_state`, `escalation_id`, `revision`, `seen_score_id`, `seen_mode` | `from_stage`, `from_state` |
-| `topic.escalation_resolved` | `topic` | `escalation_id`, `decision_id` | — |
-| `topic.resubmitted` | `topic` | `card_version_id`, `rerouting_required`, `to_stage`, `to_state`, `revision` | `from_stage`, `from_state` |
+| `topic.routed`, `topic.rerouted` | `topic` | `routing_event_id`, `proposal_id`, `followed_proposal`, `company_id`, `business_line_id`, `department_id`, `curator_id`, `to_stage`, `revision` *(2026-12-14, review of slice 1.4: as implemented; the plan said `target_company_id`, the code uses `company_id`, which the guard accepts, and adds `proposal_id`)* | `company_id`, `business_line_id`, `department_id`, `curator_id`, `stage` |
+| `content.canonical_written` | `content_text` | `card_version_id`, `field`, `locale`, `source_sha256`, `engine` *(2026-12-14, review of slice 1.4: version 2 adds `source_sha256`, which version 1 left out against this table; `owner_type` is not written, the subject and `card_version_id` say it is a card text)* | — |
+| `conflict.declared` | `conflict_declaration` | `topic_revision`, `has_conflict`, `relation`, `note_text_id` *(2026-12-14, review of slice 1.4: as implemented; the subject is the declaration, so its ID is `subject_id`; the note's text ID, never the note)* | — |
+| `topic.taken`, `topic.returned`, `topic.rejected`, `topic.escalated` | `topic` | `decision_id`, `declaration_id`, `comment_text_id`, `seen_mode`, `seen_score_id`, `seen_band`, `seen_flags`, `to_stage`, `state`, `escalated`, `revision`; `topic.rejected` adds `rejection_reason_id`, `topic.escalated` adds `escalation_id`, `due_at` *(2026-12-14, review of slice 1.4: as implemented; the kind is the action, the reason key is `rejection_reason_id`)* | `stage`, `state`, `escalated` |
+| `topic.escalation_resolved` | `escalation` | `escalation_id`, `decision_id`, `resolution`, `status` *(2026-12-14, review of slice 1.4: as implemented)* | `status` |
+| `topic.resubmitted` | `topic` | `card_version_id`, `card_version`, `rerouting_required`, `company_id`, `to_stage`, `state`, `revision` *(2026-12-14, review of slice 1.4: as implemented)* | `stage`, `state`, `company_id`, `card_version_id` |
 | `topic.meeting_marked` | `topic` | `mark_id`, `held_on` | — |
 | `llm.called` | `llm_call` | `call_id`, `task`, `provider`, `model_id`, `status`, `output_origin`, `run_ordinal`, `ledger_id` | — |
 | `transfer.recorded` | `transfer` | `ledger_id`, `kind`, `task`, `destination`, `level`, `redacted_count`, `settings_version_id`, `payload_sha256` | — |
@@ -2039,7 +2044,7 @@ Staff actions go on the topic's current company chain. The author's resubmit goe
   - the reject form offers no hidden or inactive reason; reject with preview;
   - **the author sees the reason and the comment** in Russian;
   - escalation taken by the top executive; resubmit and reroute;
-  - the staff topic view in the `en-XA` pseudo-locale shows no untranslated interface string.
+  - the staff topic view in the `en-XA` pseudo-locale shows no untranslated interface string. *(2026-12-14, review of slice 1.4: extended to the decision queue, the log extract, the routing form and the author's result, and to `ar-XB` with right-to-left layout and no sideways scroll; passed here.)*
 
 All of these run here; none is CI only.
 
@@ -2112,6 +2117,25 @@ All of these run here; none is CI only.
 - *The protocol office in Russian and Kazakh* is «аппарат» / «аппарат» in every string of this slice, as in the earlier catalogs; part A2's `errors.decision.conflict_declared` is changed to match.
 - *Sign-ins in the end-to-end run.* The sign-in limit per account (10 in 15 minutes) counts every spec of one run; `e2e/human-funnel.spec.ts` and `e2e/stage1-demo.spec.ts` keep one signed-in page per account (`SignedInPages`, `e2e/support/ui.ts`), so the protocol office signs in nine times in a full run.
 - **Open.** ru and kk strings of the slice await the holding's review. Escalations of the seed have no due time: the seed's work calendar is proposed, not approved. The staff view still returns a decision's comment to every staff reader the content policies allow (part A2, "Open").
+
+**Review fixes (2026-12-14).** The review of slice 1.4 found fifteen defects. Migrations `20261214231300_author_result_reads`, `20261214231400_author_identity_people`, `20261214231500_topic_extract_identity`, `20261214231600_funnel_audit_required` and `20261214231700_comment_words` and the code changes below fix them; `tests/funnel-review-db.test.ts` reproduces each database defect (13 of its tests failed with the five migrations moved aside, all pass with them). What happened to each:
+1. *The escalation comment reached the author* (medium; the same as 11). Choice (a): `tema.author_topic_decisions` returns no comment for an `escalate` decision, and the cabinet skips it too (§B.4, §C.2). Test: `tests/author-decisions-fn.test.ts`.
+2. *The audit bodies differed from §F.0.1* (low). The table now lists the keys as built, each row with a dated note; `content.canonical_written` is version 2 and adds `source_sha256` (`tests/audit-bodies.test.ts`).
+3. *The end-to-end resubmission filled the canonical fields only if they were there* (low). `e2e/human-funnel.spec.ts` fills them unconditionally and checks the new English title on the curator's view.
+4. *The author's preview used the card's language* (low). It uses the author's interface locale (`tema.topic_author_locale`, §B.4), then the card's language, then English; `decision.previewHint` says "in the author's language".
+5. *A plain resubmission of a non-English card has no canonical English* (low). The staff view marks it ("No English title and summary for this version yet"); the step itself belongs to slice 1.14 (note there).
+6. *The anonymity gap was narrower than stated* (low). The open note covers the users row and the opaque IDs, in §B.4 and under DL-F05 of `docs/security/stage-0-check.md`.
+7. *The topic's reads were cut at 500 without a word* (low). `listTopicReadEvents` returns `{ events, truncated }` (`TOPIC_READ_EVENTS_LIMIT` 500) and the log page says that older reads are in the audit log.
+8. *Staff read the author's identity through row-level security* (high). `users_app_read` uses `tema.actor_visible_user_ids()`: authors are readable only by the protocol office and the auditor role; `readTopicRow` hands the author's ID to the author and the system only; `content_texts.created_by` goes to its writer (and on rights-request replies, as before). The opaque IDs that remain are listed in §B.4 for the security fix round.
+9. *The top executive got the author's ID from the log extract* (medium). `audit.topic_extract` returns it only to a caller who also holds `topic.read_author_identity` (§C.2).
+10. *The author read the deciders' conflict declarations in the extract* (medium). The author's extract leaves `conflict.declared` out (§C.2).
+11. See 1.
+12. *The funnel's database functions committed without an audit entry* (medium). A constraint trigger deferred to commit, `tema.funnel_audit_written`, on `stage_transitions`, `conflict_declarations`, `escalation_resolutions` and human canonical `content_texts`, raises `TJ001` unless the same top-level transaction appended the matching entry (action, subject, actor, revision). `tests/funnel-fixtures.ts` and `tests/routing-db.test.ts` now append the entries the application appends. Registration, assessment and the worker's proposal entries are left to the security fix round (DL-F05).
+13. *Blank comments passed* (low). CHECK `content_texts_words` requires a letter or an ASCII digit in a decision comment or a conflict note (`[[:alnum:]]` under `pg_c_utf8`, research 12, "Slice 1.4"), and `hasWords` (`src/modules/content/words.ts`) applies the same rule in the domain: a blank reject or rework comment is refused (`errors.field.required`), a blank optional escalation comment or conflict note is not stored. New-line, tab, no-break space, zero-width space, word joiner, byte-order mark, "..." and Arabic-Indic digits alone are refused; "No", "Нет", "Жоқ", "12", "ok." and "中" pass.
+14. *A savepoint rollback discards the read event of the conflict step* (low). Documented, not refused: under DL-F05, beside the full rollback that discards it the same way; the domain uses no savepoints, and `tema_app` is trusted to commit what it reads.
+15. *The log page showed raw codes* (low). The system actor reads "System", an unknown action, role or view reads "Other action", "Other role" or "Other view" (the code stays in a data attribute), an unknown stage "Other stage" on every funnel screen, and the chain's verification date is a `<time>` inside the sentence. The pseudo-locale end-to-end test covers the decision queue, the staff view, the log extract, the routing form and the author's result, in `en-XA` (no untranslated string) and `ar-XB` (right to left, no sideways scroll).
+
+The reviewer's other notes: the top executive's `topic.read_log` and §B.4 no longer conflict (item 9); `routing_proposals.settings_version_id` is null and the re-score after a plain resubmission is a no-op, both already recorded in part A2 above (no settings version exists yet; the Tema-meter of slice 1.7 brings the reassessment).
 
 **Size.** L.
 
@@ -2944,6 +2968,9 @@ The language chip uses the stored language of the original and its source (`dete
 **Risks and mitigations.**
 - The human canonical burden on the protocol office → title and summary only; the rest is optional; machine translation is a switch when the lawyers allow it.
 - A Russian or Kazakh reader may still face a text they cannot read → the original comes first and is marked with its language; the limit is told to the owner in `docs/ru/OBZOR.md` (§L item 29).
+
+**Notes from the review of slice 1.4 (2026-12-14).**
+- **A plainly resubmitted non-English version has no canonical English.** Routing requires the human canonical title and summary only when a topic is routed (`tema.route_topic`, `TR007`). A resubmission that keeps the company stays with the same curator and is not routed again, so its new card version has no English title and summary until someone writes them. Slice 1.4 marks the gap on the staff view ("No English title and summary for this version yet", `content.label.canonicalMissing`, test ID `staff-topic-canonical-missing`) and changes nothing else. This slice owns the step: offer "Add English" for the title and summary of the latest version to the protocol office (and the author), as for the other fields, and decide whether the curator's decision waits for it while `languages.requireHumanCanonicalSummary` is on.
 
 **Size.** M.
 

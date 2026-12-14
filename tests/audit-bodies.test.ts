@@ -251,6 +251,7 @@ const BODIES: AuditBody[] = [
       cardVersionId: COMPANY,
       field,
       locale: 'en',
+      sourceSha256: 'a'.repeat(64),
     }),
   ),
   conflictDeclaredBody({
@@ -481,6 +482,20 @@ describe('audit bodies (§F.0.1)', () => {
       submission_id: ID,
       segment_count: 2,
     });
+  });
+
+  it('binds a canonical text to the hash of its original (content.canonical_written version 2)', () => {
+    const body = canonicalWrittenBody({
+      textId: ID,
+      topicId: ID,
+      submissionId: USER,
+      cardVersionId: COMPANY,
+      field: 'summary',
+      locale: 'en',
+      sourceSha256: 'b'.repeat(64),
+    });
+    expect(body.after).toMatchObject({ source_sha256: 'b'.repeat(64), engine: 'human', field: 'summary' });
+    expect(AUDIT_ACTIONS['content.canonical_written'].version).toBe(2);
   });
 
   it('records a received request as open and a closed one as the outcome, from open', () => {

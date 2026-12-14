@@ -6,6 +6,7 @@
     "other": "Other language ({code})"
   },
   "label": {
-    "humanCanonical": "English, written by a person"
+    "humanCanonical": "English, written by a person",
+    "canonicalMissing": "No English title and summary for this version yet."
   }
 }

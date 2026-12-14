@@ -68,7 +68,7 @@ export default async function CabinetPage() {
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="badge badge-neutral">
-                        {stage ? t(stage as 'topic.stage.new') : topic.stage}
+                        {stage ? t(stage as 'topic.stage.new') : t('topic.stage.other')}
                       </span>
                       <span className={`badge ${ASSESSMENT_BADGE[topic.assessmentMode]}`}>
                         {t(assessmentKey(topic.assessmentMode))}

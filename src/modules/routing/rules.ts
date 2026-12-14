@@ -78,7 +78,7 @@ export function chooseLine(
 /** Rule 3: the curator, from the candidates at or above the topic's level who are not its author. */
 export function chooseCurator(
   candidates: readonly RoutingCandidate[],
-  topic: { level: number; authorId: string },
+  topic: { level: number; authorId: string | null },
 ): { curatorId: string | null; ruleId: RoutingRuleId | null; eligible: number } {
   const byUser = new Map<string, RoutingCandidate>();
   for (const c of candidates) {

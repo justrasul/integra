@@ -74,8 +74,8 @@ export default async function DecisionQueuePage() {
                     )}
                   </span>
                   <span className="flex flex-wrap items-center gap-2">
-                    <span className="badge badge-neutral">
-                      {stage ? t(stage as 'topic.stage.new') : row.stage}
+                    <span className="badge badge-neutral" data-stage={row.stage}>
+                      {stage ? t(stage as 'topic.stage.new') : t('topic.stage.other')}
                     </span>
                     <span className={`badge ${ASSESSMENT_BADGE[row.assessmentMode]}`}>
                       {t(assessmentKey(row.assessmentMode))}

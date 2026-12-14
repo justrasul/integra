@@ -1,4 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import {
+  type AppendAuditInput,
+  type AuditActorRole,
+  appendAudit,
+  conflictDeclaredBody,
+  escalationResolvedBody,
+  topicDecisionBody,
+  topicResubmittedBody,
+  topicRoutedBody,
+} from '../src/modules/audit';
 import { DRAFT_SETTINGS_V2 } from '../src/modules/config';
 import { assessManual, type RegisteredTopic } from '../src/modules/pipeline';
 import { type Db, sql, type Tx, withActor } from '../src/platform/db';
@@ -20,8 +30,10 @@ import {
 // A fictional holding with companies A (and its subsidiary A1) and B, business lines and departments,
 // staff with lines, departments and levels, authors, rejection reasons, and helpers that move a topic the
 // way the domain functions of part A2 will: as tema_app, bound to the actor, through the SQL functions.
-// The audit entries of those moves are the domain's (part A2); these helpers write none. All people,
-// companies, lines and texts are fictional; settings values are test values.
+// Each successful move also appends the audit entry the domain appends (part A2), in the same
+// transaction: the database requires it at commit (TJ001, 20261214231600_funnel_audit_required.sql). The
+// bodies come from the builders of src/modules/audit/bodies.ts. All people, companies, lines and texts are
+// fictional; settings values are test values.
 
 export interface StaffGrant {
   role: RoleCode;
@@ -276,6 +288,44 @@ export interface RouteResult {
   before_curator_id: string | null;
 }
 
+/** The actor bound to the transaction. */
+async function actorOf(tx: Tx): Promise<string> {
+  const { rows } = await sql<{ id: string }>`select tema.actor_id()::text as id`.execute(tx);
+  const id = rows[0]?.id;
+  if (!id) throw new Error('fixture: the transaction has no actor');
+  return id;
+}
+
+/** The topic's company, submission and position as the actor of `tx` sees it (or undefined). */
+async function topicFacts(tx: Tx, topicId: string) {
+  const { rows } = await sql<{
+    company_id: string;
+    author_company_id: string;
+    submission_id: string;
+    escalated: boolean;
+  }>`select company_id, author_company_id, submission_id, open_escalation_id is not null as escalated
+       from tema.topics where id = ${topicId}::uuid`.execute(tx);
+  return rows[0];
+}
+
+/** Appends a fixture move's audit entry as the actor of `tx`, as the domain does. */
+async function fixtureAudit(
+  tx: Tx,
+  companyId: string,
+  body: Pick<AppendAuditInput, 'action' | 'subject' | 'before' | 'after'>,
+  role: AuditActorRole | null,
+): Promise<void> {
+  await appendAudit(tx, {
+    companyId,
+    action: body.action,
+    subject: body.subject,
+    before: body.before,
+    after: body.after,
+    actor: { id: await actorOf(tx), role },
+    requestId: null,
+  });
+}
+
 export async function routeInTx(tx: Tx, topicId: string, input: RouteInput): Promise<RouteResult> {
   const { rows } = await sql<RouteResult>`
     select * from tema.route_topic(${topicId}::uuid, ${input.revision}::int, ${input.companyId}::uuid,
@@ -283,7 +333,38 @@ export async function routeInTx(tx: Tx, topicId: string, input: RouteInput): Pro
                                    ${input.curatorId ?? null}::uuid, ${input.proposalId ?? null}::uuid)`.execute(
     tx,
   );
-  return rows[0] as RouteResult;
+  const r = rows[0] as RouteResult;
+  const facts = await topicFacts(tx, topicId);
+  if (!facts) throw new Error('fixture: the routed topic is not visible to the protocol office');
+  await fixtureAudit(
+    tx,
+    input.companyId,
+    topicRoutedBody({
+      action: r.action as 'route' | 'reroute',
+      topicId,
+      submissionId: facts.submission_id,
+      routingEventId: r.routing_event_id,
+      proposalId: input.proposalId ?? null,
+      followedProposal: r.followed_proposal,
+      before: {
+        companyId: r.before_company_id,
+        businessLineId: r.before_business_line_id,
+        departmentId: r.before_department_id,
+        curatorId: r.before_curator_id,
+        stage: r.from_stage,
+      },
+      after: {
+        companyId: input.companyId,
+        businessLineId: input.lineId ?? null,
+        departmentId: input.departmentId ?? null,
+        curatorId: input.curatorId ?? null,
+      },
+      toStage: r.to_stage,
+      revision: r.revision,
+    }),
+    'protocol_office',
+  );
+  return r;
 }
 
 export function route(db: Db, who: Person, topicId: string, input: RouteInput): Promise<RouteResult> {
@@ -320,6 +401,8 @@ export interface DeclareInput {
   relation?: 'none' | 'financial' | 'family' | 'employment' | 'other';
   note?: string | null;
   userId?: string;
+  /** The role of the audit entry; none named when omitted. */
+  role?: 'curator' | 'top_executive';
 }
 
 /** A conflict declaration for the topic revision, as the actor of `tx`; with an optional note. */
@@ -343,6 +426,23 @@ export async function declareInTx(
       note_text_id: noteId,
     } as never)
     .execute();
+  const facts = await topicFacts(tx, topicId);
+  if (facts) {
+    await fixtureAudit(
+      tx,
+      facts.company_id,
+      conflictDeclaredBody({
+        declarationId: id,
+        topicId,
+        submissionId: facts.submission_id,
+        topicRevision: input.revision,
+        hasConflict: input.hasConflict ?? false,
+        relation: input.relation ?? (input.hasConflict ? 'other' : 'none'),
+        noteTextId: noteId,
+      }),
+      input.role ?? null,
+    );
+  }
   return id;
 }
 
@@ -382,8 +482,12 @@ export async function decideInTx(
   input: DecideInput,
 ): Promise<DecideResult> {
   const decisionId = input.decisionId ?? randomUUID();
+  const role = input.role ?? 'curator';
   const declarationId =
+    // The implicit declaration's entry names no role: a guard test may decide in a role the person does
+    // not hold, and the database must refuse the decision (TK004), not the entry.
     input.declarationId ?? (await declareInTx(tx, actorId, topicId, { revision: input.revision }));
+  const before = await topicFacts(tx, topicId);
   const commentId =
     input.commentTextId !== undefined
       ? input.commentTextId
@@ -396,7 +500,58 @@ export async function decideInTx(
                                     ${input.reasonId ?? null}::uuid, ${commentId}::uuid,
                                     ${JSON.stringify(input.seen ?? NOT_AI_SEEN)}::jsonb,
                                     ${input.dueAt ?? null}::timestamptz)`.execute(tx);
-  return rows[0] as DecideResult;
+  const r = rows[0] as DecideResult;
+  const facts = before ?? (await topicFacts(tx, topicId));
+  if (!facts) throw new Error('fixture: the decided topic is not visible to the decider');
+  const seen = (input.seen ?? NOT_AI_SEEN) as {
+    mode: 'ai' | 'not_ai_assessed';
+    score_id: string | null;
+    band: string | null;
+    flags: string[];
+  };
+  await fixtureAudit(
+    tx,
+    facts.company_id,
+    topicDecisionBody({
+      kind: input.kind,
+      topicId,
+      submissionId: facts.submission_id,
+      decisionId,
+      declarationId,
+      commentTextId: commentId,
+      seen: { mode: seen.mode, scoreId: seen.score_id, band: seen.band, flags: seen.flags },
+      from: {
+        stage: r.from_stage,
+        state: r.from_state as 'active' | 'returned' | 'rejected',
+        escalated: facts.escalated,
+      },
+      to: {
+        stage: r.to_stage,
+        state: r.to_state as 'active' | 'returned' | 'rejected',
+        escalated: input.kind === 'escalate',
+      },
+      revision: r.revision,
+      rejectionReasonId: input.reasonId ?? null,
+      escalationId: r.escalation_id,
+      dueAt: input.dueAt ?? null,
+    }),
+    role,
+  );
+  if (r.resolved_escalation_id !== null && input.kind !== 'escalate') {
+    await fixtureAudit(
+      tx,
+      facts.company_id,
+      escalationResolvedBody({
+        escalationId: r.resolved_escalation_id,
+        topicId,
+        submissionId: facts.submission_id,
+        decisionId,
+        resolution: input.kind,
+      }),
+      role,
+    );
+  }
+  return r;
 }
 
 export function decide(db: Db, who: Person, topicId: string, input: DecideInput): Promise<DecideResult> {
@@ -458,9 +613,34 @@ export async function resubmit(
 ): Promise<ResubmitResult> {
   return withActor(db, { userId: author.id }, async (tx) => {
     await newAuthorDraft(tx, topic.submissionId, fields, language);
+    const before = await topicFacts(tx, topic.topicId);
+    const { rows: prev } = await sql<{ card_version_id: string }>`
+      select card_version_id from tema.topics where id = ${topic.topicId}::uuid`.execute(tx);
     const { rows } = await sql<ResubmitResult>`
       select * from tema.resubmit_topic(${topic.topicId}::uuid, ${revision}::int, null)`.execute(tx);
     const result = rows[0] as ResubmitResult;
+    if (!before) throw new Error('fixture: the author does not see the topic');
+    await fixtureAudit(
+      tx,
+      before.author_company_id,
+      topicResubmittedBody({
+        topicId: topic.topicId,
+        submissionId: topic.submissionId,
+        cardVersionId: result.card_version_id,
+        cardVersion: result.version,
+        reroutingRequired: result.rerouting_required,
+        before: {
+          stage: result.from_stage,
+          state: 'returned',
+          companyId: before.company_id,
+          cardVersionId: prev[0]?.card_version_id ?? result.card_version_id,
+        },
+        companyId: result.company_id,
+        toStage: result.to_stage,
+        revision: result.revision,
+      }),
+      'author',
+    );
     for (const field of ['title', 'summary'] as const) {
       await tx
         .insertInto('tema.content_texts')

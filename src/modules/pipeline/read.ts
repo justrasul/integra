@@ -174,7 +174,7 @@ export interface AuthorDecision {
   reasonId: string | null;
   /** The reason's names per locale (dictionary data); the page picks the reader's locale. */
   reasonNames: Record<string, string> | null;
-  /** The comment: its original first, then any translation (slices 1.6, 1.14). */
+  /** The comment: its original first, then any translation (slices 1.6, 1.14); none for an escalation. */
   comments: { textId: string; locale: string; text: string; engine: string; isOriginal: boolean }[];
 }
 
@@ -198,7 +198,9 @@ async function authorDecisions(tx: Tx, topicId: string): Promise<AuthorDecision[
     decidedAt: r.decided_at,
     reasonId: r.reason_id,
     reasonNames: r.reason_name_i18n,
-    comments: r.comment_texts.map((c) => ({
+    // An escalation's comment is a note to the top executive, never the author's (slice 1.4 review fix):
+    // the database returns none (migration 20261214231300); this is the second guard.
+    comments: (r.kind === 'escalate' ? [] : r.comment_texts).map((c) => ({
       textId: c.text_id,
       locale: c.locale,
       text: c.text,

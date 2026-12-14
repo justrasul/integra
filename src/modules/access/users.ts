@@ -66,8 +66,9 @@ export async function getOwnConsents(db: Db, actor: Actor): Promise<OwnConsents>
 }
 
 /**
- * The names of the given people as row-level security shows them to the actor (tema.users: the actor
- * and the staff of the companies where the actor holds a staff role). A staff screen uses it where it
+ * The names of the given people as row-level security shows them to the actor (tema.users: the actor,
+ * the staff of the companies where the actor holds a staff role, and authors only to the protocol office
+ * and the auditor role; tema.actor_visible_user_ids, slice 1.4 review fix). A staff screen uses it where it
  * offers a person to choose, as the routing form does with curators (slice 1.4); people the actor does
  * not see are left out. A person's own data, never interface text.
  */

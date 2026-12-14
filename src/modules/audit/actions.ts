@@ -61,7 +61,8 @@ export const AUDIT_ACTIONS = {
   // chain. Comments, notes and canonical texts never enter a body: their content text IDs do.
   'topic.routed': { version: 1, lane: 'decision' },
   'topic.rerouted': { version: 1, lane: 'decision' },
-  'content.canonical_written': { version: 1, lane: 'decision' },
+  // Version 2 (slice 1.4 review): adds source_sha256 (bodies.ts).
+  'content.canonical_written': { version: 2, lane: 'decision' },
   'conflict.declared': { version: 1, lane: 'decision' },
   'topic.taken': { version: 1, lane: 'decision' },
   'topic.returned': { version: 1, lane: 'decision' },

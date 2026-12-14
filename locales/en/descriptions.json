@@ -128,5 +128,14 @@
   "escalation.noDue": "No answer deadline is computed because no approved work calendar is in force yet (deadlines are counted in working days).",
   "content.label.humanCanonical": "Label of the English title and summary that a person wrote for a card in another language (machine translation is off).",
   "topic.log.actorNote": "Under the topic's audit log: only roles with the right to read the log see the acting person's ID; everyone else sees the role.",
-  "decision.authorCompany": "The company the author works for, on a staff screen. The curator sees the author only as a role and a company, never the person's name."
+  "decision.authorCompany": "The company the author works for, on a staff screen. The curator sees the author only as a role and a company, never the person's name.",
+  "topic.stage.other": "A stage the interface has no name for (such as a stage the holding added itself). Shown instead of the raw stage code.",
+  "topic.log.otherAction": "Topic audit log: an entry whose action the interface has no name for. Shown instead of the raw action code.",
+  "topic.log.otherRole": "Topic audit log: an actor role the interface has no name for. Shown instead of the raw role code.",
+  "topic.log.otherView": "Topic audit log, reads section: a recorded view the interface has no name for. Shown instead of the raw scope code.",
+  "topic.log.chain.verified": "Topic audit log, one entry: the hash chain holding it passed the last verification run. <time> wraps the run's date and time, {date}; keep the tag around it.",
+  "topic.log.chain.failed": "Topic audit log, one entry: the last verification run found the chain holding it broken. <time> wraps the run's date and time, {date}; keep the tag around it.",
+  "topic.log.chain.not_verified": "Topic audit log, one entry: the last verification run, dated {date}, did not cover the chain holding it. <time> wraps the run's date and time; keep the tag around it.",
+  "topic.log.readsTruncated": "Topic audit log, reads section, for the auditor: only the newest reads are listed; {count} is how many. The rest are in the audit log screen.",
+  "content.label.canonicalMissing": "Staff topic view: the card is in another language and nobody has written the English title and summary of its current version yet (for example after the author resubmitted it to the same curator). Machine translation is off."
 }

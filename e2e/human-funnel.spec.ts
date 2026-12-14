@@ -12,16 +12,22 @@ import { hydrated, SignedInPages, signIn, switchLanguage } from './support/ui';
 // offers only active reasons visible to the author, with the author's preview; the author reads the
 // reason and the comment in Russian; the auditor finds the read of the parties in the topic's log; a
 // declared conflict blocks the decision; the top executive takes an escalated topic; the author resubmits a
-// returned topic with another company and the protocol office reroutes it. The staff view in the
-// pseudo-locale en-XA shows no untranslated interface string (@pseudo-locale, development server).
+// returned topic with another company, the staff view marks the new version's missing English title and
+// summary, the protocol office writes them and reroutes it, and the new curator reads them. The decision
+// queue, the staff view, the log extract, the routing form and the author's result show no untranslated
+// interface string in the pseudo-locale en-XA and run right to left in ar-XB (@pseudo-locale, development
+// server).
 //
 // The seeded topics (src/modules/demo/topics.ts) are fictional; each test uses its own, so the specs
 // never share one: recycled-asphalt (scored, unrouted), parking-sensors (curator A declared a conflict),
 // smart-water-meters (routed to curator A), rainwater-reuse (returned for rework), courtyard-lighting
-// (routed; read in en-XA only).
+// (routed), solar-panels (scored, unrouted) and rooftop-gardens (rejected), the last three read in the
+// pseudo-locales only.
 
 const PHONE = { width: 360, height: 800 };
 test.use({ viewport: PHONE });
+
+const RESUBMITTED_TITLE = 'Rainwater from roofs for courtyard watering, with payback';
 
 const REJECT_COMMENT = 'Экономия не подтверждена расчётом. Приложите смету и расчёт окупаемости.';
 
@@ -163,7 +169,8 @@ test('routing, the conflict step, a rejection with its preview, the author’s r
         if (!reason) throw new Error('the demo reason economics_not_proven is missing');
         await select.selectOption({ label: reason.name.en });
         await curator.getByTestId('decision-reject-comment').fill(REJECT_COMMENT);
-        // The preview is in the card's language (Russian), as the author will read it.
+        // The preview is in the author's interface locale (Russian for the demo author, who joined in
+        // Russian), as the author will read it; the card is Russian too.
         await expect(curator.getByTestId('decision-preview-outcome')).toHaveText(
           message('ru', 'author', 'result.kind.reject'),
         );
@@ -304,6 +311,13 @@ test('the author resubmits a returned topic with another company, and the protoc
         .toBe(1);
       await expect(row).toHaveAttribute('data-rerouting', 'true');
       await expect(row.getByTestId('routing-topic-rerouting')).toBeVisible();
+      await test.step('the staff view says the new version has no English title and summary yet', async () => {
+        await office.goto(`/topics/${publicId}`);
+        await expect(office.getByTestId('staff-topic-canonical-missing')).toHaveText(
+          message('en', 'content', 'label.canonicalMissing'),
+        );
+        await office.goto('/office/routing');
+      });
       await row.getByTestId('routing-open').click();
       await expect(office.getByTestId('routing-rerouting-required')).toBeVisible();
       await office.getByTestId('routing-company').selectOption(mining);
@@ -318,41 +332,73 @@ test('the author resubmits a returned topic with another company, and the protoc
       await office
         .locator(`[data-testid="routing-curator"][data-user-id="${account('curator_b').userId}"] input`)
         .check();
-      if (await office.getByTestId('routing-canonical').isVisible()) {
-        if (await office.getByTestId('routing-canonical-title').isVisible())
-          await office
-            .getByTestId('routing-canonical-title')
-            .fill('Rainwater from roofs for courtyard watering');
-        if (await office.getByTestId('routing-canonical-summary').isVisible())
-          await office
-            .getByTestId('routing-canonical-summary')
-            .fill('Collect rainwater from roofs to water courtyards, with the payback and estimate added.');
-      }
+      // A Russian card: the new version needs its own English title and summary, written by a person.
+      await expect(office.getByTestId('routing-canonical')).toBeVisible();
+      await office.getByTestId('routing-canonical-title').fill(RESUBMITTED_TITLE);
+      await office
+        .getByTestId('routing-canonical-summary')
+        .fill('Collect rainwater from roofs to water courtyards, with the payback and estimate added.');
       await confirm.click();
       // The resubmission with another company sent the topic back to the queue: it is routed afresh.
       await office.waitForURL(new RegExp(`/office/routing\\?routed=${publicId}&action=route$`));
       await expect(office.getByTestId('routing-done')).toBeVisible();
     }
   });
+
+  await test.step("curator B reads the new version's English title", async () => {
+    const curator = await signedIn(browser, 'curator_b', `/topics/${publicId}`);
+    const canonical = curator.getByTestId('staff-topic-canonical');
+    await expect(canonical).toContainText(message('en', 'content', 'label.humanCanonical'));
+    await expect(canonical).toContainText(RESUBMITTED_TITLE);
+    await expect(curator.getByTestId('staff-topic-canonical-missing')).toHaveCount(0);
+  });
 });
 
-test('en-XA: the staff view and the decision queue show no untranslated interface string', {
+/**
+ * Opens the screens as the account in en-XA, then in ar-XB, and sets English back: en-XA shows no
+ * untranslated interface string (catalog keys only, codes never raw), ar-XB runs right to left; neither
+ * scrolls sideways on a phone.
+ */
+async function inPseudoLocales(
+  browser: Browser,
+  key: AccountKey,
+  screens: { name: string; path: string; ready: string }[],
+): Promise<void> {
+  await withPage(browser, async (page) => {
+    await signIn(page, key);
+    try {
+      for (const tag of ['en-XA', 'ar-XB'] as const) {
+        await switchLanguage(page, tag);
+        for (const screen of screens) {
+          await page.goto(screen.path);
+          await expect(page.getByTestId(screen.ready).first()).toBeVisible();
+          if (tag === 'en-XA') expect(await untranslatedWords(page), screen.name).toEqual([]);
+          else await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+          await expectNoSidewaysScroll(page, `${tag} ${screen.name}`);
+        }
+      }
+    } finally {
+      // Demo people read English; leave the preference as the other specs expect it.
+      await switchLanguage(page, 'en');
+    }
+  });
+}
+
+test('en-XA and ar-XB: the funnel screens show no untranslated interface string and fit right to left', {
   tag: '@pseudo-locale',
-}, async ({ page }) => {
+}, async ({ browser }) => {
   // The development server compiles each route on its first request.
-  test.setTimeout(480_000);
-  await signIn(page, 'curator_a');
-  await switchLanguage(page, 'en-XA');
-  try {
-    await page.goto('/topics');
-    await expect(page.getByTestId('decision-queue')).toBeVisible();
-    expect(await untranslatedWords(page), 'decision queue').toEqual([]);
-    await page.goto(`/topics/${seededTopic('courtyard-lighting')}`);
-    await expect(page.getByTestId('decision-start')).toBeVisible();
-    expect(await untranslatedWords(page), 'staff topic view').toEqual([]);
-    await expectNoSidewaysScroll(page, 'en-XA staff topic view');
-  } finally {
-    // Demo staff read English; leave the preference as the other specs expect it.
-    await switchLanguage(page, 'en');
-  }
+  test.setTimeout(900_000);
+  const lighting = seededTopic('courtyard-lighting');
+  await inPseudoLocales(browser, 'curator_a', [
+    { name: 'decision queue', path: '/topics', ready: 'decision-queue' },
+    { name: 'staff topic view', path: `/topics/${lighting}`, ready: 'decision-start' },
+    { name: 'log extract', path: `/topics/${lighting}/log`, ready: 'topic-log-entry' },
+  ]);
+  await inPseudoLocales(browser, 'protocol_office', [
+    { name: 'routing form', path: `/office/routing/${seededTopic('solar-panels')}`, ready: 'routing-form' },
+  ]);
+  await inPseudoLocales(browser, 'author', [
+    { name: 'cabinet result', path: `/cabinet/${seededTopic('rooftop-gardens')}`, ready: 'topic-result' },
+  ]);
 });

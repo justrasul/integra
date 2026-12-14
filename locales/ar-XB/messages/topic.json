@@ -8,7 +8,8 @@
     "in_progress": "‏‮In‬‏ ‏‮progress‬‏",
     "deal": "‏‮Deal‬‏",
     "money_received": "‏‮Money‬‏ ‏‮received‬‏",
-    "closed": "‏‮Closed‬‏"
+    "closed": "‏‮Closed‬‏",
+    "other": "‏‮Other‬‏ ‏‮stage‬‏"
   },
   "state": {
     "active": "‏‮Active‬‏",
@@ -23,15 +24,19 @@
     "decisions": "‏‮Decisions‬‏ ‏‮and‬‏ ‏‮changes‬‏",
     "empty": "‏‮No‬‏ ‏‮entries.‬‏",
     "chain": {
-      "verified": "‏‮Chain‬‏ ‏‮verified‬‏ {date}",
-      "failed": "‏‮Chain‬‏ ‏‮check‬‏ ‏‮failed‬‏ {date}",
-      "not_verified": "‏‮Chain‬‏ ‏‮not‬‏ ‏‮covered‬‏ ‏‮by‬‏ ‏‮the‬‏ ‏‮check‬‏ ‏‮of‬‏ {date}",
+      "verified": "‏‮Chain‬‏ ‏‮verified‬‏ <time>{date}</time>",
+      "failed": "‏‮Chain‬‏ ‏‮check‬‏ ‏‮failed‬‏ <time>{date}</time>",
+      "not_verified": "‏‮Chain‬‏ ‏‮not‬‏ ‏‮covered‬‏ ‏‮by‬‏ ‏‮the‬‏ ‏‮check‬‏ ‏‮of‬‏ <time>{date}</time>",
       "never": "‏‮Chain‬‏ ‏‮not‬‏ ‏‮checked‬‏ ‏‮yet‬‏"
     },
     "actorNote": "‏‮Roles‬‏ ‏‮that‬‏ ‏‮may‬‏ ‏‮read‬‏ ‏‮the‬‏ ‏‮log‬‏ ‏‮see‬‏ ‏‮who‬‏ ‏‮acted‬‏ ‏‮as‬‏ ‏‮an‬‏ ‏‮ID;‬‏ ‏‮others‬‏ ‏‮see‬‏ ‏‮the‬‏ ‏‮role‬‏ ‏‮only.‬‏",
+    "otherView": "‏‮Other‬‏ ‏‮view‬‏",
+    "otherRole": "‏‮Other‬‏ ‏‮role‬‏",
+    "otherAction": "‏‮Other‬‏ ‏‮action‬‏",
     "reads": "‏‮Reads‬‏",
     "readsIntro": "‏‮Who‬‏ ‏‮opened‬‏ ‏‮the‬‏ ‏‮topic,‬‏ ‏‮its‬‏ ‏‮sources,‬‏ ‏‮the‬‏ ‏‮parties‬‏ ‏‮at‬‏ ‏‮the‬‏ ‏‮conflict‬‏ ‏‮step‬‏ ‏‮and‬‏ ‏‮this‬‏ ‏‮log.‬‏",
     "readsEmpty": "‏‮No‬‏ ‏‮reads‬‏ ‏‮recorded.‬‏",
+    "readsTruncated": "‏‮Newest‬‏ ‏‮reads‬‏ ‏‮shown:‬‏ {count, number}‏‮.‬‏ ‏‮Older‬‏ ‏‮ones‬‏ ‏‮are‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮audit‬‏ ‏‮log.‬‏",
     "logged": "‏‮Opening‬‏ ‏‮this‬‏ ‏‮log‬‏ ‏‮is‬‏ ‏‮recorded‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮audit‬‏ ‏‮log.‬‏",
     "back": "‏‮Back‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮topic‬‏"
   }

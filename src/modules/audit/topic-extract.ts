@@ -108,14 +108,25 @@ export interface TopicReadEvent {
   view: keyof typeof READ_VIEWS | null;
 }
 
+/** The most read events listTopicReadEvents returns; the screen says when there are more. */
+export const TOPIC_READ_EVENTS_LIMIT = 500;
+
+/** The newest read events of a topic, and whether older ones were left out. */
+export interface TopicReadEvents {
+  events: TopicReadEvent[];
+  /** More than TOPIC_READ_EVENTS_LIMIT events exist: the oldest are not in `events`. */
+  truncated: boolean;
+}
+
 /**
  * The reads lane of a topic for the auditor role (slice 1.4, demo step 9): the read events whose subject
- * is the topic or its submission, newest first. Row-level security returns only the companies where the
+ * is the topic or its submission, newest first, at most TOPIC_READ_EVENTS_LIMIT of them; `truncated`
+ * says whether older ones exist (one more row is fetched to know; slice 1.4 review fix). Row-level security returns only the companies where the
  * actor holds the auditor role (read_events_app_read); the policy check here refuses anyone without an
  * auditor role with a second factor. The screen calls it after the log extract, which records the
  * audit.log_viewed event of the page. Errors: errors.not_found, ForbiddenError.
  */
-export async function listTopicReadEvents(db: Db, actor: Actor, topicId: string): Promise<TopicReadEvent[]> {
+export async function listTopicReadEvents(db: Db, actor: Actor, topicId: string): Promise<TopicReadEvents> {
   if (typeof topicId !== 'string' || !UUID_RE.test(topicId)) throw new DomainError('errors.not_found');
   if (!effectiveRoles(actor).some((r) => r.role === 'auditor')) throw new ForbiddenError('audit.read');
   return withActor(db, { userId: actor.userId, requestId: actor.requestId }, async (tx) => {
@@ -135,9 +146,10 @@ export async function listTopicReadEvents(db: Db, actor: Actor, topicId: string)
         ]),
       )
       .orderBy('id', 'desc')
-      .limit(500)
+      .limit(TOPIC_READ_EVENTS_LIMIT + 1)
       .execute();
-    return rows.map((r) => ({
+    const truncated = rows.length > TOPIC_READ_EVENTS_LIMIT;
+    const events = rows.slice(0, TOPIC_READ_EVENTS_LIMIT).map((r) => ({
       id: String(r.id),
       at: r.at,
       actorId: r.actor_id,
@@ -147,5 +159,6 @@ export async function listTopicReadEvents(db: Db, actor: Actor, topicId: string)
       scope: r.scope,
       view: readViewOf(r.subject_type, r.scope),
     }));
+    return { events, truncated };
   });
 }

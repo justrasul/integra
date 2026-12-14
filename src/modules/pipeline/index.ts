@@ -139,5 +139,5 @@ export {
   transitionToState,
 } from './state-machine';
 export { formatTopicId, MAX_TOPIC_NUMBER, parseTopicId, TOPIC_ID_RE, topicYear } from './topic-id';
-export { readTopicRow, requireTopicRow, staffResource, type TopicRow } from './topic-row';
+export { readTopicRow, requireTopicRow, staffResource, type TopicRow, topicAuthoredBy } from './topic-row';
 export { type RegisteredTopic, type RegisterTopicInput, registerTopic } from './topics';

@@ -5,6 +5,7 @@ import {
   type CanonicalTexts,
   requireTopicRow,
   staffResource,
+  topicAuthoredBy,
   writeTopicCanonicalIn,
 } from '@/modules/pipeline';
 import { type Db, sql, withActor } from '@/platform/db';
@@ -110,8 +111,9 @@ export async function confirmRouting(
     if (t.authorId === actor.userId) throw new DomainError('errors.not_found');
     authorize(actor, 'topic.route', staffResource(t));
     if (t.revision !== input.expectedRevision) throw new ConflictError();
-    // The topic's author never decides on it (TK003): routing it to them is refused here, not later.
-    if (curatorId !== null && curatorId === t.authorId) {
+    // The topic's author never decides on it (TK003): routing it to them is refused here, not later. The
+    // row does not carry the author's ID for staff (topic-row.ts); the database answers yes or no.
+    if (curatorId !== null && (await topicAuthoredBy(tx, t.topicId, curatorId))) {
       throw new DomainError('errors.routing.curator_not_candidate');
     }
     const canonical =

@@ -130,10 +130,12 @@ export const AUDIT_BODY_SPECS = {
   'topic.routed': ROUTING_SPEC,
   'topic.rerouted': ROUTING_SPEC,
   // A person's canonical English title or summary: the text's ID, field and locale, never the text.
+  // Version 2 (slice 1.4 review): source_sha256, the hash of the original the text renders, so the entry
+  // binds the canonical text to its original.
   'content.canonical_written': {
     subjectType: 'content_text',
     before: [],
-    after: ['topic_id', 'submission_id', 'card_version_id', 'field', 'locale', 'engine'],
+    after: ['topic_id', 'submission_id', 'card_version_id', 'field', 'locale', 'source_sha256', 'engine'],
   },
   // The note of a declared conflict is a content text: its ID only.
   'conflict.declared': {
@@ -455,7 +457,10 @@ export function topicRoutedBody(input: {
   };
 }
 
-/** A person wrote the canonical English title or summary of a card in another language (engine human). */
+/**
+ * A person wrote the canonical English title or summary of a card in another language (engine human):
+ * the text's ID, field and locale, and the hash of the original it renders (the row's source_sha256).
+ */
 export function canonicalWrittenBody(input: {
   textId: string;
   topicId: string;
@@ -463,6 +468,7 @@ export function canonicalWrittenBody(input: {
   cardVersionId: string;
   field: 'title' | 'summary';
   locale: string;
+  sourceSha256: string;
 }): AuditBody<'content.canonical_written'> {
   return {
     action: 'content.canonical_written',
@@ -474,6 +480,7 @@ export function canonicalWrittenBody(input: {
       card_version_id: input.cardVersionId,
       field: input.field,
       locale: input.locale,
+      source_sha256: input.sourceSha256,
       engine: 'human',
     },
   };

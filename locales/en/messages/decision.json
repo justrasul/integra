@@ -21,7 +21,7 @@
   "draftLabel": "Draft — to be approved",
   "noReasons": "No active rejection reason may be shown to the author. Ask the protocol office to add one.",
   "preview": "What the author will read",
-  "previewHint": "The author's page shows exactly this, in the card's language.",
+  "previewHint": "The author's page shows exactly this, in the author's language.",
   "escalateHint": "The topic goes to the top executive, who decides.",
   "escalateComment": "Comment to the top executive",
   "escalateCommentHint": "Optional.",

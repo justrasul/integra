@@ -14,7 +14,7 @@ import type {
 } from '@/platform/schema';
 import { staffReader, type TopicReader, type TopicTransitionView } from './read';
 import { transitionTarget } from './state-machine';
-import { positionOf, readTopicRow, staffResource, type TopicRow } from './topic-row';
+import { positionOf, readTopicAuthorId, readTopicRow, staffResource, type TopicRow } from './topic-row';
 
 // The staff side of a topic (docs/plans/stage-1.md slice 1.4, §B.4, §F.0.2): the topic view of the
 // protocol office, curators, department members, the top executive and the auditor role, and the
@@ -111,6 +111,11 @@ export interface StaffTopic {
   ownDeclaration: OwnDeclarationView | null;
   /** The actor declared a conflict on this topic at any revision: every later decision is blocked (TK003). */
   conflictDeclared: boolean;
+  /**
+   * The author's interface locale code (tema.topic_author_locale), for the decider's preview of what the
+   * author will read; null when the actor has no decision open (slice 1.4 review fix).
+   */
+  authorLocale: string | null;
   createdAt: Date;
 }
 
@@ -138,6 +143,13 @@ export function openDecisionRoles(actor: Actor, t: TopicRow): DeciderRole[] {
     if (!can(inRole, 'topic.decide', resource)) return false;
     return DECISION_KINDS.some((k) => transitionTarget(k, p.stage, p.state, p.escalated, role) !== null);
   });
+}
+
+/** The author's interface locale code (tema.topic_author_locale; TL002 when not visible). */
+async function topicAuthorLocale(tx: Tx, topicId: string): Promise<string | null> {
+  const { rows } = await sql<{ locale: string | null }>`
+    select tema.topic_author_locale(${topicId}::uuid) as locale`.execute(tx);
+  return rows[0]?.locale ?? null;
 }
 
 /** The author as a role code and the author company (tema.topic_author_ref; TL002 when not visible). */
@@ -246,6 +258,8 @@ export async function getStaffTopic(db: Db, actor: Actor, topicId: string): Prom
       .execute();
     const own = declarations.find((d) => d.topic_revision === t.revision);
     const last = transitions.at(-1);
+    const decisionRoles = openDecisionRoles(actor, t);
+    const authorLocale = decisionRoles.length > 0 ? await topicAuthorLocale(tx, t.topicId) : null;
     return {
       topicId: t.topicId,
       publicId: t.publicId,
@@ -273,7 +287,7 @@ export async function getStaffTopic(db: Db, actor: Actor, topicId: string): Prom
       author,
       reader,
       rights: rights.rows.map((r) => ({ action: r.action, roleCode: r.role_code, reach: r.reach })),
-      decisionRoles: openDecisionRoles(actor, t),
+      decisionRoles,
       reroutingRequired: last?.revision === t.revision && last.action === 'resubmit_reroute',
       transitions: transitions.map((x) => ({
         revision: x.revision,
@@ -304,6 +318,7 @@ export async function getStaffTopic(db: Db, actor: Actor, topicId: string): Prom
           }
         : null,
       conflictDeclared: declarations.some((d) => d.has_conflict),
+      authorLocale,
       createdAt: t.createdAt,
     };
   });
@@ -342,14 +357,17 @@ export async function getTopicAuthorIdentity(
       reader.reach,
     );
     const ref = await authorRef(tx, t.topicId);
+    // The author's ID is read only here, after the read event (topic-row.ts).
+    const authorId = await readTopicAuthorId(tx, t.topicId);
+    if (!authorId) throw new DomainError('errors.not_found');
     const person = await tx
       .selectFrom('tema.users')
       .select(['id', 'display_name'])
-      .where('id', '=', t.authorId)
+      .where('id', '=', authorId)
       .executeTakeFirst();
     return {
       topicId: t.topicId,
-      userId: t.authorId,
+      userId: authorId,
       displayName: person?.display_name ?? null,
       roleCode: ref.roleCode,
       companyId: ref.companyId,

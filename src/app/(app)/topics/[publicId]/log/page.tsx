@@ -14,8 +14,9 @@ import {
   getTopicLogExtract,
   listTopicReadEvents,
   READ_VIEWS,
+  TOPIC_READ_EVENTS_LIMIT,
   type TopicLogEntry,
-  type TopicReadEvent,
+  type TopicReadEvents,
 } from '@/modules/audit';
 import { isMessageKey, t as translate } from '@/modules/i18n';
 import { topicIdOfPublicId } from '@/modules/pipeline';
@@ -60,18 +61,21 @@ export default async function TopicLogPage({ params }: { params: Params }) {
     throw err;
   }
   const auditor = effectiveRoles(actor).some((r) => r.role === 'auditor');
-  const reads: TopicReadEvent[] | null = auditor ? await listTopicReadEvents(db(), actor, topicId) : null;
+  const reads: TopicReadEvents | null = auditor ? await listTopicReadEvents(db(), actor, topicId) : null;
 
   const t = await getTranslations();
   const fmt = await requestFormat();
+  // Codes are never shown raw (slice 1.4 review fix): an action, role or view the catalogs do not name
+  // reads as a generic label, and the code stays in a data attribute for support.
   const label = (action: string) => {
     const key = `audit.actions.${action}`;
-    return isMessageKey(key) ? translate(fmt.locale, key) : action;
+    return isMessageKey(key) ? translate(fmt.locale, key) : t('topic.log.otherAction');
   };
   const role = (code: string | null) => {
     if (!code) return null;
+    if (code === 'system') return t('audit.entry.system');
     const key = `common.roles.${code}`;
-    return isMessageKey(key) ? translate(fmt.locale, key) : code;
+    return isMessageKey(key) ? translate(fmt.locale, key) : t('topic.log.otherRole');
   };
   const subject = (type: string | null, id: string | null) =>
     type
@@ -80,6 +84,14 @@ export default async function TopicLogPage({ params }: { params: Params }) {
           shortId(id),
         )
       : null;
+  // The verifier run's date is formatted on the server and marked as a <time> inside the sentence.
+  const chainVerifiedLabel = (status: TopicLogEntry['chainStatus'], at: Date | null) =>
+    at
+      ? t.rich(`topic.log.chain.${status}`, {
+          date: fmt.dateTime(at),
+          time: (chunks) => <time dateTime={at.toISOString()}>{chunks}</time>,
+        })
+      : t('topic.log.chain.never');
 
   return (
     <>
@@ -99,6 +111,7 @@ export default async function TopicLogPage({ params }: { params: Params }) {
                   className="flex flex-col gap-1 rounded-[12px] border border-line p-3"
                   data-testid="topic-log-entry"
                   data-action={e.action}
+                  data-role={e.actorRole ?? ''}
                   data-chain={e.chainStatus}
                 >
                   <span className="flex flex-wrap items-center justify-between gap-2">
@@ -122,11 +135,11 @@ export default async function TopicLogPage({ params }: { params: Params }) {
                       className={`badge ${CHAIN_BADGE[e.chainStatus]} whitespace-normal`}
                       data-testid="topic-log-chain"
                     >
-                      {e.chainVerifiedAt
-                        ? t(`topic.log.chain.${e.chainStatus}`, { date: fmt.dateTime(e.chainVerifiedAt) })
-                        : t('topic.log.chain.never')}
+                      {chainVerifiedLabel(e.chainStatus, e.chainVerifiedAt)}
                     </span>
-                    <span className="mono hint">{shortHash(e.hash)}</span>
+                    <span className="mono hint" data-raw="">
+                      {shortHash(e.hash)}
+                    </span>
                   </span>
                 </li>
               ))}
@@ -141,21 +154,22 @@ export default async function TopicLogPage({ params }: { params: Params }) {
               {t('topic.log.reads')}
             </h2>
             <p className="hint">{t('topic.log.readsIntro')}</p>
-            {reads.length === 0 ? (
+            {reads.events.length === 0 ? (
               <p className="mt-2 text-muted">{t('topic.log.readsEmpty')}</p>
             ) : (
               <ol className="mt-3 flex flex-col gap-2">
-                {reads.map((r) => (
+                {reads.events.map((r) => (
                   <li
                     key={r.id}
                     className="flex flex-col gap-1 rounded-[12px] border border-line p-3"
                     data-testid="topic-log-read"
                     data-view={r.view ?? ''}
                     data-scope={r.scope ?? ''}
+                    data-role={r.actorRole ?? ''}
                   >
                     <span className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold">
-                        {r.view ? label(READ_VIEWS[r.view].label) : (r.scope ?? '')}
+                        {r.view ? label(READ_VIEWS[r.view].label) : t('topic.log.otherView')}
                       </span>
                       <time dateTime={r.at.toISOString()} className="hint">
                         {fmt.dateTime(r.at)}
@@ -166,6 +180,11 @@ export default async function TopicLogPage({ params }: { params: Params }) {
                 ))}
               </ol>
             )}
+            {reads.truncated ? (
+              <p className="hint mt-3" data-testid="topic-log-reads-truncated">
+                {t('topic.log.readsTruncated', { count: TOPIC_READ_EVENTS_LIMIT })}
+              </p>
+            ) : null}
           </section>
         ) : null}
 

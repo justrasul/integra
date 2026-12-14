@@ -127,17 +127,23 @@ describe('audit.topic_extract', () => {
     expect(actions).toEqual([
       ['topic.registered', w.coA],
       ['topic.assessed', w.coB],
+      ['topic.routed', w.coB],
       ['routing.proposed', w.coB],
     ]);
     expect(new Set(rows.map((r) => r.company_id)).size).toBe(2);
     expect(rows[0]).toMatchObject({ actor_id: w.authorA.id, actor_role: 'author', subject_type: 'topic' });
     expect(rows[1]).toMatchObject({ actor_id: null, actor_role: 'system' });
-    expect(rows[2]?.after).toMatchObject({ curator_id: w.curatorB.id });
     expect(rows[2]).toMatchObject({ actor_id: w.officeH.id, actor_role: 'protocol_office' });
+    expect(rows[3]?.after).toMatchObject({ curator_id: w.curatorB.id });
+    expect(rows[3]).toMatchObject({ actor_id: w.officeH.id, actor_role: 'protocol_office' });
     for (const r of rows) expect(r.hash).toMatch(/^[0-9a-f]{64}$/);
-    // The holding's protocol office and top executive hold topic.read_log too.
+    // The holding's protocol office and top executive hold topic.read_log too. The author's ID goes only
+    // to a holder of topic.read_author_identity: the protocol office, not the top executive (slice 1.4
+    // review fix, migration 20261214231500).
     expect((await extract(w.officeH)).map((r) => r.actor_id)).toContain(w.authorA.id);
-    expect((await extract(w.topExec)).map((r) => r.actor_id)).toContain(w.authorA.id);
+    const asTop = (await extract(w.topExec)).map((r) => r.actor_id);
+    expect(asTop).not.toContain(w.authorA.id);
+    expect(asTop).toContain(w.officeH.id);
   });
 
   it('gives a curator and the author role codes only, never actor IDs or the curator', async () => {
@@ -146,11 +152,17 @@ describe('audit.topic_extract', () => {
       expect(
         rows.map((r) => r.action),
         who.actor.requestId,
-      ).toEqual(['topic.registered', 'topic.assessed', 'routing.proposed']);
-      expect(rows.map((r) => r.actor_id)).toEqual([null, null, null]);
-      expect(rows.map((r) => r.actor_role)).toEqual(['author', 'system', 'protocol_office']);
+      ).toEqual(['topic.registered', 'topic.assessed', 'topic.routed', 'routing.proposed']);
+      expect(rows.map((r) => r.actor_id)).toEqual([null, null, null, null]);
+      expect(rows.map((r) => r.actor_role)).toEqual([
+        'author',
+        'system',
+        'protocol_office',
+        'protocol_office',
+      ]);
       expect(rows[2]?.after).toMatchObject({ curator_id: null });
-      expect(rows[2]?.before).toEqual({ curator_id: null });
+      expect(rows[3]?.after).toMatchObject({ curator_id: null });
+      expect(rows[3]?.before).toEqual({ curator_id: null });
       const text = JSON.stringify(rows);
       expect(text).not.toContain(w.curatorB.id);
       expect(text).not.toContain(w.officeH.id);
@@ -220,6 +232,7 @@ describe('audit.topic_extract', () => {
       expect(await status()).toEqual({
         'topic.registered': ['not_verified', false],
         'topic.assessed': ['not_verified', false],
+        'topic.routed': ['not_verified', false],
         'routing.proposed': ['not_verified', false],
       });
     }
@@ -228,6 +241,7 @@ describe('audit.topic_extract', () => {
     expect(await status()).toEqual({
       'topic.registered': ['verified', true],
       'topic.assessed': ['verified', true],
+      'topic.routed': ['verified', true],
       'routing.proposed': ['verified', true],
     });
     // A later one-company run of B that failed: B's chain is failed, A's stays verified.
@@ -235,6 +249,7 @@ describe('audit.topic_extract', () => {
     expect(await status()).toEqual({
       'topic.registered': ['verified', true],
       'topic.assessed': ['failed', true],
+      'topic.routed': ['failed', true],
       'routing.proposed': ['failed', true],
     });
     // An entry newer than the last run of its chain is not verified yet.

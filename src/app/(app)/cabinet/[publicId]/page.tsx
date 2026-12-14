@@ -46,6 +46,8 @@ function digitsOf(currency: string | null): number {
 
 /** The comment as the reader reads it: a version in the reader's language if there is one, else the original. */
 function commentFor(d: AuthorDecision, locale: string) {
+  // An escalation's comment is the curator's note to the top executive, not the author's to read.
+  if (d.kind === 'escalate') return null;
   const base = locale.split('-')[0];
   return (
     d.comments.find((c) => c.locale === locale || c.locale === base) ??
@@ -126,7 +128,7 @@ export default async function TopicPage({ params, searchParams }: { params: Para
             <dt className="text-muted">{t('cabinet.topic.stage')}</dt>
             <dd className="flex flex-wrap items-center gap-2">
               <span className="font-semibold" data-testid="topic-stage" data-stage={topic.stage}>
-                {stage ? t(stage as 'topic.stage.new') : topic.stage}
+                {stage ? t(stage as 'topic.stage.new') : t('topic.stage.other')}
               </span>
               <span
                 className={`badge ${ASSESSMENT_BADGE[topic.assessmentMode]}`}
@@ -346,7 +348,9 @@ export default async function TopicPage({ params, searchParams }: { params: Para
                   data-testid="topic-transition"
                   data-stage={tr.toStage}
                 >
-                  <span className="font-semibold">{to ? t(to as 'topic.stage.new') : tr.toStage}</span>
+                  <span className="font-semibold">
+                    {to ? t(to as 'topic.stage.new') : t('topic.stage.other')}
+                  </span>
                   <span className="hint">
                     {tr.actorRole === 'system'
                       ? t('cabinet.topic.system')

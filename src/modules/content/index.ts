@@ -20,6 +20,8 @@
 //   (owner conflict_note, field body), written before the decision or declaration that names them
 //   writeHumanCanonical(tx, { cardVersionId, field, text }) -> ContentText: a person's canonical English
 //   title or summary (engine human); readHumanCanonical(tx, cardVersionId) -> the current ones by field
+//   hasWords(text): at least one letter or digit, the rule of a comment or note (review fix; the database
+//   refuses others with CHECK content_texts_words)
 
 export {
   CANONICAL_FIELDS,
@@ -51,3 +53,4 @@ export {
   writeDsrResponse,
   writeOriginal,
 } from './texts';
+export { hasWords } from './words';

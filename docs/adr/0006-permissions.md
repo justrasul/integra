@@ -112,6 +112,18 @@ Built in slice 1.4, part A1 (`docs/plans/stage-1.md` §B.4, §C.1, §C.2; migrat
 - **Dated deviations from §C.2** (recorded in the plan's slice 1.4 notes): the assigned curator always reads
   the topic; `topic.route` and `topic.write_canonical` need `levelAllowed`; the decider may not be the topic's
   author; the conflict step needs an open decision.
+- **Review of slice 1.4 (2026-12-14): who may read the person.** `users_app_read` let every staff role read
+  every member of a company where it holds a staff role, authors included, so a curator, a department member
+  or a top executive could resolve the author ID of a visible topic to a name and an e-mail. Migration
+  `20261214231400_author_identity_people` replaces the scope with `tema.actor_visible_user_ids()`: the
+  protocol office and the auditor role read every member of their companies (they hold
+  `topic.read_author_identity`); the other staff roles read members who hold a staff role there, never a
+  member whose only role there is author. `audit.topic_extract` returns the `actor_id` of the author's own
+  entries only to a caller who also holds `topic.read_author_identity`, so the top executive's
+  `topic.read_log` no longer reveals the author (`20261214231500`). The application keeps the author's ID
+  out of staff code paths (`readTopicRow`, `topicAuthoredBy`). Still open for the security fix round: the
+  opaque author ID in `tema.topics.author_id` and the other columns listed in DL-F05; column grants and
+  definer accessors are the planned fix.
 
 ## Consequences
 

@@ -9,7 +9,8 @@ import { authorResource, requireTopicRow, staffResource, type TopicRow } from '.
 // "Human canonical summary"): written by the protocol office that may route the topic (topic.write_canonical,
 // its level allowed) or by the topic's author. Audit content.canonical_written in the same transaction:
 // the protocol office's on the topic's current company chain, the author's on the submission company's
-// chain. The audit entry carries the text's ID, field and locale, never the text. The database decides
+// chain. The audit entry carries the text's ID, field, locale and the hash of the original it renders,
+// never the text; the database refuses the text at commit without that entry (TJ001). It decides
 // what may be written (content/canonical.ts).
 
 export interface CanonicalTexts {
@@ -50,6 +51,7 @@ export async function writeTopicCanonicalIn(
         cardVersionId: t.cardVersionId,
         field,
         locale: row.locale,
+        sourceSha256: row.sourceSha256,
       }),
       actor: { id: actor.userId, role: role.role },
       requestId: actor.requestId ?? null,

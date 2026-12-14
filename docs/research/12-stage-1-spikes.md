@@ -988,3 +988,49 @@ expectation lists it.
   seed's escalations show "no due time"; the due-time arithmetic is tested in part A2 only.
 - The `en-XA` check of this slice covers the decision queue and the staff topic view; the routing form, the log
   extract and the author's result are checked in English only.
+
+## Slice 1.4 — review fixes (2026-12-14)
+
+The review of slice 1.4 found fifteen defects (plan, slice 1.4, "Review fixes"). One fix depends on an external
+fact: what counts as "a letter or a digit" for CHECK `content_texts_words` and for `hasWords`
+(`src/modules/content/words.ts`), which must agree. It was read at the source and checked here on the date
+above. The rest depends on the database's own behaviour, seen here.
+
+### Checked at the source (read 2026-12-14)
+
+- [PostgreSQL 18, Locale Support, "builtin" provider](https://www.postgresql.org/docs/18/locale.html): "The
+  `C.UTF-8` locale is available only for when the database encoding is `UTF-8`, and the behavior is based on
+  Unicode. The collation uses the code point values only. The regular expression character classes are based
+  on the "POSIX Compatible" semantics, and the case mapping is the "simple" variant." `pg_c_utf8` is the
+  collation of that locale.
+- [Unicode Technical Standard #18, revision 25 (2025-01-16), Annex C "Compatibility Properties"](https://www.unicode.org/reports/tr18/):
+  `alnum` is "`\p{alpha}` and `\p{digit}`" ("Simple combination of other properties"); `alpha` is
+  `\p{Alphabetic}`, with no separate POSIX-compatible value; `digit` is `\p{gc=Decimal_Number}` in the
+  standard recommendation and `[0..9]` in the POSIX-compatible column. So `[[:alnum:]]` under `pg_c_utf8` is
+  Alphabetic or ASCII 0 to 9, and the TypeScript twin is `/[\p{Alphabetic}0-9]/u`.
+
+### Checked here (build container, PostgreSQL 18.7, Node.js v26.15.0, vitest 5.1.2)
+
+| Fact | How it was checked | Result |
+|---|---|---|
+| `[[:alnum:]]` under `COLLATE pg_c_utf8` on the strings that matter | A query on a scratch database (`tema_fix14`, UTF-8) | True: "Жас", "ә" (U+04D9), "12", "中" (U+4E2D), "ok.". False: U+0661 U+0662 (Arabic-Indic digits), U+200B, U+2060, U+FEFF, U+00A0, new line and tab, "...". As the source says: Alphabetic letters of any script, ASCII digits only |
+| The database and `hasWords` agree | `tests/funnel-review-db.test.ts`, "a comment says something": the same blank strings refused by the CHECK (23514) and by `hasWords`; "No", "Нет", "Жоқ", "12", "ok." and "中" accepted by both | Pass |
+| A deferred constraint trigger can require an audit entry from the same top-level transaction | `tema.funnel_audit_written` compares the entry's `xmin` with `pg_current_xact_id()::xid`, the test of part A1 above | A raw `tema.route_topic`, `tema.decide_topic`, `tema.resubmit_topic`, declaration or canonical text committed without its entry fails with `TJ001`; an entry of another revision or action does not count; with the entries the domain writes, every funnel test passes |
+| The review's database defects are real and fixed | `tests/funnel-review-db.test.ts` with the five migrations `20261214231300` to `20261214231700` moved aside, then with them | 13 of 16 tests failed without them (the three that passed test the TypeScript fixes); all 16 pass with them |
+| The migrations keep the witnessed log verifiable | A scratch database at the migrations before `20261214231300`, seeded (306 entries, 6 chains), checkpoint with the file-system witness, then the five migrations, then `pnpm audit:verify --witness-dir` | VERIFIED: 6 chains, 306 entries, 1 batch, 1 checkpoint, 1 witness file (ADR 0007, amendment of the review of slice 1.4) |
+| A read event written in a savepoint that is rolled back is gone | Part A1's savepoint check: a row written in a rolled-back savepoint is discarded with it | Documented under DL-F05, not refused: a full rollback loses the event the same way |
+
+### Corrections to earlier notes
+
+- Part B's last "Not verified" item is closed: the pseudo-locale end-to-end test now covers the routing form,
+  the log extract and the author's result as well, in `en-XA` and `ar-XB`. Its first run flagged the log's chain
+  date (formatted, but not inside a `<time>`) and the company and line names in the routing form's target
+  sentence (isolated with FSI and PDI, which the check did not yet treat as data); the date is now a `<time>`
+  inside the message, and the check skips isolated runs as it skips `<bdi>`.
+
+### Not verified
+
+- The words rule on real comments: the strings above are chosen, not collected; a comment of only an emoji or
+  only Arabic-Indic digits is refused, and whether that is ever wrong is not known yet.
+- `tema.actor_visible_user_ids()` on a holding of pilot size: it builds one array per statement from the
+  actor's memberships; no large membership table exists here.

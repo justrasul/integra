@@ -1,5 +1,5 @@
 import type { Resource } from '@/modules/access/policy';
-import type { Tx } from '@/platform/db';
+import { sql, type Tx } from '@/platform/db';
 import { DomainError } from '@/platform/errors';
 import type {
   AssessmentMode,
@@ -17,6 +17,13 @@ import type {
 // tema_app has no UPDATE on tema.topics, so nothing here locks the row: the SQL functions that move a
 // topic (tema.route_topic, tema.decide_topic, tema.resubmit_topic) lock it and check the revision the
 // caller read (TT025).
+//
+// Who wrote the topic stays out of staff memory (slice 1.4 review fix; §B.4 "Author identity"): the row
+// carries the author's user ID only when the reader is the author, or the system (no actor: the worker's
+// routing proposal, which must not propose the author as curator). Staff code gets null and asks
+// topicAuthoredBy when it must know whether a given person wrote the topic; the identity view reads the
+// ID with readTopicAuthorId after its read event. The column itself is still readable by tema_app until
+// the security fix round (column grants; DL-F05 in docs/security/stage-0-check.md).
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -24,7 +31,8 @@ export interface TopicRow {
   topicId: string;
   publicId: string;
   submissionId: string;
-  authorId: string;
+  /** The author's user ID when the reader is the author or the system; null for staff (see above). */
+  authorId: string | null;
   /** The submission company: the chain of the author's entries. */
   authorCompanyId: string;
   /** The current company: the proposed company or the holding until routed, then the routed company. */
@@ -57,7 +65,8 @@ export async function readTopicRow(tx: Tx, topicId: string): Promise<TopicRow | 
       't.id',
       't.public_id',
       't.submission_id',
-      't.author_id',
+      sql<string | null>`case when tema.actor_id() is null or t.author_id = tema.actor_id()
+                              then t.author_id end`.as('author_id'),
       't.author_company_id',
       't.company_id',
       't.business_line_id',
@@ -102,6 +111,33 @@ export async function readTopicRow(tx: Tx, topicId: string): Promise<TopicRow | 
     assessmentReason: r.assessment_reason,
     createdAt: r.created_at,
   };
+}
+
+/**
+ * Whether the person wrote the topic, without returning who did: the routing form refuses the author as
+ * curator (TK003 would refuse their decision later). False for a topic the actor does not see.
+ */
+export async function topicAuthoredBy(tx: Tx, topicId: string, userId: string): Promise<boolean> {
+  if (!UUID_RE.test(topicId) || !UUID_RE.test(userId)) return false;
+  const { rows } = await sql<{ yes: boolean }>`
+    select exists (select 1 from tema.topics where id = ${topicId}::uuid and author_id = ${userId}::uuid) as yes`.execute(
+    tx,
+  );
+  return rows[0]?.yes === true;
+}
+
+/**
+ * The author's user ID, for the identity view (getTopicAuthorIdentity) once it has authorized
+ * topic.read_author_identity and recorded its read event. Internal to the module.
+ */
+export async function readTopicAuthorId(tx: Tx, topicId: string): Promise<string | null> {
+  if (!UUID_RE.test(topicId)) return null;
+  const row = await tx
+    .selectFrom('tema.topics')
+    .select('author_id')
+    .where('id', '=', topicId)
+    .executeTakeFirst();
+  return row?.author_id ?? null;
 }
 
 /** readTopicRow, or errors.not_found. */

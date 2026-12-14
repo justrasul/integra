@@ -1,6 +1,6 @@
 import { type Actor, authorize } from '@/modules/access';
 import { appendAudit, type ConflictRelation, conflictDeclaredBody } from '@/modules/audit';
-import { replyLanguage, writeOriginal } from '@/modules/content';
+import { hasWords, replyLanguage, writeOriginal } from '@/modules/content';
 import { type Db, sql, type Tx, withActor } from '@/platform/db';
 import { ConflictError, DomainError } from '@/platform/errors';
 import { uuidv7 } from '@/platform/ids';
@@ -110,7 +110,7 @@ export async function declareIn(
   const role = deciderRole(actor, t, 'topic.declare_conflict');
   const declarationId = uuidv7();
   let noteTextId: string | null = null;
-  if (input.note !== undefined && input.note !== null && input.note.trim() !== '') {
+  if (typeof input.note === 'string' && hasWords(input.note)) {
     const note = await writeOriginal(tx, {
       ownerType: 'conflict_note',
       ownerId: declarationId,

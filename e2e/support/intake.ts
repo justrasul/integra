@@ -106,9 +106,11 @@ export async function waitUntilScored(page: Page): Promise<void> {
 /**
  * Interface text on the page that is not in the pseudo-locale: every word of plain ASCII letters in a
  * text node of <main>, outside what is data and not interface text: the person's own words and other
- * isolated values (<bdi>, [data-user-content], [data-raw]), dates (<time>) and the choices of a select
- * (dictionary names and currency codes). The pseudo-locale en-XA wraps every message in brackets and
- * accents its letters, so an English word left over is a string that did not come from the catalog.
+ * isolated values (<bdi>, [data-user-content], [data-raw], and a run between an isolate control U+2066 to
+ * U+2068 and its U+2069, which `isolate` puts around a name inside a sentence), dates (<time>) and the
+ * choices of a select (dictionary names and currency codes). The pseudo-locale en-XA wraps every message
+ * in brackets and accents its letters, so an English word left over is a string that did not come from
+ * the catalog.
  */
 export async function untranslatedWords(page: Page): Promise<string[]> {
   return page.locator('main').evaluate((main) => {
@@ -119,7 +121,8 @@ export async function untranslatedWords(page: Page): Promise<string[]> {
       if (!parent) continue;
       if (parent.closest('bdi, time, select, script, style, template, [data-user-content], [data-raw]'))
         continue;
-      for (const word of (node.textContent ?? '').split(/\s+/)) {
+      const text = (node.textContent ?? '').replace(/[\u2066-\u2068][^\u2069]*\u2069/gu, ' ');
+      for (const word of text.split(/\s+/)) {
         const bare = word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
         if (/^[A-Za-z]{2,}$/.test(bare)) {
           const id =

@@ -60,8 +60,10 @@ export {
   type ChainStatus,
   getTopicLogExtract,
   listTopicReadEvents,
+  TOPIC_READ_EVENTS_LIMIT,
   type TopicLogEntry,
   type TopicReadEvent,
+  type TopicReadEvents,
 } from './topic-extract';
 export { type VerifyNowOptions, type VerifyNowResult, verifyNow } from './verify';
 export {

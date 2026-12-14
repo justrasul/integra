@@ -1,5 +1,5 @@
 import type { Actor } from '@/modules/access/types';
-import { type Db, type Executor, type Tx, withActor } from '@/platform/db';
+import { type Db, type Executor, sql, type Tx, withActor } from '@/platform/db';
 import { DomainError } from '@/platform/errors';
 import { isUuid } from '@/platform/ids';
 import type { ContentEngine, ContentOwnerType } from '@/platform/schema';
@@ -55,7 +55,10 @@ export interface ContentText {
   engine: ContentEngine;
   isOriginal: boolean;
   isCanonical: boolean;
-  /** The writer of an original or a human translation; null for machine and sample rows. */
+  /**
+   * The writer of an original or a human translation; null for machine and sample rows, and null when the
+   * reader is not the writer (except an office reply read by its requester; see READ_COLUMNS).
+   */
   createdBy: string | null;
   createdAt: Date;
 }
@@ -72,6 +75,27 @@ const COLUMNS = [
   'is_original',
   'is_canonical',
   'created_by',
+  'created_at',
+] as const;
+
+// The writer of a card text is the topic's author (or the person who wrote its canonical English text),
+// and the writer of a comment or note is a decider: a reader gets created_by only for a text they wrote
+// themself, as the system (no actor), or for an office reply to their own request (slice 1.4 review fix;
+// §B.4: staff see the author as a role and a company, the author never sees the decider). The column is
+// still readable through row-level security until the security fix round (DL-F05).
+const READ_COLUMNS = [
+  'id',
+  'owner_type',
+  'owner_id',
+  'field',
+  'locale',
+  'text',
+  'source_sha256',
+  'engine',
+  'is_original',
+  'is_canonical',
+  sql<string | null>`case when owner_type = 'dsr_response' or tema.actor_id() is null
+                          or created_by = tema.actor_id() then created_by end`.as('created_by'),
   'created_at',
 ] as const;
 
@@ -205,7 +229,7 @@ export async function readOriginals(
 ): Promise<ContentText[]> {
   const rows = (await db
     .selectFrom('tema.content_texts')
-    .select(COLUMNS)
+    .select(READ_COLUMNS)
     .where('owner_type', '=', owner.ownerType)
     .where('owner_id', '=', owner.ownerId)
     .where('is_original', '=', true)
@@ -225,7 +249,7 @@ export async function readOriginalsOf(
   if (owners.ownerIds.length === 0) return [];
   let query = db
     .selectFrom('tema.content_texts')
-    .select(COLUMNS)
+    .select(READ_COLUMNS)
     .where('owner_type', '=', owners.ownerType)
     .where('owner_id', 'in', [...owners.ownerIds])
     .where('is_original', '=', true);
@@ -238,7 +262,7 @@ export async function readOriginalsOf(
 export async function readContentText(db: Executor, id: string): Promise<ContentText | null> {
   const row = (await db
     .selectFrom('tema.content_texts')
-    .select(COLUMNS)
+    .select(READ_COLUMNS)
     .where('id', '=', id)
     .executeTakeFirst()) as Row | undefined;
   return row ? toContentText(row) : null;
