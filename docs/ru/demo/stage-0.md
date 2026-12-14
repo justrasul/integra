@@ -23,8 +23,8 @@
 
 Вариант Б — без Docker (нужны Node 26, pnpm 12 и PostgreSQL 18):
 
-1. `install -m 600 .env.example .env.local` (файл с паролями читает только владелец), в `.env.local` впишите `AUTH_SECRET` (результат
-   `openssl rand -base64 48`) и поставьте `TEMA_DEMO=1`.
+1. `install -m 600 .env.example .env.local` — копия файла с паролями, которую читает только ваш пользователь.
+   В `.env.local` впишите `AUTH_SECRET` (результат `openssl rand -base64 48`) и поставьте `TEMA_DEMO=1`.
 2. `pnpm install`
 3. `pnpm db:reset` — создаёт базу и демо-холдинг, один раз печатает свободный код доступа.
 4. `pnpm audit:checkpoint` — первая контрольная точка журнала и её код.

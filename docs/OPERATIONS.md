@@ -163,7 +163,9 @@ Each port has one variable naming its adapter (`.env.example` lists them: `OBJEC
 `TRANSLATOR_ADAPTER`). In development, test and demo an unset variable takes the local double. Staging and
 production refuse every test double (`fake`, `fixed`, `replay`), the file-system object store and the
 process sandbox runner, and need each variable set; `LLM_ADAPTER` and `TRANSLATOR_ADAPTER` default to `none`
-there, which sends nothing anywhere. `SANDBOX_ALLOW_UNISOLATED` is accepted only in development.
+there, which sends nothing anywhere. The process sandbox runner (`SANDBOX_ADAPTER=process`) is refused in demo
+as well: it runs only in development and test, on generated fictional fixtures. `SANDBOX_ALLOW_UNISOLATED` is
+accepted only in development.
 
 The web process and the worker check this before they serve or take work, and every deployment other than
 development, test and demo (staging and production) also refuses to start when `OBJECT_STORE_IN_COUNTRY` is not `attested`, when the office suite in the sandbox is below the floor (or

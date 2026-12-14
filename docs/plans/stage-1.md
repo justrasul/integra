@@ -965,6 +965,7 @@ export interface SandboxRunner {
 - Contract: Zod schemas in `src/platform/sandbox/contract.ts`. JSON Schema is generated into `contracts/sandbox/*.schema.json` (`z.toJSONSchema` in the installed Zod 4.6.7, verified: draft 2020-12 output with `additionalProperties: false`; research 11 §1). Python validates with the same files. `pnpm contracts:check` fails on drift.
 - Production (compose): `SpoolSandboxRunner`. It writes `spool/<jobId>/request.json` and the decrypted input to a shared tmpfs volume, waits for `result.json` or the timeout, then removes the directory.
 - Local without Docker: `ProcessSandboxRunner`. It spawns `uv run` inside `unshare -n` (works as root here) with rlimits.
+  - *As built in slice 1.1a and hardened after its review (2026-12-14; research 12, "Review fixes of slice 1.1a"):* it runs `python3 -I -S` (not yet `uv run`; see the notes of slice 1.9) in new network, mount, IPC and UTS namespaces, chrooted into a root built per job, with a start-up self-check. It is allowed in `development` and `test` only; `demo` refuses it.
   - When started as root it drops the child to an unprivileged user and group (`setpriv`, present in the build container), so the cross-user spool rules of §E.3 are exercised locally too.
   - When it is not root, development refuses unless `SANDBOX_ALLOW_UNISOLATED=1` and `TEMA_DEPLOYMENT=development`.
   - Production and test refuse that flag.
@@ -1299,17 +1300,17 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
   - volume `spool`, a tmpfs-backed named volume (below);
   - a read-only `models` volume.
 - **Spool ownership, in compose terms.** Two different users share the spool: the worker (the `tools` image, user `node`) and the sandbox (`10001:10001`).
-  - The volume is created with `uid=10001,gid=10001,mode=2770`: the local driver takes `type=tmpfs`, `device=tmpfs` and `o=size=…,uid=…,gid=…,mode=…` (Docker CLI reference; research 11 §11). The Compose `driver_opts` spelling and the `mode` option are still to verify.
+  - The volume is created with `uid=10001,gid=10001,mode=2770` *(2026-12-14, review of slice 1.1a: a spool root the sandbox can write in lets a job plant files there and swap its own job directory for a link; the root should belong to the worker, mode 2750, with job directories 2770; see the notes of slice 1.9)*: the local driver takes `type=tmpfs`, `device=tmpfs` and `o=size=…,uid=…,gid=…,mode=…` (Docker CLI reference; research 11 §11). The Compose `driver_opts` spelling and the `mode` option are still to verify.
   - The `worker` service gets `group_add: ["10001"]`, so `node` is in the spool group.
   - Both sides create job directories with mode `2770` and files with `0660` (umask `007` set explicitly in the worker's spool code and in the sandbox entry point). The setgid bit keeps the group on everything created inside.
   - The worker creates `spool/<job>/` and writes `request.json` and the input; the sandbox writes `result.json` and `artifacts/`; the worker reads them and deletes the directory.
   - **Test** (`sandbox-smoke`, CI only): the worker user writes a request, the sandbox user reads it and writes a result, the worker user reads the result and deletes the directory. The test fails on any permission error and on any file left behind. If tmpfs options turn out not to be settable through Compose, the fallback is a one-shot init service that prepares the directory; the test is the same.
-  - **Here** (no Docker): `ProcessSandboxRunner`, started as root, runs the child under a second unprivileged user through `setpriv` with the same modes. `tests/sandbox-spool-permissions.test.ts` runs here, and prints its reason and skips when the process is not root (§F.0).
+  - **Here** (no Docker): `ProcessSandboxRunner`, started as root, runs the child under a second unprivileged user through `setpriv` with the same modes (the spool root 2750 since 2026-12-14). `tests/sandbox-spool-permissions.test.ts` runs here, and prints its reason and skips when the process is not root (§F.0).
 - **Process model.**
   - An agent loop watches `spool/*/request.json` and processes one job at a time.
   - Each task runs in a child process with `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE` and `RLIMIT_NOFILE`, plus a wall-clock kill.
   - Output size caps apply: total bytes, segment count and per-segment length. Results over a cap are refused with `failed: output_cap`.
-- **Local without Docker.** `ProcessSandboxRunner` runs the same agent entry point once per job, under `unshare -n` and the same rlimits.
+- **Local without Docker.** `ProcessSandboxRunner` runs the same agent entry point once per job, under `unshare -n` and the same rlimits. *(Since 2026-12-14 also in its own mount, IPC and UTS namespaces and a per-job chroot; §D.2.)*
 - **Office-suite floor.** The sandbox image carries LibreOffice at or above the patched floor (26.8.3; research 11 §5), and the sandbox entry point refuses to convert with an older one when `TEMA_DEPLOYMENT` is `demo` or `production`.
   - The build container has LibreOffice 24.2, below the floor. In `development` and `test` the check is a logged warning instead, and the local process runner converts **only generated fictional fixtures**: files the test suite itself produces. It is never pointed at an uploaded file from outside the repository.
   - The conversion tests therefore run here on fixtures and again in CI inside the real image.
@@ -1354,6 +1355,7 @@ The options are technical defaults in `src/worker/jobs/pipeline-settings.ts`, tu
 - A test that needs something the machine lacks calls `requires('docker' | 'clamd' | 's3' | 'tesseract' | 'ffmpeg' | 'soffice' | 'unshare' | 'root' | 'models')` from `tests/support/requires.ts`. It is then skipped **with the reason printed**, never silently and never by commenting it out.
 - CI sets `TEMA_CI=1`. With it, `requires()` throws instead of skipping, and the last step of every CI job fails if the test report contains any skipped test. So nothing can be skipped on GitHub without the job going red.
 - **One declared exception.** The process-runner tests need root and `unshare -n`, which the GitHub runner may not give. The first choice is to run those test files in CI under `sudo` (to verify on the runner in slice 1.1a). If that is not possible, they are listed in `tests/support/here-only.json`, and each entry must name the CI job that proves the same behaviour inside the container (`sandbox-smoke` from 1.9). The no-skip step accepts only skips on that list and prints it.
+  *Verified on 2026-12-14 (slice 1.1a; research 12, "Review fixes of slice 1.1a"):* the GitHub runner gives root and `unshare`. CI run 49222406120 ran both process-runner files under `sudo --preserve-env=<list>` in the `check` job, 29 tests, 0 skipped. No process-runner test is on the here-only list.
 - A check that can only run on GitHub is not reported as done until its job has been green there once. The slice's hand-over names the run.
 
 **Reviews.**
@@ -1599,10 +1601,10 @@ The read-lane names used elsewhere in this plan (`topic.viewed` and so on) are r
 
 **What it does.** One test, `tests/spike-walking-skeleton.test.ts` (run here), and one script, `pnpm spike:skeleton`:
 1. a fixture creates a throwaway schema `spike` in the test database, with one table for a placeholder record. No migration is added and nothing reaches `db/migrations/`;
-2. it stores one generated fictional text file and one generated tone clip (ffmpeg `lavfi`) through `FsObjectStore`;
+2. it stores one generated fictional text file and one generated tone clip (ffmpeg `lavfi`) through `FsObjectStore` *(as built: the clip is generated in Node, since 2026-12-14; nothing reads its bytes, and the hosted runner has no ffmpeg)*;
 3. it inserts outbox rows in the same transaction as the placeholder record;
 4. the dispatcher hands them to pg-boss; a spike handler runs on the pipeline handle;
-5. the handler calls `ProcessSandboxRunner` (`unshare -n`, rlimits, the unprivileged user) with the **fake engines**: the sandbox entry point echoes the file's text as one segment, and `FixedSttEngine` returns its fixed transcript;
+5. the handler calls `ProcessSandboxRunner` (`unshare -n`, rlimits, the unprivileged user; since 2026-12-14 also mount, IPC and UTS namespaces and a per-job chroot, §D.2) with the **fake engines**: the sandbox entry point echoes the file's text as one segment, and `FixedSttEngine` returns its fixed transcript;
 6. the handler writes the result rows and one audit entry as the worker (`actor_role 'system'`), then an outbox row for a second step, which marks the record "unscored";
 7. the test asserts: the rows exist; the audit chain verifies; a socket attempt inside the sandbox fails; killing the worker between steps and restarting it finishes the job once; nothing is left in the spool.
 
@@ -1613,10 +1615,13 @@ The read-lane names used elsewhere in this plan (`topic.viewed` and so on) are r
 **Tests — run here.** The test above; `sandbox-spool-permissions` (§E.3).
 
 **Tests — CI.** The same two files, under `sudo` if the runner allows it (to verify). If it does not, they go on the here-only list (§F.0), and until the sandbox image exists in 1.9 the skeleton is proven in the build container only (§N).
+*Verified on 2026-12-14:* the runner allows it. CI run 49222406120 (commit `9060a7d`, all four jobs green) ran both files as root in the `check` job: `sandbox-spool-permissions` 19 passed, the skeleton 10 passed, 0 skipped.
 
 **Findings** go to `docs/research/12-stage-1-spikes.md`: what broke, the measured dispatch latency, and whether `unshare -n` and `setpriv` work on the GitHub runner.
 
 **Size.** S. It may not grow: anything that turns out hard becomes a note for the slice that owns it.
+
+**Done on 2026-12-14** (research 12, "Slice 1.1a" and "Review fixes of slice 1.1a"). Proven, here and in CI run 49222406120: the path app → outbox → dispatcher → pg-boss → handler as `tema_worker` → `ProcessSandboxRunner` → `FsObjectStore` → audit entries by the worker → a second step through the outbox; a worker killed with `SIGKILL` between the steps finishes the job once after a restart; the audit chain verifies; the spool is left empty; the sandbox reaches no IP address, no DNS and no Unix socket of the host. Dispatch latency is about 1.9 to 2.0 s per step, almost all of it the 2 s pg-boss poll (the dispatcher takes about 5 ms). The 24 review defects were fixed or, where they belong to a later slice, became dated notes in slices 1.8 and 1.9 below; one pre-existing database rule (DL-F05) is left for the security fix round.
 
 ### Slice 1.2 — Consent v3, one AI-route function, rights register (M)
 
@@ -2272,6 +2277,10 @@ An `evals/` set of 34 fictional cases in KK, RU and EN (the minimum is 25), with
 - The ClamAV image is large → path-filtered job plus nightly.
 - clamd option names or reply strings differ in the packaged version → they are verified before the file is committed; the mapping treats anything unrecognised as `error`, so a wrong name fails closed.
 
+**Notes from slice 1.1a (2026-12-14; research 12).**
+- `FsObjectStore` now refuses a root, a bucket directory, an object or an opened file that does not belong to the worker's effective user or has group or other permission bits, and sets a root it owns to 0700. Keep this check when the adapter is completed.
+- The window between the `lstat` walk and the `O_NOFOLLOW` open stays; only the store's owner could use it. A crash between write and rename leaves a `.tmp-*` file that the orphan sweep must remove.
+
 **Size.** L. Ends with `security-review`.
 
 ### Slice 1.9 — Python sandbox; PDF, DOCX and PPTX extraction (L)
@@ -2362,6 +2371,16 @@ Versions and licences: research 11 §5 and §9. They are the plan's reading on 2
 - LibreOffice CVEs → the floor is enforced in the sandbox image and in production; the local suite below the floor touches generated fixtures only.
 - CI time → path filter plus nightly.
 - Spool permissions between two users are easy to get wrong → stated in compose terms and tested in both runners (§E.3).
+
+**Notes from slice 1.1a (2026-12-14; research 12, "Slice 1.1a" and "Review fixes of slice 1.1a").** Each was found in 1.1a or its review and is left for this slice.
+- **The package cannot load under the process runner as built.** It copies only `main.py` and runs `python3 -I -S`; under `-I` a script cannot import a module next to it, and `-S` drops site-packages. Bind or copy the whole `sandbox/tema_sandbox/` into the job root and start through a fixed bootstrap that sets `sys.path` itself (`/code` and the venv's site-packages), keeping `-I`. If the runner spawns `uv run` (§D.2), uv and the venv must be inside the job root.
+- **The job root is minimal:** `/usr`, the library directories, `/etc/ld.so.cache` and a small `/dev`. LibreOffice, fontconfig and Tesseract need their configuration and data bound read-only, or come from the image.
+- **chroot is not the boundary for uploaded files.** It holds for the process runner only because the child has no capability, no descriptor outside its root and its own mount namespace (`chroot(2)` says it is not a security mechanism). The sandbox container is the boundary.
+- **No seccomp filter.** Nested user namespaces are blocked by the chroot rule (`unshare(2)`: `EPERM`); `AF_VSOCK` sockets can still be created; `bpf`, `keyctl`, `userfaultfd` and `perf_event_open` are not filtered. To verify: the container's seccomp profile denies `CLONE_NEWUSER` and `AF_VSOCK`, with a probe test in the `sandbox` job.
+- **The worker owns the spool root** (mode 2750, job directories 2770), not uid 10001 (§E.3); `sandbox-smoke` tries to write in the root and must fail.
+- **A per-job temporary directory and a memory cap.** The container's `tmpfs: /tmp` outlives jobs while the agent loop runs; give each job its own, and a cgroup memory limit that covers tmpfs (`RLIMIT_AS` is per process; nothing bounds the file count of a job directory).
+- **Reading `artifacts/`** needs `O_NOFOLLOW` at every level; the runner checks the job directory's identity and opens `result.json` without following a link, which covers the last component only.
+- **Delete the spike:** the two `spike-skeleton.ts` files, the test, the `spike:skeleton` script, the `pipelineJobs` mentions, and the test's name in the CI root step and its `--exclude`. There is no here-only entry for it.
 
 **Size.** L. Ends with `security-review`.
 
@@ -2515,6 +2534,10 @@ Versions and licences: research 11 §7.
 - CPU real-time factor too slow → the research track chooses a smaller model or int8; queue concurrency 1; the author can type meanwhile.
 - Mixed-language quality is unmeasured → both labels; the author confirms the card (ADR 0003 D5); the live demo may show a poor transcript, and the script says so in advance.
 - The public clips' licence or availability changes → pinned revisions and checksums; the fallbacks above; the bench is not a gate.
+
+**Notes from slice 1.1a (2026-12-14; research 12).**
+- The `SttEngine` port takes a spool file reference (name, size, hash) and no bytes. The sandbox engine needs the bytes in its job's spool, so the port must say who puts them there (the caller, as the task's input files, or the engine) before that engine is written.
+- A generated tone does not need ffmpeg: the skeleton builds its 2 s, 16 kHz mono WAV in Node (checked with Python's `wave` and `ffprobe`). The `lavfi` tones above remain an option where ffmpeg is present anyway.
 
 **Size.** L. Ends with `security-review`.
 
@@ -3238,6 +3261,7 @@ A fact that research 11 does not record is not treated as settled in this plan. 
 3. Kazakhstan personal-data and AI law, for the lawyers: consent content, cross-border transfer conditions, data-subject response deadlines, and the right to an explanation of automated processing. The current knowledge is in the `kz-data-compliance` skill and `docs/research/03-kazakhstan-law-and-hosting.md`, to be re-checked at the source.
 4. Whether GPL code is acceptable in the delivered sandbox image: in-process PyAV, and ffmpeg and ClamAV as separate programs. Lawyers; section L, item 19.
 5. `unshare -n` on a GitHub-hosted runner, and running the process-runner test files under `sudo` there. Passwordless sudo is verified; the commands themselves are not. Slices 1.1 and 1.1a.
+    *Done on 2026-12-14 (research 12, "Slice 1.1a" and "Review fixes of slice 1.1a"):* CI run 49215197973 ran `unshare -n`, `setpriv` and the rlimits under `sudo` on `ubuntu-24.04` (util-linux 2.39.3); run 49222406120 ran the hardened chain (network, mount, IPC and UTS namespaces, `chroot`, `setpriv`, rlimits), and both files passed, 29 tests, 0 skipped.
 6. The Compose `driver_opts` spelling for the tmpfs spool volume, including the `mode` option; a BuildKit local cache with `actions/cache`. Slices 1.1 and 1.9.
 7. STT speed, memory and Kazakh accuracy on CPU for faster-whisper and whisper.cpp (small, turbo, large-v3), and the tool requirements for converting turbo to CTranslate2 ourselves. Research track.
 8. Docling with CPU torch: installed size, speed and table quality. Research track.
@@ -3276,7 +3300,7 @@ What this plan cannot close by itself: each needs a key, real data, a person, or
 | 6 | **The voice demo depends on the presenter.** A live recording has no matching cassette | No recorded speech of any person is stored | Rule-drafted card and "Not AI-assessed — AI was unavailable" for the live note; the AI-shaped path on seeded topics | The owner's answer to §L item 10 |
 | 7 | **OCR quality on real scans is unknown.** A text layer with a few stray characters over a scan is the known weak case of the page threshold | Fixtures are rendered text, not photographs of paper; no sample documents (ROADMAP Stage −1) | Provisional label; "No text recognised on page N"; the threshold is a draft setting | Sample documents and the OCR bake-off |
 | 8 | **Container checks are first proven on GitHub.** This includes the still-open Stage 0 container run | The build container has no Docker daemon | `compose-smoke` is the first acceptance check of slice 1.1. No container check is reported done before its job is green once. The local package versions differ from the image (LibreOffice 24.2, Tesseract 5.3.4), so the run in the image is the one that counts | The first green runs of `compose-smoke`, `sandbox` and `media-integration` |
-| 9 | **Process-runner tests in CI.** They need root and `unshare -n`, which a GitHub runner may not give | To verify on the runner (§M) | They run in the build container. If CI cannot run them, they go on the here-only list, and until the sandbox image exists in 1.9 the walking skeleton is proven in the build container only | The first CI run of slice 1.1a; `sandbox-smoke` from 1.9 |
+| 9 | **Process-runner tests in CI.** They need root and `unshare -n`, which a GitHub runner may not give | To verify on the runner (§M) | They run in the build container. If CI cannot run them, they go on the here-only list, and until the sandbox image exists in 1.9 the walking skeleton is proven in the build container only | The first CI run of slice 1.1a; `sandbox-smoke` from 1.9. *Closed for the process runner on 2026-12-14: CI run 49222406120 ran both files under `sudo`, 0 skipped (research 12)* |
 | 10 | **CI jobs that depend on outside hosts:** freshclam's signature download, the model host and the clip host of the nightly smoke | The network is outside our control | A failed download fails the job loudly. Nothing scans with an empty database and nothing is skipped | A mirror or a cache, if the failures become frequent (a decision for OPERATIONS) |
 | 11 | **GitHub Actions behaviour is assumed, not recorded** (schedule on the default branch, base SHA of a push and of a pull request) | Not in research 11 (§M) | Unknown base means every heavy job runs; the evals guard uses committed hashes and needs none of it | Reading the documentation and the first CI run of slice 1.1 |
 | 12 | **Legal texts are not reviewed by people.** The Russian and Kazakh consent and AI-notice texts are machine drafts; the English wording awaits the lawyers | It needs the lawyers and a native reviewer (§L items 2 and 27) | Draft labels on the screens; production refuses to start; a pilot blocker in `docs/ROADMAP.md` | The reviews, recorded per locale in the consent-version file |

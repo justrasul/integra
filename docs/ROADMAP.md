@@ -64,6 +64,13 @@ Slice 1.1, platform rails, is done (2026-12-14); by itself it meets none of the 
 (`check`, `e2e`, `compose-smoke`, the path filter) were green on GitHub in run 49209129823 (commit `8633788`).
 Open from it: a second reviewer for the audit migrations `20261213110000` and `20261213150000` (ADR 0007), and
 the rest of finding DL-F05, which goes to the security fix round after Stage 1 (`docs/security/stage-0-check.md`).
+Slice 1.1a, the walking skeleton (a throwaway spike), is done (2026-12-14); it meets none of the criteria below
+either. It proved the path app → outbox → worker → sandbox process → object store → audit entry → second step,
+a worker crash between the steps, and a sandbox with no network or host files; dispatch takes about 2 s per step
+(the queue's poll). With its 24 review defects fixed or handed to slices 1.8 and 1.9 as dated notes, all four CI
+jobs were green in run 49222406120 (commit `9060a7d`), the skeleton included. Open from it: a seccomp filter and
+the sandbox container's checks (slice 1.9), and a database rule that accepts a dashed phone number or a name as a
+worker's short code (DL-F05, security fix round). Details: `docs/research/12-stage-1-spikes.md`.
 
 Acceptance criteria:
 - Web form (PWA): consent, in-browser audio recording, file upload, text input.

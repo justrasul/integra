@@ -132,11 +132,11 @@ test fails if one of them is no longer used, so a removed edge does not stay all
 | `DocumentParser` | File to chunks with provenance | Python worker pipeline | — |
 | `LlmProvider` | Structured generation, by task | Anthropic API | Self-hosted OpenAI-compatible endpoint; other providers |
 | `Embedder` | Text to vector | Self-hosted multilingual model | — |
-| `ObjectStore` | Originals, audio and derived artifacts under ID-keyed paths (`src/platform/object-store/port.ts`, slice 1.1a; S3 semantics) | `FsObjectStore` (`fs.ts`, slice 1.1a; development, test and demo only): no link followed, atomic write through a temporary file and rename, explicit modes | S3-compatible store in Kazakhstan (slice 1.8); SeaweedFS on own servers |
+| `ObjectStore` | Originals, audio and derived artifacts under ID-keyed paths (`src/platform/object-store/port.ts`, slice 1.1a; S3 semantics) | `FsObjectStore` (`fs.ts`, slice 1.1a; development, test and demo only): no link followed, atomic write through a temporary file and rename, explicit modes, every directory and object owned by the worker with no group or other access | S3-compatible store in Kazakhstan (slice 1.8); SeaweedFS on own servers |
 | `IdentityProvider` | Staff sign-in | Local accounts with 2FA | Holding's OpenID Connect |
 | `Witness` | External anchor for log checkpoints | Write-once bucket and auditor mailbox | Timestamp authority |
 | `Clock` and `WorkCalendar` | Time and working days | System clock; `WorkCalendar` (`src/platform/work-calendar.ts`) from the approved `calendar` config version in the settings time zone | Test clock for demos |
-| `SandboxRunner` | Parse, OCR, transcribe and embed untrusted files out of process | Contract in slice 1.1 (`src/platform/sandbox/`); since slice 1.1a `ProcessSandboxRunner` (`process.ts`: `unshare -n`, an unprivileged user through setpriv, rlimits, a wall-clock kill; development, test and demo, generated fictional fixtures only), the spool rules (`spool.ts`) and `FakeSandboxRunner` | The compose runner with the sandbox container (slice 1.9) |
+| `SandboxRunner` | Parse, OCR, transcribe and embed untrusted files out of process | Contract in slice 1.1 (`src/platform/sandbox/`); since slice 1.1a `ProcessSandboxRunner` (`process.ts`: new network, mount, IPC and UTS namespaces, a chroot into a root built per job with its own `/tmp` and a `/proc` that shows only its own processes, an unprivileged user without capabilities through setpriv, rlimits, a wall-clock kill, death with the worker, and a self-check at start-up; development and test only, generated fictional fixtures only), the spool rules (`spool.ts`), the file checks shared with `FakeSandboxRunner` (`files.ts`) and the fake itself | The compose runner with the sandbox container (slice 1.9) |
 | `JobQueue` | Enqueue a pipeline job in the transaction of the change that causes it | `OutboxJobQueue` (`src/platform/jobs.ts`, slice 1.1): a `tema.job_outbox` row, handed to pg-boss once by the dispatcher on `tema_queue` | — (`InMemoryJobQueue` is the unit-test double) |
 
 Adapters are chosen by one environment variable per port (`src/platform/adapters.ts`; the list is in
@@ -254,8 +254,8 @@ in `docs/OPERATIONS.md`, the schema in `docs/DATA_MODEL.md` §7.
 There is no Python worker service, antivirus, model access or reverse proxy yet; they arrive with
 later stages (`docs/ROADMAP.md`) and the pilot deployment. Since slice 1.1a the sandbox entry point
 (`sandbox/tema_sandbox/main.py`, an `echo` task only) runs once per job under `ProcessSandboxRunner` in
-development, test and demo, and the object store exists as `FsObjectStore`; both are refused in staging and
-production (`src/platform/adapters.ts`).
+development and test (refused in demo, staging and production), and the object store exists as
+`FsObjectStore` (refused in staging and production); see `src/platform/adapters.ts`.
 
 ### Modules
 

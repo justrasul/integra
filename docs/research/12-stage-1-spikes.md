@@ -351,6 +351,12 @@ entries written by the worker → a second step through the outbox. Code: `src/w
     job directory;
   - limits: memory gives `MemoryError`, file size `EFBIG`, open files `EMFILE`, CPU the signal `SIGXCPU`;
     the wall-clock timeout kills the whole group with `SIGKILL`.
+
+  *(Superseded on 2026-12-14: this chain cut IP only. The host's file system, its Unix sockets bound to a
+  path (the PostgreSQL socket among them), `.env.local`, every process in `/proc`, System V IPC and the
+  host's `/tmp` stayed reachable, and a nested user namespace gave back a full capability set. The probes
+  tested a TCP connect and a DNS lookup only, so they proved less than this bullet said. The chain in use
+  now is in "Review fixes of slice 1.1a".)*
 - **CPU limit.** With the soft limit equal to the hard one the kernel sends `SIGKILL` at the limit (a busy
   loop exited 137 after about 1 s with `--cpu=1`). The runner sets the hard limit one second above the soft
   one, so the job first gets `SIGXCPU` and the result can say "CPU limit" rather than "killed".
@@ -360,6 +366,9 @@ entries written by the worker → a second step through the outbox. Code: `src/w
   group with `setsid` survives a group kill (tested). The runner therefore kills the group at the timeout
   and, after every job, kills and waits for each live process of the sandbox uid; zombies (state `Z`) are
   not counted, because a killed child stays a zombie until it is reaped. One job at a time per sandbox uid.
+  *(Changed on 2026-12-14: the sweep now kills as the sandbox user, `kill -9 -1`, not by PIDs root read
+  from `/proc`; a runner holds its uid alone; the child dies with the worker. See "Review fixes of slice
+  1.1a".)*
 - **The skeleton.** `pnpm test` (70 files, 1521 passed, 3 skipped, the same skips as before) includes
   `tests/spike-walking-skeleton.test.ts` (8 tests, 5 latency records). `pnpm spike:skeleton --runs 10` on
   its own scratch database printed:
@@ -389,7 +398,9 @@ entries written by the worker → a second step through the outbox. Code: `src/w
   - the driver first lived in `src/cli/` and failed `tests/job-enqueue-boundary.test.ts` (nothing outside
     `src/worker/` imports pg-boss or worker modules); it moved to `src/worker/spike-skeleton.ts`;
   - `ProcessSandboxRunner.create` refused a spool under a `mkdtemp` directory (mode 0700, which the sandbox
-    user cannot traverse). The refusal is right; the tests make the parent 0711;
+    user cannot traverse). The refusal is right; the tests make the parent 0711 *(no longer needed since
+    2026-12-14: the sandbox reaches its job directory through a bind mount, and the runner makes its base
+    directory 0710 for the spool group itself)*;
   - the stray-process check counted a process that had just been killed (a zombie): the sweep now waits
     and skips zombies;
   - a test that runs a command as another user passes a fixed `PATH`: a wrapper earlier on the caller's
@@ -400,7 +411,9 @@ entries written by the worker → a second step through the outbox. Code: `src/w
   `db/migrations/`. The handlers build the body with the audit module's `canonicalize` and its personal-data
   guard and send it to `audit.append`, whose writer rules apply unchanged; they do not go through
   `appendAudit`. The fixture's row policies are not scoped by company either. Neither is a pattern for
-  product code.
+  product code. *(Two omissions found in the review, fixed on 2026-12-14: the three writes are now proven
+  with `tests/support/audit-same-tx.ts`, and the handler imports the personal-data guard from the audit
+  module's index instead of its internal `guard.ts`.)*
 
 ### On GitHub
 
@@ -408,13 +421,16 @@ entries written by the worker → a second step through the outbox. Code: `src/w
 |---|---|---|
 | 49215197973 | `1fefde8` | `check` failed in the sandbox step only. Runner image `ubuntu-24.04` 20261129.29.1 (Ubuntu 24.04.5), util-linux 2.39.3, Python 3.12.3. **`sudo` works, and `unshare -n`, `setpriv` and the rlimits work on the runner**: `tests/sandbox-spool-permissions.test.ts` passed 12 of 12 as root (CPU limit 1122 ms, timeout 1516 ms, `setsid` escapee 2065 ms). The walking skeleton failed with `MissingNeedError`: the runner has no ffmpeg (`ffmpeg -version`: `ENOENT`). `compose-smoke` green; `e2e` skipped because `check` failed |
 | 49215920099 | `eb05c56` | **Green**, all four jobs. `check`: the sandbox step ran as root again, 12 passed and the skeleton's 8 tests skipped as declared, with the reason printed; the no-skip step listed them as "accepted exception owned by slice 1.9 (sandbox-smoke job)". `e2e`: Playwright 17 passed, 0 skipped; the architecture page 27 passed, 1 skipped (private pack). `compose-smoke` green |
+| 49222406120 | `9060a7d` | After the review fixes; see "Review fixes of slice 1.1a", "On GitHub". The skeleton runs in CI: 10 of 10, 0 skipped |
 
 The check job installs no system packages: an apt download stays confined to the `e2e` job (security check
 SC-F13). So `tests/spike-walking-skeleton.test.ts` is declared in `tests/support/here-only.json` for its
 `ffmpeg` need only, as an accepted exception owned by the `sandbox-smoke` job of slice 1.9 (plan §N, open
 issue 9); in CI it is skipped with the reason printed, and `scripts/ci/no-skips.mjs` lists it. Locally,
 with a `PATH` that hides ffmpeg and `TEMA_CI=1 TEMA_CI_JOB=check`, the CI step gave the same result:
-12 passed, 8 skipped as declared, the no-skip step exit 0.
+12 passed, 8 skipped as declared, the no-skip step exit 0. *(Superseded on 2026-12-14: ffmpeg made only a
+WAV whose bytes no component reads, so the test now builds the clip in Node, the here-only entry and its
+case in `tests/requires.test.ts` are gone, and the skeleton runs in the check job's root step.)*
 
 ### Notes for the slices that own them
 
@@ -424,6 +440,9 @@ with a `PATH` that hides ffmpeg and `TEMA_CI=1 TEMA_CI_JOB=check`, the CI step g
   has no such window. A crash between the write and the rename leaves a `.tmp-*` file that get and list
   ignore: the orphan sweep (`storage.orphan_sweep`) must remove it. Real pipeline actions go through
   `appendAudit` with their registry entries, catalog keys and a `writer_actions` migration.
+  *(2026-12-14, review of 1.1a:)* "owned by the worker" was assumed, not checked: `open()` accepted an
+  existing 0777 root of another uid, whose owner could then replace a stored object. It is checked now (see
+  "Review fixes of slice 1.1a"); 1.8 keeps the check when it completes the adapter.
 - **1.9 (sandbox and pipeline).**
   - Latency: the 2 s poll dominates. pg-boss 12.41.0 offers a queue option `notify: true` (with the
     instance option `useListenNotify`) that wakes workers on job creation, and `pollingIntervalSeconds`
@@ -433,16 +452,56 @@ with a `PATH` that hides ffmpeg and `TEMA_CI=1 TEMA_CI_JOB=check`, the CI step g
     (`expireInSeconds`; `intake.parse` sets none) and 300 s for `scoring.score`. `heartbeatSeconds`
     (at least 10, off by default) would catch it sooner; the same type file says `work()` rejects
     `transactional` on a queue that sets it, so check the interplay with the handlers' transactions first.
-  - The process runner isolates the network, the user and the limits, not the file system: the sandbox
-    user reads whatever is world-readable on the host. It stays for generated fictional fixtures in
-    development and test; the container runner of 1.9 is the one for real files.
-  - One sandbox uid and one spool group serve every job, and the spool root is group-readable, so jobs
-    must not run in parallel under the same uid (or each job gets its own uid).
-  - A PID namespace (above) needs a small init that forwards and reports signals; the uid sweep replaces it
-    for now.
+  - ~~The process runner isolates the network, the user and the limits, not the file system: the sandbox
+    user reads whatever is world-readable on the host.~~ *Corrected on 2026-12-14:* before the review it cut
+    IP only (Unix sockets on the host's file system, the host's files, `/proc` and `/tmp` were reachable).
+    Since the review it runs in its own mount, IPC and UTS namespaces, chrooted into a root built per job
+    (see "Review fixes of slice 1.1a"). It stays for generated fictional fixtures in development and test
+    only; `demo` refuses it since the same day. The container runner of 1.9 is the one for real files.
+  - ~~One sandbox uid and one spool group serve every job, and the spool root is group-readable~~
+    *Corrected on 2026-12-14:* the root was group-**writable** (2770), which let a job plant files in it and
+    swap its own job directory for a link. It is 2750 now, and a runner holds its sandbox uid alone (an
+    abstract-socket lock). Jobs under one uid still run one at a time.
+  - A PID namespace (above) needs a small init that forwards and reports signals; the uid sweep and a
+    `/proc` with `hidepid=invisible,subset=pid` replace it for now.
+  - *(2026-12-14)* **The Python package cannot load under this runner as it is.** It copies one file,
+    `main.py`, to `code/` and runs `python3 -I -S`. Under `-I` a script cannot import a module next to it
+    (the review: `import helper` gave `ModuleNotFoundError` under `python3 -I -S` and worked under
+    `python3 -S`), and `-S` leaves out site-packages. The package of §E.3 (`contract.py`, `hygiene.py`,
+    `tasks/`) and its parsers therefore need the whole `sandbox/tema_sandbox/` directory bound or copied
+    into the job root and a fixed bootstrap that puts `/code` (and the venv's site-packages) on `sys.path`
+    itself, keeping `-I`. Plan §D.2 says the runner spawns `uv run`; uv and the venv then have to be inside
+    the job root too.
+  - *(2026-12-14)* **The job root is minimal.** It holds `/usr`, the library directories, `/etc/ld.so.cache`
+    and a small `/dev`, and nothing else from `/etc`. LibreOffice, fontconfig and Tesseract need their
+    configuration and data files bound read-only (locally) or come from the image (compose).
+  - *(2026-12-14)* **chroot is not the boundary for real files.** `chroot(2)` says it "is not intended to be
+    used for any kind of security purpose". It holds here because the child has no capability (so no
+    `CAP_SYS_CHROOT`), no file descriptor outside the root, and its own mount namespace; a chrooted process
+    also may not create a user namespace (`unshare(2)`, `EPERM`). The sandbox container of 1.9, whose
+    root the container runtime sets up, is the boundary for uploaded files.
+  - *(2026-12-14)* **No seccomp filter.** Nested user namespaces are blocked by the chroot rule above, not by
+    a filter. A socket of family `AF_VSOCK` can still be created inside the network namespace (a connect to
+    CID 1 timed out; no vsock service was looked for), and `bpf`, `keyctl`, `userfaultfd` and
+    `perf_event_open` are not filtered. To verify in 1.9: the sandbox container's seccomp profile denies
+    `CLONE_NEWUSER` and `AF_VSOCK`, with a probe test in the `sandbox` job.
+  - *(2026-12-14)* **The worker owns the spool.** §E.3 creates the volume with `uid=10001,gid=10001,mode=2770`,
+    which lets the sandbox create and rename entries in the root, the defect fixed here for the process
+    runner. In compose the root should belong to the worker (`node`), mode 2750 with the spool group, and
+    job directories 2770; the `sandbox-smoke` test should try to write in the root and fail.
+  - *(2026-12-14)* **A per-job temporary directory and a memory cap.** The process runner mounts a fresh
+    `/tmp` and `/dev/shm` per job (each at most `maxFileBytes`, 4096 inodes). The container's
+    `tmpfs: /tmp` lives as long as the container while its agent loop runs many jobs, so it needs a per-job
+    temporary directory, and a cgroup memory limit that covers tmpfs: `RLIMIT_AS` is per process (up to
+    `--nproc` processes), and nothing bounds the number of files in the job directory.
+  - *(2026-12-14)* **Reading `artifacts/`.** The runner checks that the job directory is still the one it
+    created (device and inode) and opens `result.json` with `O_NOFOLLOW`, which covers the last path
+    component only. Reading page images from `artifacts/` needs the same care at every level (open each
+    directory with `O_NOFOLLOW`, then the file relative to it).
   - Delete the spike: `src/worker/jobs/spike-skeleton.ts`, `src/worker/spike-skeleton.ts`, the test, the
-    `spike:skeleton` script, the `pipelineJobs` mentions that name it, the `here-only.json` entry and its
-    case in `tests/requires.test.ts`.
+    `spike:skeleton` script, the `pipelineJobs` mentions that name it, and the test file's name in the CI
+    root step (`.github/workflows/ci.yml`, "Sandbox tests as root", and the `--exclude` of the step before
+    it). There is no `here-only.json` entry to remove any more (since 2026-12-14).
 - **1.11 (speech).** The `SttEngine` port takes a spool file reference (name, size, hash) and no bytes. The
   spike passed a reference to a clip it held in memory, which `FixedSttEngine` never reads. The sandbox
   engine needs the bytes in its job's spool, so the port must say who puts them there (the caller, as the
@@ -451,7 +510,145 @@ with a `PATH` that hides ffmpeg and `TEMA_CI=1 TEMA_CI_JOB=check`, the CI step g
 
 ### Not verified
 
-- The walking skeleton on GitHub: it needs ffmpeg, which the hosted runner lacks (above). It is proven in
-  the build container only until `sandbox-smoke` (slice 1.9).
+- ~~The walking skeleton on GitHub~~: verified on 2026-12-14, CI run 49222406120 (see "Review fixes of
+  slice 1.1a").
 - Latency under load or with several workers: every number above is one worker, one record at a time, on
   this container.
+
+## Review fixes of slice 1.1a (2026-12-14)
+
+A code review and a sandbox-isolation review found 24 defects. Each was reproduced before it was changed:
+with failing tests (in the two sandbox test files, 15 of 23 failed before the fix) or with a scratch driver
+that calls `ProcessSandboxRunner.create` and `run()` with the production command chain. Commits `ffe3edf`
+(the runner, spool, contract and fake) and `9060a7d` (the skeleton, CI, adapters and the object store).
+
+### The isolation chain now in use
+
+```
+setpriv --pdeathsig=KILL -- unshare --net --mount --ipc --uts --propagation private --
+  /bin/sh -c <root script> <root> <code> <job dir> <maxFileBytes> chroot
+    prlimit --as --cpu=N:N+1 --fsize --nofile --core=0 --nproc=32 --
+      setpriv --reuid U --regid G --clear-groups --no-new-privs --inh-caps=-all --bounding-set=-all
+              --pdeathsig=KILL -- python3 -I -S /code/main.py /job
+```
+
+- The root script runs as root inside the new mount namespace and builds the job's own root on a tmpfs:
+  `/usr`, `/bin`, `/sbin` and the library directories bound read-only (or the host's symlinks copied),
+  `/etc/ld.so.cache` alone in `/etc`, a `/dev` with `null`, `zero`, `full`, `random` and `urandom`, a fresh
+  `/tmp` and `/dev/shm` (tmpfs, `maxFileBytes` each, 4096 inodes, `noexec`), a `/proc` mounted with
+  `hidepid=invisible,subset=pid`, `/code` read-only and the job directory at `/job` (`noexec`). It then
+  makes the root read-only, clears `PWD` and `OLDPWD`, and `exec`s `chroot`.
+- `create()`, in order: refuses uid or gid 0 and any uid or gid that `/etc/passwd` or `/etc/group` uses;
+  finds `prlimit`, `unshare`, `setpriv`, `chroot`, `sh` and a Python under `/usr`; takes the uid's lock (a
+  listening abstract Unix socket `tema-sandbox-uid-<uid>` in the worker's network namespace, released when
+  the process dies); sweeps the uid; prepares `base` (root:spool group, 0710), `root/` 0700, `code/` 0755
+  with `main.py` 0444, and the spool root; runs the self-check.
+- **Self-check.** A short Python program through the same chain reads the host's Unix socket paths from
+  `/proc/net/unix` (written to its job directory) and tries each, tries a TCP connect, calls
+  `unshare(CLONE_NEWUSER)` and looks for the spool root's host path. The runner refuses to start unless it
+  reports the sandbox uid and gid, no groups, 0 sockets reached, `ENETUNREACH`, `EPERM` and no host path.
+  Here it passed in 76 ms (4 sockets). With the PostgreSQL socket directory bound into the job root, or
+  without `--net`, `create()` failed with `SandboxUnavailableError` ("the sandbox self-check failed:
+  unixReached=1", and `inet="ECONNREFUSED"` for the second).
+- **Sweep.** `setpriv --reuid U --regid G --clear-groups --no-new-privs --inh-caps=-all --bounding-set=-all --
+  /bin/sh -c 'kill -9 -1'`, repeated until `/proc` shows no live process of U. A signal sent as U reaches
+  only U's processes, so no PID chosen by root can hit a reused PID. dash, the `sh` here, reads
+  `kill -s KILL -1` as an illegal option; `kill -9 -1` works.
+
+### The defects, as the review numbered them
+
+| # | Severity | Reproduced before the fix | Fix | After |
+|---|---|---|---|---|
+| 1 | high | CI run 49215920099: the skeleton's 8 tests skipped, only for ffmpeg, which made a WAV nobody reads | The clip is built in Node (44-byte RIFF header, 16 kHz mono 16-bit, 2 s of 440 Hz); the describe block needs only root and `unshare`; the here-only entry and its `requires.test.ts` case removed | CI run 49222406120: 10 of 10, 0 skipped |
+| 2, 11 | medium, high | Inside the chain the sandbox user connected to `/var/run/postgresql/.s.PGSQL.5433` and logged in as `postgres` (trust); it read `.env.local` (0644, 7 database URLs with passwords); the probes tested TCP and DNS only | Mount, IPC and UTS namespaces and the chroot above; the self-check; probes for a 0777 socket the test opens and for every socket in `/proc/net/unix`; `ENETUNREACH` asserted exactly; `process` refused in `demo`; `.env.local` created 0600 (`install -m 600`, in the instructions and here) | Socket and file: `ENOENT`; `.env.local`, `.env.compose.local` and root's `.pgpass`: `ENOENT`; the tests pass |
+| 3 | medium | A runner's node process killed with SIGKILL: the sandbox job, reparented to PID 1, still ran 3 s later | `--pdeathsig=KILL` on both `setpriv` calls (the second because a change of effective uid clears it); a sweep in `create()` | Test "leaves nothing running when the worker dies mid-job, and a new runner sweeps what an earlier one left" |
+| 4 | low | Measured: step 1's pg-boss job completes 1.85 to 3.55 ms before the step-2 row is dispatched, so the kill could land in between | Phase 1 also waits until the step-1 job (joined on the outbox `singleton_key`) is `completed`; `reportProblems` checks the pg-boss states | The report says "step 1 was completed in pg-boss at the kill"; 0 not completed, 0 retried |
+| 5, 12 | low, medium | The sandbox planted a file in the spool root (kept after the job) and swapped its job directory for a link: the worker read a root-only file as `result.json`, and the real directory stayed | Spool root 2750 (job directories 2770); the job directory's device and inode recorded and checked before the result is read (a mismatch is `contract_violation`); every other entry of the root removed after a job | Plant and swap: `EROFS`; spool empty after the job; test "notices a job directory that was replaced while the job ran" |
+| 6 | low | `FakeSandboxRunner` accepted `files: []` and other bytes | One check shared by both runners (`src/platform/sandbox/files.ts`: count, names, size, SHA-256, reserved names) | Fake test "refuses the files the real runner would refuse" |
+| 7 | low | Uid 10021 shared by the test and the script; root killed by PID | The per-uid lock and the sweep as the user; the skeleton test uses its own uids (10022, 10023) | Test "gives a sandbox user to one runner at a time and refuses a user that has an account" |
+| 8 | low | `import helper` next to `main.py`: `ModuleNotFoundError` under `-I -S` | Not fixed here: it belongs to the package of 1.9 | Note for 1.9 (above) |
+| 9 | low | No test of the three audit writes with `audit-same-tx`; a deep import of `@/modules/audit/guard` | `expectAuditSameTx` over `enqueueSpikeRecord`, `runSpikeExtract` and `runSpikeUnscore`; `assertNoPersonalData` exported from the module index | The new test passes; no importer of `guard` outside the module |
+| 10 | low | With an unreachable admin URL: exit 2 and the work directory left behind (0 → 1) | `WorkerChild` records its exit and signals no exited child; database set-up inside the `try`; the directory removed in `finally`; the database dropped only if created | Exit 2, no directory left (1 → 1) |
+| 13 | medium | A 3000-level tree (path 6065 characters): `fs.rm` threw `ENAMETOOLONG`, `run()` threw, and `create()` failed on a tree left in the root | `rm -rf --one-file-system --` (coreutils walks with file descriptors); a failure to remove is logged and does not replace the result | Test "removes a job directory deeper than PATH_MAX, and a deep tree left in the spool does not block start-up" |
+| 14 | medium | `unshare(CLONE_NEWUSER)` worked and gave CapEff and CapBnd `000001ffffffffff` | The chroot: since Linux 3.9 `unshare(2)` returns `EPERM` for `CLONE_NEWUSER` when the caller is in a chroot environment | `userns: EPERM`, checked by the self-check and a test; seccomp left for 1.9 (note above) |
+| 15 | medium | A file in `/tmp`, `/dev/shm` and `/var/tmp` written by job A was read by job B | Fresh tmpfs `/tmp` and `/dev/shm` per job, size-limited; there is no `/var/tmp`; `TMPDIR=/tmp` | Job B: `ENOENT` for all three; per-job temporary directory and memory cap noted for 1.9 |
+| 16 | low | 97 host processes and their command lines visible; SysV IPC visible | `/proc` with `hidepid=invisible,subset=pid`; `unshare --ipc` | 1 visible process (its own), `/proc/sysvipc`: `ENOENT`; `kill` and `ptrace` of the parent: `EPERM` |
+| 17 | low | A result with NUL, with a lone surrogate, and with 500,000 flags was `ok` | One content-text schema (`isWellFormed()` and no NUL) for chunk and segment text; flags at most 32 per array | All three: `contract_violation`; `tests/sandbox-contract.test.ts` |
+| 18 | low | Code review only (reproducing could kill host processes) | The sweep as the user (no PID race); a uid or gid with an account is refused | Covered by the test of defect 7 |
+| 19 | low | An input named `request.json` made `run()` throw a raw `EEXIST`; `result.json` was written by the worker before the job | Reserved names (`request.json`, `result.json`, `result.json.tmp`, `artifacts`, any `*.tmp`) refused with `SandboxRequestError`; other spool I/O errors wrapped in `SandboxUnavailableError` | All four: `SandboxRequestError` |
+| 20 | low | `open()` accepted an existing 0777 root of uid 10031, whose owner then replaced a stored object | Every directory, object and opened file must belong to the worker's effective uid with no group or other bits; an owned root is set to 0700 | "the object store root belongs to another user"; three new tests |
+| 21 | low | `socket(AF_VSOCK)` created inside the network namespace; connect to CID 1 timed out | Not fixed here (no seccomp without a new package or a hand-written filter) | Still created; note for 1.9 (above) |
+| 22 | low | Research 12 said "isolates the network" and "group-readable"; `demo` accepted `process` | `devTestOnly: ['process']` for the sandbox adapter (problem `dev_test_adapter_refused`); this note corrected | `demo`: "SANDBOX_ADAPTER=process is allowed only in development, test" |
+| 23 | low | `sudo -E` passed the job's whole environment, `AUTH_SECRET` included, to the root step | `sudo --preserve-env=<the 7 database URLs>,TEMA_DEPLOYMENT,TEMA_CI,TEMA_CI_JOB env "PATH=$PATH" …`; recorded under SC-F13 | CI run 49222406120: the step passed; locally `env -i` with only that list gave 33 of 33 |
+| 24 | low, pre-existing | As `tema_worker`, `audit.append` accepted a dashed phone number and a lower-case name as short codes | Not fixed here: it needs a migration (none allowed in this slice) | Still accepted; recorded under DL-F05 for the security fix round |
+
+### Checked here (build container, as root, kernel 6.18.44, util-linux 2.39.3, Python 3.13.18, PostgreSQL 18.7)
+
+- `tests/sandbox-spool-permissions.test.ts` (19 tests) and `tests/sandbox-contract.test.ts` (4): 23 of 23,
+  twice; no process of a sandbox uid and no `/tmp/tema-sandbox-*` left afterwards.
+- `tests/spike-walking-skeleton.test.ts`: 10 of 10; the Unix socket probe reached 0 of 4 host sockets.
+  The same three files with a clean environment (`env -i` plus the CI's `--preserve-env` list,
+  `TEMA_CI=1`, `TEMA_CI_JOB=check`, `.env.local` moved aside): 33 of 33.
+- The tone clip: Python's `wave` module reads 1 channel, 16 bit, 16000 Hz, 2.0 s; `ffprobe` 6.1.1 reads
+  `pcm_s16le`, 16000 Hz, 1 channel, duration 2.000000. SHA-256 `6550e2ff…f4fcc`.
+- `pnpm spike:skeleton --runs 10`: "walking skeleton: OK"; pg-boss 0 not completed, 0 retried; the
+  verifier "ok, 33 entries on 1 chain(s)"; spool 0; no directory or database left.
+- Dispatch latency after the fixes (outbox `created_at` to handler start):
+
+  | Run | Step 1 (min / median / max) | Step 2 | Dispatcher | pg-boss job → handler |
+  |---|---|---|---|---|
+  | `pnpm spike:skeleton --runs 10` | 1950.4 / 1969.3 / 1987.5 ms | 1889.4 / 1902.4 / 1913.8 ms | median 5 ms, max 8 ms | median 1928 ms, max 1984 ms |
+  | the test, 5 records | 1953 / 1976.3 / 1982.8 ms | 1886.2 / 1901.7 / 1906.6 ms | median 5.5 ms | median 1923 ms |
+  | the test on GitHub (run 49222406120) | 1951 / 1967.4 / 1984.5 ms | 1911.4 / 1934.7 / 1941.4 ms | median 4.5 ms | median 1942.5 ms |
+
+  Still the 2 s pg-boss poll; the isolation added no visible time.
+- Green gate: `pnpm lint` (416 files), `pnpm typecheck`, `pnpm i18n:lint` clean; `pnpm test` 71 files,
+  1538 passed, 3 skipped (the declared Chromium and private-pack cases); `pnpm build` passed;
+  `pnpm e2e:prepare` and `pnpm e2e`: 16 passed, 1 skipped (the co-brand logo case, which skips as root,
+  as before).
+- Still reproduced, left open: the `AF_VSOCK` socket (defect 21) and the worker-value rule (defect 24).
+
+### On GitHub
+
+CI run **49222406120** (commit `9060a7d`), **green, all four jobs**:
+- `check`: the main suite 69 files, 1508 passed, 4 skipped, all declared here-only (Chromium, proved by
+  `e2e`; the private co-brand pack). The root step printed util-linux 2.39.3 (`unshare`, `setpriv`),
+  Python 3.12.3 and Sudo 1.9.15p5, and ran 29 tests with 0 skipped: `sandbox-spool-permissions` 19 (9.3 s;
+  CPU limit 1185 ms, timeout 1526 ms, `setsid` escapee 2093 ms, worker death 402 ms, deep tree 309 ms) and
+  the skeleton 10 (24.2 s). Network probe `{"connect":"ENETUNREACH","dns":"gaierror","dns_code":-3,
+  "interfaces":["lo"]}`; Unix socket probe "0 of 53 host sockets reached". Every `create()` there ran the
+  self-check, so it passed on the runner too. The no-skip step: 1512 tests, 4 skipped; 29, 0 skipped.
+- `e2e`: Playwright 17 passed, 0 skipped; the architecture page 27 passed, 1 skipped (private pack).
+- `compose-smoke`: `RESULT: VERIFIED`, 6 chains, 110 entries.
+
+### Sources (read 2026-12-14)
+
+- [unshare(2)](https://man7.org/linux/man-pages/man2/unshare.2.html): `EPERM` (since Linux 3.9) when
+  `CLONE_NEWUSER` is requested and the caller is in a chroot environment, that is, its root directory does
+  not match the root of its mount namespace.
+- [PR_SET_PDEATHSIG(2const)](https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html): cleared
+  for the child of a fork, and on a change of the effective or file-system user or group ID; preserved
+  across `execve` except for set-user-ID, set-group-ID or capability binaries. Hence the second
+  `--pdeathsig` after the user change, and the sweep for processes that fork.
+- [kill(2)](https://man7.org/linux/man-pages/man2/kill.2.html): pid -1 signals every process the caller
+  may signal, except init.
+- [network_namespaces(7)](https://man7.org/linux/man-pages/man7/network_namespaces.7.html): network
+  namespaces isolate the abstract Unix socket namespace; sockets bound to a path are reached through the
+  file system, which is why the mount namespace and the chroot were needed.
+- [chroot(2)](https://man7.org/linux/man-pages/man2/chroot.2.html): "not intended to be used for any kind
+  of security purpose"; only a process with `CAP_SYS_CHROOT` may call it.
+- [proc(5)](https://man7.org/linux/man-pages/man5/proc.5.html) and the kernel's
+  [proc documentation](https://docs.kernel.org/filesystems/proc.html): `hidepid=invisible` (or 2) makes
+  other users' `/proc/<pid>` invisible; `subset=pid` (since Linux 5.8) hides the top-level files not
+  related to tasks and cannot be changed on an existing instance, so each job mounts its own.
+- [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/): `--preserve-env=list` adds the listed variables to
+  those preserved.
+
+### Not verified
+
+- A seccomp filter, and whether the sandbox container's profile denies `CLONE_NEWUSER` and `AF_VSOCK`
+  (slice 1.9).
+- Whether any vsock service listens on this host or on the runner: not looked for.
+- The skeleton's redelivery test reaches only the early return for a record already `unscored`; the
+  locked-state branch and `ON CONFLICT DO NOTHING` are not exercised (a remark of the review, not one of
+  its defects). The spike is deleted in 1.9.
