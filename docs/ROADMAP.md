@@ -30,15 +30,15 @@ end-to-end scenario, tests, seed data with fictional topics, and a Russian demo 
 
 Exit: the owner approves the plan and the proposed ADRs (or changes them).
 
-## Stage 0 — Skeleton (criteria met; container run checked 2026-12-13)
+## Stage 0 — Skeleton (criteria met; closed 2026-12-14 in slice 1.1)
 
 Goal: an empty but real system — sign in, roles, dictionaries, audit log, three languages.
 
-Acceptance criteria (state on 2026-12-12; commands are listed in `CLAUDE.md`):
+Acceptance criteria (state on 2026-12-14; commands are listed in `CLAUDE.md`):
 
 | Criterion | State | Evidence |
 |---|---|---|
-| Repository, CI (lint, type-check, tests, i18n lint, dependency audit), containerised local run with one command. | Met. CI passed both jobs on commit `97e12a4`, which includes the review fixes (run 48987297826, 2026-12-12). The one-command container run was executed for the first time on GitHub on 2026-12-13: job `compose-smoke` of run 49139940348 (commit `42a9a0e`) built the images, started the stack with `./scripts/dev-up.sh -d`, got 200 from `GET /api/health`, ran `pnpm audit:verify` inside the worker ("RESULT: VERIFIED") and removed the stack. Its first run (49139289823) had failed on a direct `pnpm` exec in the image; fixed in the Dockerfile (`docs/research/12-stage-1-spikes.md`). | `.github/workflows/ci.yml` (jobs `check`, `e2e`, `compose-smoke`); its steps pass locally: `pnpm lint`, `pnpm typecheck`, `pnpm i18n:lint`, `pnpm test`, `pnpm deps:audit`, `pnpm licences:check`. One command: `./scripts/dev-up.sh`, `compose.yaml`, `Dockerfile`; files checked by `tests/deploy-config.test.ts`, `tests/supply-chain.test.ts`; health route `src/app/api/health/route.ts`, `tests/health.test.ts` |
+| Repository, CI (lint, type-check, tests, i18n lint, dependency audit), containerised local run with one command. | Met. CI passed both jobs on commit `97e12a4`, which includes the review fixes (run 48987297826, 2026-12-12). The one-command container run was executed for the first time on GitHub on 2026-12-13: job `compose-smoke` of run 49139940348 (commit `42a9a0e`) built the images, started the stack with `./scripts/dev-up.sh -d`, got 200 from `GET /api/health`, ran `pnpm audit:verify` inside the worker ("RESULT: VERIFIED") and removed the stack. Its first run (49139289823) had failed on a direct `pnpm` exec in the image; fixed in the Dockerfile (`docs/research/12-stage-1-spikes.md`). The job has run on every code change since; last seen green on 2026-12-14 in run 49209129823 (commit `8633788`, after the slice 1.1 review fixes), with the same four results: images built, 200 from the health route, "RESULT: VERIFIED", stack removed. Not yet run by a person on their own machine with Docker. | `.github/workflows/ci.yml` (jobs `check`, `e2e`, `compose-smoke`); its steps pass locally: `pnpm lint`, `pnpm typecheck`, `pnpm i18n:lint`, `pnpm test`, `pnpm deps:audit`, `pnpm licences:check`. One command: `./scripts/dev-up.sh`, `compose.yaml`, `Dockerfile`; files checked by `tests/deploy-config.test.ts`, `tests/supply-chain.test.ts`; health route `src/app/api/health/route.ts`, `tests/health.test.ts` |
 | Database schema and migrations for organisation, access, configuration and audit entities. | Met | `db/migrations/` (ten migrations), `pnpm db:migrate`; `tests/foundation.test.ts`, `tests/migrations.test.ts`, `tests/data-guards.test.ts`, `tests/data-model-doc.test.ts`; `docs/DATA_MODEL.md` §7 |
 | Sign-in for staff (local accounts with 2FA now; SSO adapter stubbed until question 9) and for authors (one-time code). | Met. Authors use a single-use access code (ADR 0010); SSO is an interface that returns nothing (`src/modules/access/sso.ts`). | `tests/access-auth.test.ts`, `tests/access-passkey.test.ts`, `tests/access-codes.test.ts`, `e2e/staff-2fa-gate.spec.ts`, `e2e/join-by-code.spec.ts` |
 | Roles and scoping enforced on the server and backed by row-level security; tests prove a curator of company A cannot read company B. | Met | `tests/access-policy.test.ts`, `tests/foundation.test.ts` ("a curator of company A cannot see company B"), `tests/audit-scope.test.ts`, `e2e/isolation.spec.ts` |
@@ -50,13 +50,20 @@ Acceptance criteria (state on 2026-12-12; commands are listed in `CLAUDE.md`):
 Demo: sign in as protocol office, add a department, switch language, show the log entry and run chain
 verification. Automated in `e2e/demo-path.spec.ts`; the owner's walkthrough is `docs/ru/demo/stage-0.md`.
 
-Definition of done: items 3–6 are met (`docs/ru/OBZOR.md`, `docs/ARCHITECTURE.md` §12,
-`docs/DATA_MODEL.md` §7, `docs/ru/demo/stage-0.md`). Item 2 waits for a CI run that includes the review
-fixes; item 1 waits for the demonstration to the owner.
+Definition of done: items 2–6 are met. Item 2: run 48987297826 (commit `97e12a4`, with the review fixes)
+passed the `check` and `e2e` jobs, and run 49139940348 (commit `42a9a0e`) passed `compose-smoke` as well.
+Items 3–6: `docs/ru/OBZOR.md`, `docs/ARCHITECTURE.md` §12, `docs/DATA_MODEL.md` §7, `docs/ru/demo/stage-0.md`.
+Item 1 waits for the demonstration to the owner.
 
 ## Stage 1 — Funnel MVP (web)
 
 Goal: a topic travels from a web form to a decision, and the author sees it.
+
+Progress: started 2026-12-13; the plan is `docs/plans/stage-1.md` (15 slices plus the walking skeleton 1.1a).
+Slice 1.1, platform rails, is done (2026-12-14); by itself it meets none of the criteria below. Its CI jobs
+(`check`, `e2e`, `compose-smoke`, the path filter) were green on GitHub in run 49209129823 (commit `8633788`).
+Open from it: a second reviewer for the audit migrations `20261213110000` and `20261213150000` (ADR 0007), and
+the rest of finding DL-F05, which goes to the security fix round after Stage 1 (`docs/security/stage-0-check.md`).
 
 Acceptance criteria:
 - Web form (PWA): consent, in-browser audio recording, file upload, text input.
@@ -130,6 +137,8 @@ Acceptance criteria:
 | 20–30 anonymised voice notes | Speech-to-text choice (Stage 1) | Collection and anonymisation effort |
 | Meta business verification and number (question 7) | Stage 2 | Verification and template approval are outside our control |
 | Lawyer review of consent text, retention and cross-border transfer | Before any real personal data enters the system | Legal calendar |
+| Human review of the consent and AI-notice texts in every offered locale; Russian and Kazakh are machine drafts (`docs/plans/stage-1.md` §L item 27) | Pilot: the production start-up check `consent_text_unreviewed` refuses to start without it | A native reviewer must be named |
+| A live evaluation run of the chosen model; none exists, because no API key is available to the build or CI (`docs/plans/stage-1.md` §A.2, §L items 1 and 23) | Switching on the foreign model path; until then the pilot runs without it | Needs the lawyers' answer on cross-border transfer and a key |
 | Identity provider details (question 9) | Stage 5, can be pulled earlier | IT calendar |
 
 ## Risks

@@ -5,17 +5,40 @@ People are referred to by role. Real company names are kept out of the repositor
 git-ignored `docs/private/` folder and, at runtime, in the deployment's dictionaries.
 "Delegated" means the owner asked the team to propose a default that can be changed quickly.
 
-## 2026-12-14 — open questions raised by the Stage 1 plan (§L items 20 to 31)
+## 2026-12-14 — open questions of the Stage 1 plan (§L items 1 to 31)
 
-No answers yet. The Stage 1 plan (`docs/plans/stage-1.md` §L) raised these through its own defaults; items
-1 to 19 of §L restate questions already open here or in the plan's header table. Until each is answered
-the system runs on the default stated here. "Carried by" names the setting, policy, label or check that
-holds the default, so an answer changes that one place; where it lands in a later slice, the slice is
-named. Every default below is also labelled "draft — to be approved" where a person can see it. None
-blocks Stage 1; items 27 and 31 sit behind production start-up refusals, so they block a pilot.
+No answers yet. The Stage 1 plan (`docs/plans/stage-1.md` §L) lists 31 questions; this table mirrors all of
+them as open. Items 20 to 31 were raised by the plan's own defaults (recorded here first, 2026-12-14);
+items 1 to 19 were added in the close-out of slice 1.1 the same day. Three of them were already asked
+below on 2026-12-12 and are only numbered here, not repeated: item 8 (track-record weight), item 20
+(hidden rejection reasons) and item 21 (consent or notice for AI review). Until each is answered the
+system runs on the default stated here. "Carried by" names the setting, policy, label or check that holds
+the default, so an answer changes that one place; where it lands in a later slice, the slice is named.
+Every default below is also labelled "draft — to be approved" where a person can see it. None blocks
+Stage 1. Items 2, 3, 5, 27 and 31 sit behind start-up refusals in every deployment other than development,
+test and demo, so they block a pilot; items 1 and 23 decide whether the foreign model path can ever open.
 
 | # | Question | Who answers | Default meanwhile | Carried by |
 |---|---|---|---|---|
+| 1 | May redacted C1 text go to a foreign model API, and is consent workable for third persons named in proposals? | Lawyers | No. The foreign path is off in the settings and in the database; the demo uses team-written sample output. Until slice 1.7 the database keeps it off whatever is stored; after that, a deployment other than development, test or demo refuses to start with it on unless an accepted live eval report matches the build. | Holding-only setting `ai.foreignPath.enabled`, off, and `tema.ai_switches()` (now); start-up check `foreign_path_without_eval_gate` (now); the eval gate (slice 1.7) |
+| 2 | Consent wording v3 and the AI notice. | Lawyers | Draft wording with placeholders; a deployment other than development, test or demo refuses to start with it. | Start-up check `consent_text_draft` (now); `src/modules/access/consent-versions/` (wording v3 in slice 1.2) |
+| 3 | Audio retention period after confirmation. | Lawyers | Not set: audio is kept and the settings screen warns. Blocks a pilot. | Setting `retention.audioDays`, empty (now); start-up check `retention_audio_days_unset` (now) |
+| 4 | Retention of transcripts, derived text, translations and abandoned submissions. No model payload is stored. | Lawyers | Not set: kept, with a warning. The settings have no separate key for translations yet (plan §N). | Settings `retention.transcriptDays`, `retention.derivedTextDays`, `retention.abandonedSubmissionDays`, empty (now); the retention sweep (slice 1.10) |
+| 5 | Response deadline and legal basis for data-subject requests, including a request for an explanation. | Lawyers | The register works; the due date shows "not set". Blocks a pilot. | Setting `dataSubjectRequests.responseDays`, empty (now); start-up check `dsr_response_days_unset` (now); the register (slice 1.2) |
+| 6 | Who sees the author's identity, and when? | Owner | Hidden on the curator's topic view (role and company only). Shown, with the sponsor who issued the access code, to the decider at the conflict-declaration step, as a logged read with its own permission; the protocol office and the auditor see it too, logged. The alternative: never shown, and the declaration covers the counterparty and the initiative only, with wording that says so. | Policies `topic.read_parties_for_conflict` and `topic.read_author_identity`; label `conflict.identity.logged` (slice 1.4) |
+| 7 | Do authors see their Tema-meter score? | Owner | No: decision and reason only; an explanation on request. | Policy `score.read` (slice 1.7) |
+| 8 | Weight of the author's track record in the Tema-meter: the 2026-12-12 question below, now numbered. | Owner | Equal weights (draft); every author gets the neutral value until Stage 4. | Settings `temaMeter.weights` and `temaMeter.trackRecordNeutralLevel` (now) |
+| 9 | Is an English title and summary written by a person in the protocol office acceptable for Stage 1 criterion AC11 (original plus canonical English) while machine translation is off? Item 29 asks whether those two fields are enough. | Owner | Yes, recorded as pending acceptance. | Setting `languages.requireHumanCanonicalSummary`, on (now); the writing step (slice 1.4) |
+| 10 | Which speech source for fictional demo audio with matching AI-shaped output: a licence-checked text-to-speech engine, or a consenting speaker? | Owner | A live recording by the presenter; the card is drafted by rules and the topic shows "Not AI-assessed — AI was unavailable"; the Tema-meter is shown on seeded topics as sample output. | `docs/ru/demo/stage-1.md`, voice step (slices 1.11 and 1.15) |
+| 11 | Accept C2 (confidential) proposals as manual-only before a self-hosted model exists? | Owner | No. | Setting `intake.acceptHigherLevelsManualOnly`, off (now) |
+| 12 | Rubric anchors and criterion wording. | Owner and top executive | Draft rubric v1, labelled "Draft scoring rules — to be approved". | `src/modules/scoring/rubrics/v1.json` (slice 1.7) |
+| 13 | Must the protocol office declare conflicts before routing? | Owner | No; deciders only. | Policy and the routing service (slice 1.4) |
+| 14 | Upload size and volume limits per author. The size limit is also part of item 30. | Owner | Draft values proposed from the upload bench; the size limit can never exceed the ADR 0005 cap or the antivirus stream limit. | Settings `intake.maxFileBytes`, `intake.maxFilesPerSubmission`, `limits.*` (slice 1.8) |
+| 15 | Zero-retention agreement with the model vendor. | Owner | Not needed while the foreign path is off. | ADR 0004 follow-up |
+| 16 | Source of the holiday calendar. | Owner or protocol office | A draft entered from an official source and approved by a second person. Only a fictional calendar exists today, in the demo and the tests, labelled as such. | Configuration kind `calendar` and the office calendar section (now) |
+| 17 | Duplicate weights and display threshold. | Owner | Drafts tuned on fictional fixtures. | Settings `duplicates.*` (slice 1.13) |
+| 18 | Confidence formula weights. | Owner | Drafts. | Settings `temaMeter.confidence.*` (slice 1.7) |
+| 19 | GPL code in the sandbox image delivered to the holding. The PyAV wheel used by faster-whisper loads FFmpeg with the GPL libx264 and libx265 in-process; ffmpeg (GPL-3.0-or-later) and ClamAV (GPL-2.0) run as separate programs (research 11 §4, §7). | Lawyers | Separate programs and containers are recorded as exceptions. In-process PyAV is not shipped until answered; whisper.cpp (MIT) is used if its bench is acceptable. | `licences.allow.json`, `sandbox/pyproject.toml` (slices 1.9 and 1.11) |
 | 20 | May a rejection reason ever be hidden from the author? (The 2026-12-12 question below, now numbered.) | Owner | No. Stage 1 accepts only reasons that are active and visible to the author; the author always sees reason and comment. The reason dictionary is a draft — to be approved. | Dictionary column `rejection_reasons.visible_to_author` (now); trigger `tema.decisions_guard` and the draft label on the reason picker (slice 1.4) |
 | 21 | Does AI review need a consent, or only a notice? (The 2026-12-12 question below, now numbered.) | Lawyers | Kept as a consent, the stricter of the two, with neither option preselected. | Consent purpose `ai_processing` on the join form (now); the consent screen of wording v3 (slice 1.2) |
 | 22 | Is team-written sample output acceptable in the demo, under its label? | Owner | Yes, always labelled "Sample output — written by the team, not produced by a model" (and "Sample translation — …"); never shown as recorded or machine output. | `llm_calls.output_origin` and catalog key `ai.sample.label` (slice 1.6); `content.label.sample` (slice 1.14) |

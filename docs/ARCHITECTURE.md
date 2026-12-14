@@ -112,6 +112,10 @@ on an edge the table does not allow; planted illegal imports in the same test pr
   any module. **Apps** (`src/app`, `src/components`) import a module only through its `index.ts`.
 - **`demo/`** is the seed's composition module: it imports other modules through their `index.ts` only, and
   no module imports it.
+- **Database roles follow processes, not modules.** The web application runs as `tema_app`, with `tema_auth`
+  for sign-in and `tema_auditor` for "verify now". In the worker, the pipeline handlers run as `tema_worker`,
+  pg-boss and the outbox dispatcher as `tema_queue`, and the two audit jobs as `tema_app` (§12 "Processes";
+  the slice 1.1 amendments of ADR 0001 and ADR 0007).
 
 **Stage 0 edges outside the table.** Two edges exist since Stage 0 and are allowed by the test with their
 reason until they are decided: `access → config` (access codes read their lifetime and limits from the
@@ -132,14 +136,16 @@ test fails if one of them is no longer used, so a removed edge does not stay all
 | `Witness` | External anchor for log checkpoints | Write-once bucket and auditor mailbox | Timestamp authority |
 | `Clock` and `WorkCalendar` | Time and working days | System clock; `WorkCalendar` (`src/platform/work-calendar.ts`) from the approved `calendar` config version in the settings time zone | Test clock for demos |
 | `SandboxRunner` | Parse, OCR, transcribe and embed untrusted files out of process | Contract only in slice 1.1 (`src/platform/sandbox/`); runners from slice 1.9 | — |
+| `JobQueue` | Enqueue a pipeline job in the transaction of the change that causes it | `OutboxJobQueue` (`src/platform/jobs.ts`, slice 1.1): a `tema.job_outbox` row, handed to pg-boss once by the dispatcher on `tema_queue` | — (`InMemoryJobQueue` is the unit-test double) |
 
 Adapters are chosen by one environment variable per port (`src/platform/adapters.ts`; the list is in
-`.env.example`). Test doubles (`fake`, `fixed`, `replay`) and the file-system object store are allowed only
-in development, test and demo; staging and production refuse them, and need each variable set. The web
-process (`src/instrumentation.ts`) and the worker run the start-up checks (`src/platform/startup-checks.ts`,
-facts read by `src/startup-facts.ts`) before they serve or take work: adapter refusals in every deployment;
-in production also the object store's in-country attestation, the office-suite floor and the pilot blockers
-of `docs/plans/stage-1.md` §D.2. A refusal is one fatal log line and exit code 1.
+`.env.example`); `JobQueue` has no variable, because application code always uses the outbox. Test doubles
+(`fake`, `fixed`, `replay`) and the file-system object store are allowed only in development, test and demo;
+staging and production refuse them, and need each variable set. The web process (`src/instrumentation.ts`)
+and the worker run the start-up checks (`src/platform/startup-checks.ts`, facts read by `src/startup-facts.ts`)
+before they serve or take work: adapter refusals in every deployment; outside development, test and demo
+(since the slice 1.1 review) also the object store's in-country attestation, the office-suite floor and the
+pilot blockers of `docs/plans/stage-1.md` §D.2. A refusal is one fatal log line and exit code 1.
 
 ## 6. Main scenario: a topic from voice note to decision
 
