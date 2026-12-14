@@ -23,7 +23,8 @@
     "reference_not_found": "‏‮The‬‏ ‏‮linked‬‏ ‏‮record‬‏ ‏‮was‬‏ ‏‮not‬‏ ‏‮found,‬‏ ‏‮or‬‏ ‏‮you‬‏ ‏‮do‬‏ ‏‮not‬‏ ‏‮have‬‏ ‏‮access‬‏ ‏‮to‬‏ ‏‮it.‬‏",
     "reference_inactive": "‏‮The‬‏ ‏‮linked‬‏ ‏‮record‬‏ ‏‮is‬‏ ‏‮inactive.‬‏ ‏‮Reactivate‬‏ ‏‮it‬‏ ‏‮first‬‏ ‏‮or‬‏ ‏‮choose‬‏ ‏‮another‬‏ ‏‮one.‬‏",
     "holding_required": "‏‮The‬‏ ‏‮holding‬‏ ‏‮itself‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮deactivated.‬‏",
-    "has_active_children": "‏‮This‬‏ ‏‮company‬‏ ‏‮has‬‏ ‏‮active‬‏ ‏‮subsidiaries.‬‏ ‏‮Deactivate‬‏ ‏‮them‬‏ ‏‮first.‬‏"
+    "has_active_children": "‏‮This‬‏ ‏‮company‬‏ ‏‮has‬‏ ‏‮active‬‏ ‏‮subsidiaries.‬‏ ‏‮Deactivate‬‏ ‏‮them‬‏ ‏‮first.‬‏",
+    "system_stage": "‏‮The‬‏ ‏‮system‬‏ ‏‮moves‬‏ ‏‮topics‬‏ ‏‮through‬‏ ‏‮this‬‏ ‏‮stage:‬‏ ‏‮it‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮deactivated,‬‏ ‏‮and‬‏ ‏‮its‬‏ ‏‮code‬‏ ‏‮and‬‏ ‏‮the‬‏ ‏‮Final‬‏ ‏‮stage‬‏ ‏‮setting‬‏ ‏‮stay‬‏ ‏‮as‬‏ ‏‮they‬‏ ‏‮are.‬‏ ‏‮You‬‏ ‏‮can‬‏ ‏‮change‬‏ ‏‮its‬‏ ‏‮name‬‏ ‏‮and‬‏ ‏‮place‬‏ ‏‮in‬‏ ‏‮lists.‬‏"
   },
   "config": {
     "self_approval": "‏‮The‬‏ ‏‮person‬‏ ‏‮who‬‏ ‏‮approves‬‏ ‏‮must‬‏ ‏‮be‬‏ ‏‮someone‬‏ ‏‮other‬‏ ‏‮than‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮who‬‏ ‏‮proposed‬‏ ‏‮the‬‏ ‏‮change.‬‏",
@@ -64,6 +65,7 @@
   "dsr": {
     "already_closed": "‏‮This‬‏ ‏‮request‬‏ ‏‮has‬‏ ‏‮already‬‏ ‏‮been‬‏ ‏‮answered‬‏ ‏‮or‬‏ ‏‮refused.‬‏",
     "own_request": "‏‮You‬‏ ‏‮cannot‬‏ ‏‮answer‬‏ ‏‮your‬‏ ‏‮own‬‏ ‏‮request.‬‏ ‏‮Another‬‏ ‏‮member‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮answers‬‏ ‏‮it.‬‏",
-    "refusal_needs_reason": "‏‮A‬‏ ‏‮request‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮refused‬‏ ‏‮yet:‬‏ ‏‮a‬‏ ‏‮refusal‬‏ ‏‮needs‬‏ ‏‮a‬‏ ‏‮reason‬‏ ‏‮and‬‏ ‏‮a‬‏ ‏‮reply‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮can‬‏ ‏‮read.‬‏ ‏‮Answer‬‏ ‏‮the‬‏ ‏‮request‬‏ ‏‮instead.‬‏"
+    "refusal_needs_reason": "‏‮To‬‏ ‏‮refuse,‬‏ ‏‮choose‬‏ ‏‮a‬‏ ‏‮reason‬‏ ‏‮and‬‏ ‏‮write‬‏ ‏‮the‬‏ ‏‮reply‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮will‬‏ ‏‮read.‬‏",
+    "reason_invalid": "‏‮This‬‏ ‏‮reason‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮chosen.‬‏ ‏‮Choose‬‏ ‏‮an‬‏ ‏‮active‬‏ ‏‮reason‬‏ ‏‮that‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮can‬‏ ‏‮see.‬‏"
   }
 }

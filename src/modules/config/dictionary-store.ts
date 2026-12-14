@@ -55,8 +55,19 @@ export async function updateRow(
                            where id = ${id} and revision = ${expectedRevision}
                            returning *`
     .execute(tx)
-    .catch((error: unknown) => rethrowUnique(error, spec));
+    .catch((error: unknown) => rethrowUnique(rethrowSystemStage(error), spec));
   return r.rows[0];
+}
+
+/**
+ * A stage the state machine names (tema.stages.system) is never deactivated and keeps its code and its
+ * terminal flag (tema.stages_system_guard, SQLSTATE TT020; migration 20261214170000_topics.sql).
+ */
+function rethrowSystemStage(error: unknown): unknown {
+  if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'TT020') {
+    throw new DomainError('errors.dictionary.system_stage');
+  }
+  return error;
 }
 
 /** Stores the full current state of the row as its revision, attributed to the transaction's actor. */

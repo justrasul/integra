@@ -10,6 +10,8 @@ import {
   consentWithdrawnBody,
   dsrClosedBody,
   dsrReceivedBody,
+  topicAssessedBody,
+  topicRegisteredBody,
 } from '../src/modules/audit';
 import { buildEntryBody } from '../src/modules/audit/append';
 import { READ_VIEWS } from '../src/modules/audit/read-views';
@@ -18,7 +20,9 @@ import { READ_VIEWS } from '../src/modules/audit/read-views';
 // §F.0.1, §F.0.2; unit, runs here). Every builder's body goes through assertNoPersonalData and through
 // the checks appendAudit applies (buildEntryBody), and its key sets equal AUDIT_BODY_SPECS. An action
 // added to the registry after Stage 0 without a builder (decision lane) or a view (read lane) fails.
-// The real audit.append of each action, with the verifier over the chain, is in tests/consent-v3.test.ts.
+// The real audit.append of each action, with the verifier over the chain, is in tests/consent-v3.test.ts
+// (consent.*, dsr.received, dsr.answered), tests/topics-db.test.ts (topic.registered, topic.assessed) and
+// tests/content-texts-db.test.ts (dsr.refused).
 
 /** The registry as Stage 0 closed it (commit 97e12a4); written out so that a new action cannot hide. */
 const STAGE_0_ACTIONS = [
@@ -89,6 +93,34 @@ const BODIES: AuditBody[] = [
     dsrClosedBody({ requestId: ID, kind, outcome: 'answered', before: 'open', dueAt: AT }),
     dsrClosedBody({ requestId: ID, kind, outcome: 'refused', before: 'open', dueAt: null }),
   ]),
+  ...([1, 2] as const).map((confidentiality) =>
+    topicRegisteredBody({
+      topicId: ID,
+      submissionId: USER,
+      publicId: 'T-2026-000042',
+      cardVersionId: COMPANY,
+      confidentiality,
+      revision: 1,
+    }),
+  ),
+  topicAssessedBody({
+    topicId: ID,
+    submissionId: USER,
+    mode: 'not_ai_assessed',
+    reason: 'settings_off',
+    scoreId: null,
+    toStage: 'scored',
+    revision: 2,
+  }),
+  topicAssessedBody({
+    topicId: ID,
+    submissionId: USER,
+    mode: 'ai',
+    reason: null,
+    scoreId: COMPANY,
+    toStage: 'scored',
+    revision: 2,
+  }),
 ];
 
 describe('audit bodies (§F.0.1)', () => {
@@ -161,12 +193,13 @@ describe('audit bodies (§F.0.1)', () => {
     },
   );
 
-  it('carries values, never text: IDs, enum codes, booleans and timestamps', () => {
+  it('carries values, never text: IDs, enum codes, booleans, integers and timestamps', () => {
     for (const body of BODIES) {
       for (const value of [...Object.values(body.after), ...Object.values(body.before ?? {})]) {
         const ok =
           value === null ||
           typeof value === 'boolean' ||
+          (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) ||
           (typeof value === 'string' && /^[a-z0-9_.:-]+$|^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/i.test(value));
         expect(ok, `${body.action}: ${String(value)}`).toBe(true);
       }

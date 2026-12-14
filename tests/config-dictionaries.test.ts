@@ -584,6 +584,10 @@ describe('holding-wide dictionaries', () => {
     expect((await revisionsOf(stage.id))[0]?.company_id).toBeNull();
     // Every signed-in reader sees stages.
     expect((await dictionaries.list(t.app, curatorA, 'stage')).map((s) => s.code)).toEqual(['new']);
+    // `new` is a system stage of the pipeline (slice 1.3): it is never deactivated.
+    await expect(dictionaries.deactivate(t.app, officeHolding, 'stage', stage.id, 1)).rejects.toEqual(
+      expectDomain('errors.dictionary.system_stage'),
+    );
   });
 
   it('rejection reasons: holding-wide ones are listed with a company’s own', async () => {
@@ -612,9 +616,11 @@ describe('holding-wide dictionaries', () => {
   });
 
   it('deadlines: one per stage and company, only on an active stage', async () => {
+    // A company's own stage: the system stages of slice 1.3 (`with_curator` among them) cannot be
+    // deactivated.
     const stage = await dictionaries.create(t.app, officeHolding, 'stage', {
-      code: 'with_curator',
-      name: { en: 'With curator' },
+      code: 'expert_review',
+      name: { en: 'Expert review' },
       sortOrder: 30,
     });
     const sla = await dictionaries.create(t.app, officeHolding, 'sla', {

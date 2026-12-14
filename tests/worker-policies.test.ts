@@ -5,7 +5,8 @@ import { createTestDatabase, type TestDatabase } from './helpers/test-db';
 // The worker role tema_worker (docs/plans/stage-1.md §E.1; DB, runs here). Connects as tema_worker and
 // checks every grant of slice 1.1, and the refusals: the role sees reference data without person IDs and
 // may enqueue jobs and append registered system audit entries, nothing else. Later slices add their lines
-// to EXPECTED_* in the migration that grants them. The queue role tema_queue (review of slice 1.1,
+// to EXPECTED_* in the migration that grants them: slice 1.3 the intake and topic tables of §E.1
+// (migrations 20261214160000, 20261214170000, 20261214180000). The queue role tema_queue (review of slice 1.1,
 // migration 20261213160000) is checked the same way. All data is fictional.
 
 let t: TestDatabase;
@@ -19,10 +20,19 @@ afterAll(async () => {
 
 /** Table-level privileges of tema_worker in every schema but the catalogs. */
 const EXPECTED_TABLE_PRIVILEGES = [
+  // Slice 1.3 (§E.1): the pipeline reads every row of the content tables; it is not a person.
+  'tema.card_drafts SELECT',
+  'tema.clarifying_questions SELECT',
   'tema.companies SELECT',
   // Slice 1.2 (migration 20261214100000): the registry of consent text versions, no person in it.
   'tema.consent_text_versions SELECT',
+  'tema.content_segments SELECT',
+  'tema.content_texts SELECT',
+  'tema.stage_transitions SELECT',
   'tema.stages SELECT',
+  'tema.submissions SELECT',
+  'tema.topic_card_versions SELECT',
+  'tema.topics SELECT',
 ];
 /** The reference columns without person IDs (default_curator_id, head_user_id; migration 20261213180000). */
 const REFERENCE_COLUMNS = [
@@ -38,11 +48,58 @@ const REFERENCE_COLUMNS = [
 /** Column-level privileges where there is no table-level one. */
 const EXPECTED_COLUMN_PRIVILEGES = [
   ...REFERENCE_COLUMNS.map((c) => `tema.business_lines.${c} SELECT`),
+  // Slice 1.3: drafts of origin rules or ai (the policy), never created_by.
+  ...[
+    'field_sources',
+    'fields',
+    'language',
+    'language_source',
+    'llm_call_id',
+    'origin',
+    'readback',
+    'revision',
+    'submission_id',
+  ].map((c) => `tema.card_drafts.${c} INSERT`),
+  ...['chosen_by', 'field', 'question_key', 'submission_id'].map(
+    (c) => `tema.clarifying_questions.${c} INSERT`,
+  ),
+  ...[
+    'confidence',
+    'flags',
+    'hidden',
+    'language',
+    'locator',
+    'ordinal',
+    'source_id',
+    'source_kind',
+    'submission_id',
+    'text',
+  ].map((c) => `tema.content_segments.${c} INSERT`),
+  // Machine and sample rows only (the policy), never created_by; the guard refuses them until slice 1.6.
+  ...[
+    'engine',
+    'engine_detail',
+    'field',
+    'is_canonical',
+    'is_original',
+    'llm_call_id',
+    'locale',
+    'owner_id',
+    'owner_type',
+    'source_sha256',
+    'text',
+  ].map((c) => `tema.content_texts.${c} INSERT`),
   ...REFERENCE_COLUMNS.map((c) => `tema.departments.${c} SELECT`),
   'tema.job_outbox.payload INSERT',
   'tema.job_outbox.queue INSERT',
   'tema.job_outbox.singleton_key INSERT',
   'tema.job_outbox.start_after INSERT',
+  // assess and reassess as the system (the policy and the guard), never actor_id.
+  ...['action', 'actor_role', 'revision', 'topic_id'].map((c) => `tema.stage_transitions.${c} INSERT`),
+  'tema.submissions.state UPDATE',
+  ...['assessment_mode', 'assessment_reason', 'revision', 'stage_id', 'updated_at'].map(
+    (c) => `tema.topics.${c} UPDATE`,
+  ),
 ];
 /** Callable functions in tema and audit (trigger functions cannot be called and are left out). */
 const EXPECTED_FUNCTIONS = [
@@ -55,7 +112,11 @@ const EXPECTED_FUNCTIONS = [
   'tema.effective_settings',
   'tema.foreign_path_gate_open',
   'tema.holding_id',
+  // Slice 1.3: the value checks of three CHECK constraints, which need EXECUTE of the inserting role.
+  'tema.is_card_fields',
+  'tema.is_field_sources',
   'tema.is_i18n_name',
+  'tema.is_locator',
   'tema.job_payload_valid',
   'tema.job_singleton_key_valid',
   'tema.live_consents',
@@ -86,7 +147,7 @@ describe('tema_worker', () => {
     });
   });
 
-  it('has exactly the table, column and function privileges of slice 1.1', async () => {
+  it('has exactly the table, column and function privileges of slices 1.1 to 1.3', async () => {
     const tables = await sql<{ p: string }>`
       select c.oid::regclass::text || ' ' || p.privilege_type as p
         from pg_class c join pg_namespace n on n.oid = c.relnamespace,
@@ -168,11 +229,26 @@ describe('tema_worker', () => {
        where 'tema_worker' = any(roles) order by 1`.execute(t.owner);
     expect(policies.rows.map((r) => r.p)).toEqual([
       'business_lines business_lines_worker_read SELECT',
+      'card_drafts card_drafts_worker_insert INSERT',
+      'card_drafts card_drafts_worker_read SELECT',
+      'clarifying_questions clarifying_questions_worker_insert INSERT',
+      'clarifying_questions clarifying_questions_worker_read SELECT',
       'companies companies_worker_read SELECT',
       'consent_text_versions consent_text_versions_worker_read SELECT',
+      'content_segments content_segments_worker_insert INSERT',
+      'content_segments content_segments_worker_read SELECT',
+      'content_texts content_texts_worker_insert INSERT',
+      'content_texts content_texts_worker_read SELECT',
       'departments departments_worker_read SELECT',
       'job_outbox job_outbox_worker_insert INSERT',
+      'stage_transitions stage_transitions_worker_insert INSERT',
+      'stage_transitions stage_transitions_worker_read SELECT',
       'stages stages_worker_read SELECT',
+      'submissions submissions_worker_read SELECT',
+      'submissions submissions_worker_update UPDATE',
+      'topic_card_versions topic_card_versions_worker_read SELECT',
+      'topics topics_worker_read SELECT',
+      'topics topics_worker_update UPDATE',
     ]);
     await expect(
       sql`update tema.companies set code = 'changed' where id = ${company.rows[0]?.id}`.execute(t.worker),
@@ -200,6 +276,8 @@ describe('tema_worker', () => {
       'tema.slas',
       'tema.rejection_reasons',
       'tema.job_outbox',
+      // Slice 1.3: the topic counter is written only by tema.next_topic_number at registration.
+      'tema.topic_counters',
       'audit.entries',
       'audit.chain_heads',
       'audit.anchors',
@@ -221,6 +299,28 @@ describe('tema_worker', () => {
     await expect(sql`select tema.actor_company_ids()`.execute(t.worker)).rejects.toMatchObject({
       code: '42501',
     });
+  });
+
+  it('cannot number, register or route a topic, nor read who decides (slice 1.3)', async () => {
+    for (const call of [
+      sql`select tema.next_topic_number(2026)`,
+      sql`select tema.format_topic_id(2026, 1)`,
+      sql`select tema.topic_year(now())`,
+      sql`select tema.topic_transition_allowed('route', 'scored', 'active', false, 'protocol_office')`,
+      sql`select * from tema.intake_choices()`,
+      sql`insert into tema.topics (submission_id, original_language, language_source, card_version_id)
+          values (gen_random_uuid(), 'en', 'detected', gen_random_uuid())`,
+      sql`insert into tema.topic_card_versions (topic_id, card_draft_id, fields)
+          values (gen_random_uuid(), gen_random_uuid(), '{}')`,
+      sql`insert into tema.submissions (author_id, company_id, confidentiality, input_locale, ai_route,
+                                        consent_personal_data_id)
+          values (gen_random_uuid(), gen_random_uuid(), 1, 'en', '{}', gen_random_uuid())`,
+      sql`update tema.topics set company_id = company_id, curator_id = null`,
+      sql`update tema.submissions set proposed_company_id = null`,
+      sql`select subject_topic_id, refusal_reason_id, response_text_id from tema.data_subject_requests`,
+    ]) {
+      await expect(call.execute(t.worker)).rejects.toMatchObject({ code: '42501' });
+    }
   });
 
   it('reads settings only through the accessors', async () => {

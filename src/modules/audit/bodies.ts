@@ -3,7 +3,8 @@ import type { JsonValue } from './canonical';
 
 // Body fields per audit action (docs/plans/stage-1.md §F.0.1). The single source for the actions Stage 1
 // adds or now writes from the application: one typed builder per action, and nothing else builds a body
-// for these actions. Values are IDs, enum codes, booleans and timestamps; never user text or a label.
+// for these actions. Values are IDs, enum codes, integers, booleans and timestamps; never user text or a
+// label.
 // tests/audit-bodies.test.ts runs every builder through assertNoPersonalData and the checks appendAudit
 // applies, and asserts that each key set equals the spec below.
 //
@@ -39,6 +40,24 @@ export const AUDIT_BODY_SPECS = {
     subjectType: 'data_subject_request',
     before: ['status'],
     after: ['kind', 'status', 'due_at'],
+  },
+  'topic.registered': {
+    subjectType: 'topic',
+    before: [],
+    after: [
+      'topic_id',
+      'submission_id',
+      'public_id',
+      'card_version_id',
+      'confidentiality',
+      'to_stage',
+      'revision',
+    ],
+  },
+  'topic.assessed': {
+    subjectType: 'topic',
+    before: ['mode', 'reason'],
+    after: ['topic_id', 'submission_id', 'mode', 'reason', 'score_id', 'to_stage', 'revision'],
   },
 } as const satisfies Partial<Record<AuditAction, AuditBodySpec>>;
 
@@ -131,5 +150,69 @@ export function dsrClosedBody(input: {
     subject: { type: 'data_subject_request', id: input.requestId },
     before: { status: input.before },
     after: { kind: input.kind, status: input.outcome, due_at: iso(input.dueAt) },
+  };
+}
+
+/**
+ * The author registered a topic from their confirmed submission (§B.2 `register`): its public ID, first
+ * card version, level, stage `new` and revision 1. On the submission company's chain, role `author`.
+ */
+export function topicRegisteredBody(input: {
+  topicId: string;
+  submissionId: string;
+  publicId: string;
+  cardVersionId: string;
+  confidentiality: 1 | 2;
+  revision: number;
+}): AuditBody<'topic.registered'> {
+  return {
+    action: 'topic.registered',
+    subject: { type: 'topic', id: input.topicId },
+    before: null,
+    after: {
+      topic_id: input.topicId,
+      submission_id: input.submissionId,
+      public_id: input.publicId,
+      card_version_id: input.cardVersionId,
+      confidentiality: input.confidentiality,
+      to_stage: 'new',
+      revision: input.revision,
+    },
+  };
+}
+
+/**
+ * The system ended the pending assessment (§B.2 `assess`): a score (mode `ai`, slice 1.7) or "Not
+ * AI-assessed" with its reason. Values are codes, IDs and integers only: the worker writes it.
+ */
+export function topicAssessedBody(input: {
+  topicId: string;
+  submissionId: string;
+  mode: 'ai' | 'not_ai_assessed';
+  reason:
+    | 'author_choice'
+    | 'no_ai_consent'
+    | 'consent_withdrawn'
+    | 'level'
+    | 'settings_off'
+    | 'ai_unavailable'
+    | null;
+  scoreId: string | null;
+  toStage: string;
+  revision: number;
+}): AuditBody<'topic.assessed'> {
+  return {
+    action: 'topic.assessed',
+    subject: { type: 'topic', id: input.topicId },
+    before: { mode: 'pending', reason: null },
+    after: {
+      topic_id: input.topicId,
+      submission_id: input.submissionId,
+      mode: input.mode,
+      reason: input.reason,
+      score_id: input.scoreId,
+      to_stage: input.toStage,
+      revision: input.revision,
+    },
   };
 }

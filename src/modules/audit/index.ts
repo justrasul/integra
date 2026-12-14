@@ -11,6 +11,8 @@ export {
   consentWithdrawnBody,
   dsrClosedBody,
   dsrReceivedBody,
+  topicAssessedBody,
+  topicRegisteredBody,
 } from './bodies';
 export { CanonicalJsonError, canonicalize, type JsonValue } from './canonical';
 export {

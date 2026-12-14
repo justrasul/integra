@@ -1,7 +1,8 @@
 import { appendAudit, dsrClosedBody, dsrReceivedBody, recordView } from '@/modules/audit';
-import { type Db, sql, withActor } from '@/platform/db';
+import { type Db, sql, type Tx, withActor } from '@/platform/db';
 import { DomainError } from '@/platform/errors';
 import type { DsrKind, DsrStatus } from '@/platform/schema';
+import { MAX_SEGMENT_CHARS } from '@/platform/text-segment';
 import { actingRole, authorize, effectiveRoles } from './policy';
 import type { Actor } from './types';
 
@@ -35,6 +36,12 @@ export interface DsrSummary {
   answeredAt: Date | null;
   /** Null for a withdrawal, which the system answers at once. */
   answeredBy: string | null;
+  /** The topic the request is about (a topic of the requester), if any. */
+  subjectTopicId: string | null;
+  /** For a refusal: the rejection reason the person sees. */
+  refusalReasonId: string | null;
+  /** The reply the person reads (content module, owner_type dsr_response); always set for a refusal. */
+  responseTextId: string | null;
 }
 
 const COLUMNS = [
@@ -48,7 +55,13 @@ const COLUMNS = [
   'due_at',
   'answered_at',
   'answered_by',
+  'subject_topic_id',
+  'refusal_reason_id',
+  'response_text_id',
 ] as const;
+
+/** Longest reply, in characters: the bound of tema.content_texts (MAX_SEGMENT_CHARS). */
+export const DSR_RESPONSE_MAX_CHARS = MAX_SEGMENT_CHARS;
 
 type Row = {
   id: string;
@@ -61,6 +74,9 @@ type Row = {
   due_at: Date | null;
   answered_at: Date | null;
   answered_by: string | null;
+  subject_topic_id: string | null;
+  refusal_reason_id: string | null;
+  response_text_id: string | null;
 };
 
 function summary(r: Row): DsrSummary {
@@ -75,6 +91,9 @@ function summary(r: Row): DsrSummary {
     dueAt: r.due_at,
     answeredAt: r.answered_at,
     answeredBy: r.answered_by,
+    subjectTopicId: r.subject_topic_id,
+    refusalReasonId: r.refusal_reason_id,
+    responseTextId: r.response_text_id,
   };
 }
 
@@ -213,25 +232,68 @@ export async function getDsr(db: Db, actor: Actor, id: string): Promise<DsrSumma
 }
 
 /**
- * The protocol office answers an open request (dsr.handle), logged as dsr.answered. Errors:
- * errors.not_found, ForbiddenError, errors.dsr.already_closed, errors.dsr.own_request,
- * errors.dsr.refusal_needs_reason. The row is locked through the update policy, so a person without
- * dsr.handle over it (an auditor included) gets errors.not_found, as for a row outside their scope:
- * nothing tells them it exists.
+ * Writes the reply the person reads (tema.content_texts, owner_type dsr_response, field body) in the
+ * closing transaction and returns its ID. The content module's writeDsrResponse has this signature; the
+ * server action passes it to closeDsr, so this module does not depend on the content module.
+ */
+export type DsrResponseWriter = (
+  tx: Tx,
+  input: { requestId: string; text: string; locale: string },
+) => Promise<string>;
+
+/** Closing a request: an answer (a reply is optional), or a refusal with a dictionary reason and a reply. */
+export type CloseDsrInput =
+  | { id: string; outcome: 'answered'; responseText?: string; locale?: string }
+  | { id: string; outcome: 'refused'; reasonId?: string; responseText?: string; locale?: string };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const LOCALE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+
+function sqlState(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null ? (error as { code?: string }).code : undefined;
+}
+
+/**
+ * The protocol office answers or refuses an open request (dsr.handle), logged as dsr.answered or
+ * dsr.refused in the same transaction. A rejection always has a dictionary reason and a comment the
+ * person sees (product invariant): a refusal names an active reason of tema.rejection_reasons that is
+ * visible to the author and holding-wide or of the request's company or a parent, and a reply, which
+ * `deps.writeResponse` stores in the same transaction (the database checks both, SQLSTATE TD004 and
+ * TD005, and refuses a refusal without either, CHECK data_subject_requests_refusal_explained). An answer
+ * may carry a reply too.
  *
- * Outcome `refused` is refused until slice 1.3: a refusal must carry a dictionary reason and a response
- * text the person sees (product invariant), and both arrive with slice 1.3 (content_texts). The database
- * refuses it as well (CHECK data_subject_requests_no_refusal_yet).
+ * Errors: errors.not_found, ForbiddenError, errors.dsr.already_closed, errors.dsr.own_request,
+ * errors.dsr.refusal_needs_reason (a refusal without a reason or a reply), errors.dsr.reason_invalid
+ * (the reason is inactive, hidden from the author or of another company), errors.field.too_long and
+ * errors.field.invalid_format (fields responseText, locale, outcome). The row is locked through the
+ * update policy, so a person without dsr.handle over it (an auditor included) gets errors.not_found, as
+ * for a row outside their scope: nothing tells them it exists.
  */
 export async function closeDsr(
   db: Db,
   actor: Actor,
-  input: { id: string; outcome: 'answered' | 'refused' },
+  input: CloseDsrInput,
+  deps: { writeResponse?: DsrResponseWriter } = {},
 ): Promise<DsrSummary> {
   if (input.outcome !== 'answered' && input.outcome !== 'refused') {
     throw new DomainError('errors.field.invalid_format', { field: 'outcome' });
   }
-  if (input.outcome === 'refused') throw new DomainError('errors.dsr.refusal_needs_reason');
+  const text =
+    typeof input.responseText === 'string' && input.responseText.trim() !== '' ? input.responseText : null;
+  if (input.outcome === 'refused') {
+    if (typeof input.reasonId !== 'string' || !UUID_RE.test(input.reasonId) || text === null) {
+      throw new DomainError('errors.dsr.refusal_needs_reason');
+    }
+  }
+  if (text !== null) {
+    if (text.length > DSR_RESPONSE_MAX_CHARS) {
+      throw new DomainError('errors.field.too_long', { field: 'responseText', max: DSR_RESPONSE_MAX_CHARS });
+    }
+    if (typeof input.locale !== 'string' || !LOCALE_RE.test(input.locale)) {
+      throw new DomainError('errors.field.invalid_format', { field: 'locale' });
+    }
+    if (!deps.writeResponse) throw new Error('closeDsr: a reply needs deps.writeResponse (content module)');
+  }
   if (!/^[0-9a-f-]{36}$/i.test(input.id)) throw new DomainError('errors.not_found');
   return withActor(db, { userId: actor.userId, requestId: actor.requestId }, async (tx) => {
     const current = (await tx
@@ -247,12 +309,26 @@ export async function closeDsr(
     if (!role) throw new Error('unreachable: authorised without a role');
     if (current.status !== 'open') throw new DomainError('errors.dsr.already_closed');
     if (current.user_id === actor.userId) throw new DomainError('errors.dsr.own_request');
-    const row = (await tx
-      .updateTable('tema.data_subject_requests')
-      .set({ status: input.outcome })
-      .where('id', '=', input.id)
-      .returning(COLUMNS)
-      .executeTakeFirstOrThrow()) as Row;
+    const responseTextId =
+      text !== null && deps.writeResponse
+        ? await deps.writeResponse(tx, { requestId: current.id, text, locale: input.locale as string })
+        : null;
+    let row: Row;
+    try {
+      row = (await tx
+        .updateTable('tema.data_subject_requests')
+        .set({
+          status: input.outcome,
+          refusal_reason_id: input.outcome === 'refused' ? (input.reasonId ?? null) : null,
+          response_text_id: responseTextId,
+        })
+        .where('id', '=', input.id)
+        .returning(COLUMNS)
+        .executeTakeFirstOrThrow()) as Row;
+    } catch (error) {
+      if (sqlState(error) === 'TD004') throw new DomainError('errors.dsr.reason_invalid');
+      throw error;
+    }
     await appendAudit(tx, {
       companyId: row.company_id,
       ...dsrClosedBody({

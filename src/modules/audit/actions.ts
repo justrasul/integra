@@ -47,6 +47,12 @@ export const AUDIT_ACTIONS = {
   'dsr.register_viewed': { version: 1, lane: 'read' },
   'dsr.viewed': { version: 1, lane: 'read' },
 
+  // Topics (subject: topic; body fields in bodies.ts, plan §F.0.1). topic.registered is the author's, on
+  // the submission company's chain; topic.assessed is the system's (the scoring job), on the topic
+  // company's chain, registered for tema_worker in audit.writer_actions (20261214190000).
+  'topic.registered': { version: 1, lane: 'decision' },
+  'topic.assessed': { version: 1, lane: 'decision' },
+
   // Dictionaries (subject_type = dictionary kind: company, business_line, department, stage, sla,
   // rejection_reason)
   // Version 2 (2026-12-12): the label is bound as label_sha256 (version 1 had label_changed: true).

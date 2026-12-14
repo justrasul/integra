@@ -10,8 +10,8 @@ import type { PipelineJobContext, PipelineJobDefinition } from './pipeline-jobs'
 
 // THROWAWAY: the walking skeleton of slice 1.1a (docs/plans/stage-1.md, slice 1.1a). Deleted when slice
 // 1.9 lands, together with its schema `spike`, tests/spike-walking-skeleton.test.ts and
-// src/worker/spike-skeleton.ts. Nothing in the product imports this file; PIPELINE_JOBS stays empty, and
-// only the spike's own worker passes these handlers to startWorker (WorkerOptions.pipelineJobs).
+// src/worker/spike-skeleton.ts. Nothing in the product imports this file; PIPELINE_JOBS does not list these
+// handlers, and only the spike's own worker passes them to startWorker (WorkerOptions.pipelineJobs).
 //
 // The path it proves: the app stores a fictional text file and a tone clip through the object store,
 // then inserts a placeholder record, its audit entry and an `intake.parse` outbox row in one

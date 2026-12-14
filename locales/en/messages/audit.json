@@ -105,6 +105,10 @@
       "register_viewed": "Rights request register viewed",
       "viewed": "Rights request viewed"
     },
+    "topic": {
+      "registered": "Topic registered",
+      "assessed": "Topic assessment recorded"
+    },
     "dictionary": {
       "created": "Dictionary entry created",
       "updated": "Dictionary entry changed",

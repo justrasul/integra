@@ -19,7 +19,9 @@
 //     submission form), grantConsent / withdrawConsent (Cabinet → Privacy, the re-acceptance screen),
 //     consentDraftNotices(locale) for the draft banners, consentReviewState() for start-up.
 //   - Rights register (slice 1.2): createDsr / listOwnDsr (the person), listDsrRegister / getDsr /
-//     answerDsr (protocol office; the auditor reads; no refusal before slice 1.3), dsrRegisterCompanies(actor).
+//     answerDsr / closeDsr (protocol office; the auditor reads), dsrRegisterCompanies(actor). Since slice
+//     1.3 closeDsr refuses with a dictionary reason (reasonId) and a reply (responseText, locale), stored
+//     by deps.writeResponse: pass writeDsrResponse of '@/modules/content' from the server action.
 
 export {
   AccessDeniedError,
@@ -92,9 +94,12 @@ export {
 } from './consent-text';
 export {
   answerDsr,
+  type CloseDsrInput,
   closeDsr,
   createDsr,
   DSR_LIST_MAX_LIMIT,
+  DSR_RESPONSE_MAX_CHARS,
+  type DsrResponseWriter,
   type DsrSummary,
   dsrRegisterCompanies,
   FILED_DSR_KINDS,
