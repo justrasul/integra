@@ -97,6 +97,11 @@ export const AUDIT_ACTIONS = {
   'topic.author_viewed': { version: 1, lane: 'read' },
   'topic.parties_viewed': { version: 1, lane: 'read' },
   'submission.sources_viewed': { version: 1, lane: 'read' },
+  // Slice 1.5: a "meeting held" mark (body in bodies.ts, on the topic's current company chain), and the
+  // read-lane labels of the Today screen and the registry, two lists (§F.0.2; views in read-views.ts).
+  'topic.meeting_marked': { version: 1, lane: 'decision' },
+  'dashboard.viewed': { version: 1, lane: 'read' },
+  'registry.viewed': { version: 1, lane: 'read' },
 
   // Dictionaries (subject_type = dictionary kind: company, business_line, department, stage, sla,
   // rejection_reason)

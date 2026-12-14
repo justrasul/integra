@@ -558,6 +558,22 @@ export interface EscalationResolutionsTable {
   created_at: ReadOnly<Date>;
 }
 
+// Slice 1.5 (20261214232000_meeting_marks.sql): "meeting held" marks, insert-only. marked_by is written
+// (it must be the bound actor) but tema_app may not read it back: screens show actor_role.
+export interface MeetingMarksTable {
+  id: Generated<string>;
+  topic_id: string;
+  topic_revision: number;
+  /**
+   * A local date (settings time zone), written as YYYY-MM-DD. The driver reads a date as a Date at local
+   * midnight: select `held_on::text` instead.
+   */
+  held_on: ColumnType<Date, string, never>;
+  marked_by: ColumnType<never, string, never>;
+  actor_role: DeciderRole;
+  created_at: ReadOnly<Date>;
+}
+
 export type ContentOwnerType = 'card' | 'decision' | 'conflict_note' | 'dsr_response' | 'segment';
 export type ContentEngine = 'original' | 'human' | 'machine' | 'sample';
 
@@ -621,6 +637,7 @@ export interface Database {
   'tema.decisions': DecisionsTable;
   'tema.escalations': EscalationsTable;
   'tema.escalation_resolutions': EscalationResolutionsTable;
+  'tema.meeting_marks': MeetingMarksTable;
   'audit.entries': AuditEntriesTable;
   'audit.read_events': AuditReadEventsTable;
   'audit.read_batches': AuditReadBatchesTable;

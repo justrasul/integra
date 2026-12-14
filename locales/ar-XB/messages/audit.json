@@ -119,7 +119,8 @@
       "escalation_resolved": "‏‮Escalation‬‏ ‏‮resolved‬‏",
       "resubmitted": "‏‮Topic‬‏ ‏‮sent‬‏ ‏‮again‬‏ ‏‮after‬‏ ‏‮rework‬‏",
       "author_viewed": "‏‮Topic‬‏ ‏‮author‬‏ ‏‮identity‬‏ ‏‮viewed‬‏",
-      "parties_viewed": "‏‮Parties‬‏ ‏‮viewed‬‏ ‏‮at‬‏ ‏‮the‬‏ ‏‮conflict‬‏ ‏‮check‬‏"
+      "parties_viewed": "‏‮Parties‬‏ ‏‮viewed‬‏ ‏‮at‬‏ ‏‮the‬‏ ‏‮conflict‬‏ ‏‮check‬‏",
+      "meeting_marked": "‏‮Meeting‬‏ ‏‮on‬‏ ‏‮the‬‏ ‏‮topic‬‏ ‏‮marked‬‏ ‏‮as‬‏ ‏‮held‬‏"
     },
     "dictionary": {
       "created": "‏‮Dictionary‬‏ ‏‮entry‬‏ ‏‮created‬‏",
@@ -167,6 +168,12 @@
     },
     "decision": {
       "queue_viewed": "‏‮Decision‬‏ ‏‮queue‬‏ ‏‮viewed‬‏"
+    },
+    "dashboard": {
+      "viewed": "‏‮Today‬‏ ‏‮screen‬‏ ‏‮viewed‬‏"
+    },
+    "registry": {
+      "viewed": "‏‮Registry‬‏ ‏‮viewed‬‏"
     }
   },
   "subjects": {

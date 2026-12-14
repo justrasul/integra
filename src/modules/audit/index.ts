@@ -22,6 +22,7 @@ export {
   dsrClosedBody,
   dsrReceivedBody,
   escalationResolvedBody,
+  meetingMarkedBody,
   type RoutingPlace,
   routingProposedBody,
   submissionClarificationRequestedBody,

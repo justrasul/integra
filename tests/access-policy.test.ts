@@ -99,6 +99,10 @@ const EXPECTED: Record<Action, readonly RoleCode[]> = {
   'topic.decide': ['top_executive', 'curator'],
   'topic.escalate': ['curator'],
   'topic.resubmit': ['author'],
+  // Slice 1.5 (§C.2): meeting marks, the Today screen and the registry.
+  'topic.mark_meeting': ['top_executive', 'curator'],
+  'dashboard.read': ['top_executive', 'protocol_office'],
+  'registry.read': ['top_executive', 'protocol_office', 'auditor'],
 };
 
 /**

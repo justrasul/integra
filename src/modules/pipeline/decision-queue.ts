@@ -70,6 +70,71 @@ function byUrgency(a: Open, b: Open): number {
 }
 
 /**
+ * The card titles of card versions (the original language, the author's words), by card version ID, in
+ * the actor's transaction: row-level security returns only the cards the actor reads. For list views of
+ * other modules (the Today screen, the registry), which never read content texts themselves.
+ */
+export async function cardTitlesIn(tx: Tx, cardVersionIds: readonly string[]): Promise<Map<string, string>> {
+  if (cardVersionIds.length === 0) return new Map();
+  const titles = await readOriginalsOf(tx, {
+    ownerType: 'card',
+    ownerIds: [...new Set(cardVersionIds)],
+    fields: ['title'],
+  });
+  return new Map(titles.map((x) => [x.ownerId, x.text]));
+}
+
+/**
+ * The decision-queue rows of the given topics, in the actor's transaction (the read event is the
+ * caller's): each topic the actor sees on which the state machine leaves them a decision now in one of
+ * `roles` (default: curator and top executive), most urgent first (see byUrgency). Topics that are not
+ * visible, or on which no such decision is open, are left out. The decision queue of slice 1.4 and the
+ * Today screen's "Waiting for you" (slice 1.5, top executive only) both build their rows here.
+ */
+export async function decisionQueueRowsIn(
+  tx: Tx,
+  actor: Actor,
+  topicIds: readonly string[],
+  options: { roles?: readonly DeciderRole[] } = {},
+): Promise<DecisionQueueRow[]> {
+  const wanted = options.roles ?? DECIDER_ROLES;
+  const open: Open[] = [];
+  for (const id of new Set(topicIds)) {
+    const row = await readTopicRow(tx, id);
+    if (!row || row.authorId === actor.userId) continue;
+    const roles = openDecisionRoles(actor, row).filter((r) => wanted.includes(r));
+    if (roles.length === 0) continue;
+    const escalation = row.openEscalationId
+      ? await tx
+          .selectFrom('tema.escalations')
+          .select(['created_at', 'due_at'])
+          .where('id', '=', row.openEscalationId)
+          .executeTakeFirst()
+      : undefined;
+    open.push({ row, roles, dueAt: escalation?.due_at ?? null, raisedAt: escalation?.created_at ?? null });
+  }
+  open.sort(byUrgency);
+  const titleOf = await cardTitlesIn(
+    tx,
+    open.map((o) => o.row.cardVersionId),
+  );
+  return open.map(({ row, roles, dueAt, raisedAt }) => ({
+    topicId: row.topicId,
+    publicId: row.publicId,
+    companyId: row.companyId,
+    confidentiality: row.confidentiality,
+    stage: row.stage,
+    state: row.state,
+    roles,
+    escalation: row.openEscalationId && raisedAt ? { raisedAt, dueAt } : null,
+    assessmentMode: row.assessmentMode,
+    originalLanguage: row.originalLanguage,
+    title: titleOf.get(row.cardVersionId) ?? null,
+    routedAt: row.routedAt,
+  }));
+}
+
+/**
  * The actor's decision queue (see the file comment). Errors: ForbiddenError (no curator or top-executive
  * role, or none with a second factor).
  */
@@ -93,42 +158,7 @@ export async function listDecisionQueue(db: Db, actor: Actor): Promise<DecisionQ
         'subtree',
       );
     }
-    const open: Open[] = [];
-    for (const id of await candidateIds(tx, actor.userId)) {
-      const row = await readTopicRow(tx, id);
-      if (!row) continue;
-      const roles = openDecisionRoles(actor, row);
-      if (roles.length === 0) continue;
-      const escalation = row.openEscalationId
-        ? await tx
-            .selectFrom('tema.escalations')
-            .select(['created_at', 'due_at'])
-            .where('id', '=', row.openEscalationId)
-            .executeTakeFirst()
-        : undefined;
-      open.push({ row, roles, dueAt: escalation?.due_at ?? null, raisedAt: escalation?.created_at ?? null });
-    }
-    open.sort(byUrgency);
-    const titles = await readOriginalsOf(tx, {
-      ownerType: 'card',
-      ownerIds: open.map((o) => o.row.cardVersionId),
-      fields: ['title'],
-    });
-    const titleOf = new Map(titles.map((x) => [x.ownerId, x.text]));
-    return open.map(({ row, roles, dueAt, raisedAt }) => ({
-      topicId: row.topicId,
-      publicId: row.publicId,
-      companyId: row.companyId,
-      confidentiality: row.confidentiality,
-      stage: row.stage,
-      state: row.state,
-      roles,
-      escalation: row.openEscalationId && raisedAt ? { raisedAt, dueAt } : null,
-      assessmentMode: row.assessmentMode,
-      originalLanguage: row.originalLanguage,
-      title: titleOf.get(row.cardVersionId) ?? null,
-      routedAt: row.routedAt,
-    }));
+    return decisionQueueRowsIn(tx, actor, await candidateIds(tx, actor.userId));
   });
 }
 

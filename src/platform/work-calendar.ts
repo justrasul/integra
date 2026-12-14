@@ -160,6 +160,18 @@ function isoWeekday(localDate: string): number {
   return day === 0 ? 7 : day;
 }
 
+/** The local date (YYYY-MM-DD) of an instant in a time zone, without a calendar document. */
+export function localDateIn(at: Date, timeZone: string): string {
+  if (!isTimeZone(timeZone)) throw new Error(`unknown time zone: ${timeZone}`);
+  const p = partsOf(formatterFor(timeZone), at);
+  return dateString(p.y, p.mo, p.d);
+}
+
+/** Whether a string is a valid calendar date written YYYY-MM-DD. */
+export function isIsoDate(value: unknown): value is string {
+  return typeof value === 'string' && isValidIsoDate(value);
+}
+
 export function createWorkCalendar(input: { timeZone: string; calendar: CalendarDocument }): WorkCalendar {
   if (!isTimeZone(input.timeZone)) throw new Error(`unknown time zone: ${input.timeZone}`);
   const calendar = calendarDocumentSchema.parse(input.calendar);

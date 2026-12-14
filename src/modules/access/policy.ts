@@ -59,6 +59,9 @@ export const ROLE_ACTIONS = [
   'topic.decide',
   'topic.escalate',
   'topic.resubmit',
+  'topic.mark_meeting',
+  'dashboard.read',
+  'registry.read',
 ] as const;
 
 export type RoleAction = (typeof ROLE_ACTIONS)[number];
@@ -148,6 +151,13 @@ const MATRIX: Readonly<Record<RoleAction, readonly RoleCode[]>> = deepFreeze({
   'topic.decide': ['curator', 'top_executive'],
   'topic.escalate': ['curator'],
   'topic.resubmit': ['author'],
+  // Slice 1.5 (§C.2): "meeting held" on the topics the curator or the top executive reads (RELATIONS;
+  // SQL twin tema.actor_topic_grants, 20261214232000_meeting_marks.sql). The Today screen and the
+  // registry are company-scoped lists (tema.dashboard_*, 20261214232100_dashboard_functions.sql; the
+  // registry through topics_app_read): no relation, the level is applied per topic in the query.
+  'topic.mark_meeting': ['curator', 'top_executive'],
+  'dashboard.read': ['top_executive', 'protocol_office'],
+  'registry.read': ['protocol_office', 'top_executive', 'auditor'],
 });
 
 /** Actions where a role may act only on records it owns (resource.ownerId): a curator's codes, an author's proposals. */
@@ -258,6 +268,8 @@ function deepFreeze<T>(value: T): T {
  *   or an ancestor. Two dated deviations from the §C.2 table (plan, slice 1.4 notes of 2026-12-14): a
  *   curator also reads the topics they are the assigned curator of (reading covers deciding), and
  *   topic.route and topic.write_canonical need levelAllowed (fail closed).
+ * - Slice 1.5 (§C.2): topic.mark_meeting, for a curator the curator's read rule, for the top executive
+ *   the level (SQL twin: the same function, 20261214232000_meeting_marks.sql).
  */
 const CURATOR_ON_TOPIC: readonly Predicate[] = [
   levelAllowed,
@@ -288,6 +300,7 @@ export const RELATIONS: RelationTable = deepFreeze({
   'topic.read_parties_for_conflict': { curator: CURATOR_ON_TOPIC, top_executive: TOP_EXECUTIVE_ON_ESCALATED },
   'topic.escalate': { curator: CURATOR_ON_TOPIC },
   'topic.resubmit': { author: [returnedOnly] },
+  'topic.mark_meeting': { curator: CURATOR_ON_TOPIC, top_executive: [levelAllowed] },
 });
 
 export function rolesFor(action: RoleAction): readonly RoleCode[] {

@@ -99,5 +99,8 @@
   },
   "resubmit": {
     "not_returned": "‏‮Only‬‏ ‏‮a‬‏ ‏‮topic‬‏ ‏‮returned‬‏ ‏‮for‬‏ ‏‮rework‬‏ ‏‮can‬‏ ‏‮be‬‏ ‏‮sent‬‏ ‏‮again.‬‏ ‏‮Reload‬‏ ‏‮the‬‏ ‏‮page‬‏ ‏‮to‬‏ ‏‮see‬‏ ‏‮where‬‏ ‏‮it‬‏ ‏‮stands.‬‏"
+  },
+  "meeting": {
+    "held_on_out_of_range": "‏‮The‬‏ ‏‮meeting‬‏ ‏‮date‬‏ ‏‮must‬‏ ‏‮be‬‏ ‏‮no‬‏ ‏‮earlier‬‏ ‏‮than‬‏ ‏‮the‬‏ ‏‮day‬‏ ‏‮the‬‏ ‏‮topic‬‏ ‏‮was‬‏ ‏‮registered‬‏ ‏‮and‬‏ ‏‮no‬‏ ‏‮later‬‏ ‏‮than‬‏ ‏‮today.‬‏"
   }
 }

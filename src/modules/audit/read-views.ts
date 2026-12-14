@@ -82,6 +82,9 @@ export const READ_VIEWS = {
     view: 'list',
     writer: 'app',
   },
+  // Slice 1.5: the Today screen and the registry, lists: subject_id is the company ID of the scope.
+  'dashboard.viewed': { label: 'dashboard.viewed', subjectType: 'dashboard', view: 'today', writer: 'app' },
+  'registry.viewed': { label: 'registry.viewed', subjectType: 'registry', view: 'list', writer: 'app' },
 } as const satisfies Record<string, ReadViewSpec>;
 
 /** A view the application records with recordView. */

@@ -176,6 +176,13 @@ export const AUDIT_BODY_SPECS = {
       'revision',
     ],
   },
+  // Slice 1.5: a "meeting held" mark, bound to the topic revision the person saw; the date is the local
+  // date of the meeting (YYYY-MM-DD). The mark's author is the entry's actor.
+  'topic.meeting_marked': {
+    subjectType: 'topic',
+    before: [],
+    after: ['topic_id', 'submission_id', 'mark_id', 'held_on', 'topic_revision'],
+  },
   'submission.created': {
     subjectType: 'submission',
     before: [],
@@ -509,6 +516,29 @@ export function conflictDeclaredBody(input: {
       has_conflict: input.hasConflict,
       relation: input.relation,
       note_text_id: input.noteTextId,
+    },
+  };
+}
+
+/** A curator or the top executive marked that a meeting on the topic was held on a local date. */
+export function meetingMarkedBody(input: {
+  markId: string;
+  topicId: string;
+  submissionId: string;
+  topicRevision: number;
+  /** YYYY-MM-DD, the local date of the meeting. */
+  heldOn: string;
+}): AuditBody<'topic.meeting_marked'> {
+  return {
+    action: 'topic.meeting_marked',
+    subject: { type: 'topic', id: input.topicId },
+    before: null,
+    after: {
+      topic_id: input.topicId,
+      submission_id: input.submissionId,
+      mark_id: input.markId,
+      held_on: input.heldOn,
+      topic_revision: input.topicRevision,
     },
   };
 }

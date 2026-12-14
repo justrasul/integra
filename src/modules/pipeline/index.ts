@@ -47,6 +47,17 @@
 //   Errors: errors.decision.{declaration_required,conflict_declared,not_open,reason_not_allowed,
 //   assessment_changed}, errors.resubmit.not_returned, errors.content.{canonical_not_needed,
 //   canonical_exists}, and the slice 1.3 codes.
+//
+// Slice 1.5 (the Today screen and the registry; the read models are in the analytics module):
+//   markMeeting(db, actor, { topicId, expectedRevision, heldOn YYYY-MM-DD }) -> MeetingMarkResult
+//     audit topic.meeting_marked; errors.validation, errors.not_found, errors.conflict.stale_revision,
+//     ForbiddenError (topic.mark_meeting), errors.meeting.held_on_out_of_range
+//   getStaffTopic now adds the topic's meeting marks (meetings: MeetingMarkView[], the role, never the
+//     person)
+//   for the analytics module (in the actor's transaction; the caller writes the read event):
+//     decisionQueueRowsIn(tx, actor, topicIds, { roles? }) -> DecisionQueueRow[]  (the 1.4 queue's rows)
+//     listStaffTopicsIn(tx, filter, { limit, offset }) -> { rows, total }       (the registry's query)
+//     cardTitlesIn(tx, cardVersionIds) -> Map<cardVersionId, title>
 
 export { type AssessManualInput, type AssessManualResult, assessManual } from './assess-manual';
 export {
@@ -78,8 +89,10 @@ export {
   getConflictParties,
 } from './conflicts';
 export {
+  cardTitlesIn,
   type DecisionQueueRow,
   decisionQueueCompanies,
+  decisionQueueRowsIn,
   listDecisionQueue,
   topicIdOfPublicId,
 } from './decision-queue';
@@ -91,6 +104,12 @@ export {
   decideTopic,
 } from './decisions';
 export { type EscalateTopicInput, escalateTopic, escalationDueAt } from './escalations';
+export {
+  type MarkMeetingInput,
+  type MeetingMarkResult,
+  type MeetingMarkView,
+  markMeeting,
+} from './meetings';
 export {
   type AuthorDecision,
   type CardVersionContent,
@@ -139,5 +158,11 @@ export {
   transitionToState,
 } from './state-machine';
 export { formatTopicId, MAX_TOPIC_NUMBER, parseTopicId, TOPIC_ID_RE, topicYear } from './topic-id';
+export {
+  listStaffTopicsIn,
+  type StaffTopicListRow,
+  type TopicListFilter,
+  type TopicReach,
+} from './topic-list';
 export { readTopicRow, requireTopicRow, staffResource, type TopicRow, topicAuthoredBy } from './topic-row';
 export { type RegisteredTopic, type RegisterTopicInput, registerTopic } from './topics';

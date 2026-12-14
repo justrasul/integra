@@ -12,6 +12,7 @@ import type {
   LanguageSource,
   TopicState,
 } from '@/platform/schema';
+import { type MeetingMarkView, readMeetingMarksIn } from './meetings';
 import { staffReader, type TopicReader, type TopicTransitionView } from './read';
 import { transitionTarget } from './state-machine';
 import { positionOf, readTopicAuthorId, readTopicRow, staffResource, type TopicRow } from './topic-row';
@@ -111,6 +112,8 @@ export interface StaffTopic {
   ownDeclaration: OwnDeclarationView | null;
   /** The actor declared a conflict on this topic at any revision: every later decision is blocked (TK003). */
   conflictDeclared: boolean;
+  /** "Meeting held" marks, newest first, with the role that marked (slice 1.5); never the person. */
+  meetings: MeetingMarkView[];
   /**
    * The author's interface locale code (tema.topic_author_locale), for the decider's preview of what the
    * author will read; null when the actor has no decision open (slice 1.4 review fix).
@@ -256,6 +259,7 @@ export async function getStaffTopic(db: Db, actor: Actor, topicId: string): Prom
       .orderBy('created_at', 'desc')
       .orderBy('id', 'desc')
       .execute();
+    const meetings = await readMeetingMarksIn(tx, t.topicId);
     const own = declarations.find((d) => d.topic_revision === t.revision);
     const last = transitions.at(-1);
     const decisionRoles = openDecisionRoles(actor, t);
@@ -318,6 +322,7 @@ export async function getStaffTopic(db: Db, actor: Actor, topicId: string): Prom
           }
         : null,
       conflictDeclared: declarations.some((d) => d.has_conflict),
+      meetings,
       authorLocale,
       createdAt: t.createdAt,
     };

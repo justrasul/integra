@@ -90,7 +90,7 @@ work happens in the workers.
 | `intake/` | Channel-neutral submission dialogue, consent, clarifications, card confirmation, topic ID issue | `access`, `audit`, `config`, `content`, `llm`, `pipeline` |
 | `routing/` | Proposal of company, line, curator and department from dictionaries | `audit`, `config`, `pipeline` |
 | `scoring/` | Tema-meter: card extraction, criterion scoring, quote verification, totals, duplicates, evals | `audit`, `config`, `content`, `intake`, `llm` |
-| `analytics/` | Dashboards, funnel, time-savings measurement, calibration report | `access`, `config` (read models only) |
+| `analytics/` | Dashboards, funnel, time-savings measurement, calibration report | `access`, `audit`, `config`, `pipeline` (read models only; widened in slice 1.5, see below) |
 | `channels/` | `ChannelAdapter` port; web and WhatsApp adapters; outbound messages and templates | `i18n`, `audit` (not built in Stage 1) |
 | `agent/` | Reminders, escalations, digests, briefs, status answers | `pipeline`, `channels`, `llm` (not built in Stage 1) |
 | `money/` | Money events, attribution, ratings, levels | `pipeline`, `audit` (not built in Stage 1) |
@@ -122,6 +122,17 @@ on an edge the table does not allow; planted illegal imports in the same test pr
 reason until they are decided: `access → config` (access codes read their lifetime and limits from the
 effective settings) and `access → i18n` (locale checks, the user-preference source, the consent texts). The
 test fails if one of them is no longer used, so a removed edge does not stay allowed.
+
+**Widened on 2026-12-14 (slice 1.5).** `analytics` may also import `audit` and `pipeline` (§D.1 of the Stage 1
+plan, dated note). The executive "Today" screen and the registry write one read event per load
+(`audit`: `recordView`, `dashboard.viewed`, `registry.viewed`), and they reuse the pipeline's read side instead
+of copying it: the decision-queue rows of slice 1.4 (`decisionQueueRowsIn`), card titles (`cardTitlesIn`),
+the staff topic list (`listStaffTopicsIn`) and the state machine (`transitionTarget`, for the stages a
+release reaches). `analytics` reads no other module's tables: its own SQL is the three dashboard functions
+(`tema.dashboard_funnel`, `tema.dashboard_queue`, `tema.dashboard_overdue`, migration `20261214232100`) and
+the settings and calendar loaders of `config`. Overdue topics are computed in `src/modules/analytics/overdue.ts`
+with the `WorkCalendar` port. Meeting marks are a pipeline action (`src/modules/pipeline/meetings.ts`), not an
+analytics one.
 
 ## 5. Ports
 

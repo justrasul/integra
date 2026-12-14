@@ -205,7 +205,7 @@ Stage 0, slices 1.1, 1.2, 1.3 and 1.4".
 - Retention: how long are audio, files and personal data of rejected topics kept? Needs legal input.
 - Reporting currency for cross-company analytics (KZT or USD)? Draft: KZT with USD toggle.
 
-## 7. Physical schema (as migrated: Stage 0, slices 1.1, 1.2, 1.3 and 1.4)
+## 7. Physical schema (as migrated: Stage 0, slices 1.1, 1.2, 1.3, 1.4 and 1.5)
 
 Source of truth: `db/migrations/` (dbmate, forward-only; a down section fails on purpose). This section
 is checked against the migrated database by `tests/data-model-doc.test.ts`: every table in the `tema`
@@ -277,6 +277,8 @@ start without their URLs. The migrations that build the schema, in order:
 | `20261214231500_topic_extract_identity` | Review of slice 1.4: `audit.topic_extract` (replaced) returns the `actor_id` of the author's own entries only to a caller who also holds `topic.read_author_identity`, and leaves `conflict.declared` out of the author's extract (additive for audit tables: no row, body or hash changes) |
 | `20261214231600_funnel_audit_required` | Review of slice 1.4: constraint trigger `tema.funnel_audit_written()` (deferred, `ENABLE ALWAYS`) on `tema.stage_transitions`, `tema.conflict_declarations`, `tema.escalation_resolutions` and `tema.content_texts`: a funnel change commits only with its audit entry, appended by the same transaction (`TJ001`) |
 | `20261214231700_comment_words` | Review of slice 1.4: CHECK `content_texts_words`: a decision comment or a conflict note holds a letter or an ASCII digit (`[[:alnum:]]` under `pg_c_utf8`) |
+| `20261214232000_meeting_marks` | Slice 1.5: `tema.meeting_marks` (insert-only "meeting held" marks, `TM001`–`TM004`) with its guard, policies and column grants; `tema.actor_topic_grants` and `tema.topic_rights` (replaced) learn `topic.mark_meeting`; `tema.funnel_audit_written` (replaced) and the constraint trigger `meeting_marks_audit_written` require the `topic.meeting_marked` entry in the same transaction (`TJ001`) |
+| `20261214232100_dashboard_functions` | Slice 1.5: the read models of the executive "Today" screen: `tema.dashboard_scope` (internal), `tema.dashboard_funnel`, `tema.dashboard_queue`, `tema.dashboard_overdue` (`TL004`); counts, IDs, codes and times only. No table, row or index change: `topics_company_idx` `(company_id, stage_id, state)` of `20261214170000` serves them (`tests/dashboard.test.ts` checks it with `EXPLAIN`) |
 
 **Row-level security is enabled, not forced**, on every table below. Forcing would also bind the table
 owner; it is not needed because the owner role is used only by migrations, and the `SECURITY DEFINER`
@@ -302,6 +304,9 @@ Since slice 1.4, `tema.routing_proposals`, `tema.routing_events`, `tema.conflict
 `tema.decisions`, `tema.escalations` and `tema.escalation_resolutions` are insert-only in the same way, and a
 topic moves along the line only through the `SECURITY DEFINER` topic functions (`tema.route_topic`,
 `tema.decide_topic`, `tema.resubmit_topic`); `tema_app` still has no update grant on `tema.topics`.
+
+Since slice 1.5, `tema.meeting_marks` is insert-only in the same way. A mark does not move the topic: it
+writes no revision and no transition.
 
 ### Tables
 
@@ -352,6 +357,7 @@ topic moves along the line only through the `SECURITY DEFINER` topic functions (
 | `tema.decisions` | Decision | Slice 1.4. Insert-only, one per topic revision: `declaration_id` (unique: the decider's own declaration of the same topic and revision, `TK002`), `decided_by` (the actor, `TK001`), `actor_role` (`curator`, `top_executive`), `kind` (`take`, `rework`, `reject`, `escalate`), `rejection_reason_id`, `comment_text_id` (unique), `assessment_seen` (what the form showed: score ID, band, flags and mode, `tema.is_assessment_seen`; the topic's assessment mode, `TK010`). CHECKs `decisions_reject_explained` (a rejection has a reason and a comment), `decisions_rework_explained` (a rework has a comment), `decisions_reason_for_reject_only`. `tema.decisions_guard`: no conflict declared now or ever by the decider on the topic, and the decider is not its author (`TK003`); the role allows the action (`TK004`) and the state machine the transition (`TK005`); the reason is active, visible to the author and holding-wide or of the topic's company or a parent (`TK006`); the comment is the decision's own original by the decider (`TK007`). Written only by `tema.decide_topic` |
 | `tema.escalations` | — (the Escalated overlay) | Slice 1.4. Insert-only: `raised_by_decision_id` (unique: an `escalate` decision on the same topic), `to_role` (`top_executive`), `due_at` (never in the past, `TK011`; since slice 1.4, part A2, the domain sets it from the versioned setting `deadlines.escalationResponse` of the topic company's effective settings, "draft — to be approved", counted on the work calendar in force, and null while no calendar is stored). `tema.topics.open_escalation_id` names the open one |
 | `tema.escalation_resolutions` | — | Slice 1.4. Insert-only: the escalation (`escalation_id`, unique) and the later top-executive `take`, `rework` or `reject` decision on the same topic that closed it (`decision_id`, unique; `TK011`) |
+| `tema.meeting_marks` | — ("meeting held", §B.1 of the Stage 1 plan) | Slice 1.5. Insert-only: `topic_id`, `topic_revision` (the topic's current one, `TM002`), `held_on` (a local date between the topic's registration day and today in the holding's time zone, `TM004`), `marked_by` (the actor, `TM001`), `actor_role` (`curator`, `top_executive`; the actor holds `topic.mark_meeting` in it, `TM003`), `created_at` (the database's time). Index `(topic_id, created_at)`. No `company_id`: the mark belongs to its topic and its policy follows the topic's. The dashboard reads the newest mark as activity on the topic |
 
 ### Privileges
 
@@ -388,9 +394,11 @@ to columns:
 | `tema.routing_events` | read (slice 1.4) | any write (only `tema.route_topic`) |
 | `tema.conflict_declarations` | read; insert `id`, `topic_id`, `topic_revision`, `user_id`, `has_conflict`, `relation`, `note_text_id` (slice 1.4) | `created_at` (set by the guard); no update or delete |
 | `tema.decisions`, `tema.escalations`, `tema.escalation_resolutions` | read (slice 1.4) | any write (only `tema.decide_topic`) |
+| `tema.meeting_marks` | read every column but `marked_by`; insert `id`, `topic_id`, `topic_revision`, `held_on`, `marked_by`, `actor_role` (slice 1.5) | `marked_by` (screens show the role, never the person); `created_at` (set by the guard); no update or delete |
 
 `tema_auth` may read and write `tema.users` and the `tema.auth_*` tables only, under `tema.users_guard`.
-`tema_auditor` has `SELECT` only, and none on the eight tables of slice 1.3 or the six of slice 1.4: the verifier
+`tema_auditor` has `SELECT` only, and none on the eight tables of slice 1.3, the six of slice 1.4 or `tema.meeting_marks`
+(slice 1.5): the verifier
 needs the log, not the proposals, and a person in the auditor role reads topics through the application
 (`tema.topic_visible_to_actor`, since slice 1.4). `TRUNCATE` is
 granted to nobody.
@@ -421,6 +429,9 @@ Since slice 1.4 `tema_worker` also has `SELECT` and `INSERT` (every column but `
 `tema.routing_events`, `tema.conflict_declarations`, `tema.decisions`, `tema.escalations` or
 `tema.escalation_resolutions`, cannot call the topic functions or `tema.conflict_parties`, and cannot change
 `tema.topics.open_escalation_id`, the company, line, department, curator or `routed_at` of a topic.
+
+Since slice 1.5 `tema_worker` has no grant on `tema.meeting_marks` and cannot call the dashboard functions
+(§E.1 of the Stage 1 plan: the slice adds no worker policy).
 
 `tema_queue` has `USAGE` and `CREATE` on schema `pgboss`, `USAGE` on schema `tema`, `SELECT` and
 `UPDATE (dispatched_at)` on `tema.job_outbox`, and `EXECUTE` on `tema.job_payload_valid` and
@@ -465,6 +476,7 @@ blocked or anonymised has no scope.
 | `tema.routing_proposals`, `tema.routing_events` | slice 1.4: staff who see the topic, never its author (a proposal names a curator) | nobody (the worker inserts proposals; `tema.route_topic` writes events) |
 | `tema.conflict_declarations`, `tema.decisions`, `tema.escalations` | slice 1.4: staff who see the topic, never its author; the author reads the decisions through `tema.author_topic_decisions` | a declaration in the actor's own name (the guard narrows it further); decisions and escalations nobody (`tema.decide_topic`) |
 | `tema.escalation_resolutions` | slice 1.4: whoever reads the escalation | nobody (`tema.decide_topic`) |
+| `tema.meeting_marks` | slice 1.5: whoever sees the topic, never its author (the marker's role is staff information) | a mark in the actor's own name (`marked_by`); the guard checks the right, the revision and the date |
 | `tema.topic_counters` | nobody | nobody (only `tema.next_topic_number`) |
 
 `tema_worker` has its own policies: it reads every row of `tema.companies`, `tema.business_lines`,
@@ -559,6 +571,12 @@ arguments and the acting user before they read or write past the policies.
 | `tema.topic_author_ref(topic_id)` | definer | app | Slice 1.4. For whoever sees the topic (`TL002`): the author's kind (`external`, `employee`) and author company ID, never who |
 | `tema.conflict_parties(topic_id, request_id)` | definer | app | Slice 1.4. For a decider while a decision is open to them (`TL001`): the author and the sponsor who issued the author's access code (else `users.sponsor_id`), with display names and companies; writes its read event first (subject the topic, scope `conflict_parties:company` or `:subtree`) |
 | `audit.topic_extract(topic_id, request_id)` | definer | app | Slice 1.4. For whoever sees the topic (`TL002`): the entries whose `after` names the topic or its submission, across every chain, with per-chain verification status (`verified`, `failed`, `not_verified`) from the last verifier run that covered the chain; `actor_id` only for a holder of `topic.read_log`, else null with the `curator_id` keys of `before` and `after` nulled (since the review of slice 1.4, the author's own entries keep `actor_id` only for a caller who also holds `topic.read_author_identity`, and the author's extract has no `conflict.declared`); consent and rights entries only where the actor is the protocol office or the auditor; writes its read event first (scope `log:company`, `:subtree` or `:own`) |
+| `tema.actor_topic_grants(topic, action)`, `tema.topic_rights(topic_id)` (replaced) | definer | owner, app | Slice 1.5: as before, plus `topic.mark_meeting`: a curator with the curator's read rule on the topic (routed, the line they cover or the assigned curator), or the top executive on any topic they read (their level); `src/modules/access/policy.ts` has the same relation (`tests/access-rls-parity.test.ts`) |
+| `tema.meeting_marks_guard()` | definer | owner | Slice 1.5. The guard of `tema.meeting_marks` (`TM001`–`TM004`, a missing topic 23503); sets `created_at` |
+| `tema.dashboard_scope(company, roles)` | definer | owner | Slice 1.5, internal. The company and its descendants, each with the highest level the actor holds there through the roles (`tema.actor_role_max_level`); `TL004` without an actor or for a company outside `tema.actor_role_company_ids(roles)` |
+| `tema.dashboard_funnel(company)` | definer | app | Slice 1.5. Per stage (every active stage and any stage that holds or held a topic of the scope), for the company's subtree up to the actor's level as the top executive or the protocol office: the topics in the stage now by state (active, of which escalated; returned; rejected), the topics that ever entered it, the stays that ended and their median length in seconds. Counts, IDs and codes; `TL004` |
+| `tema.dashboard_queue()` | definer | app | Slice 1.5. "Waiting for you": the open escalations on which the actor may decide now as the top executive, never on a topic they authored, most urgent first: topic, company, stage code, escalation, raised and due times; `TL004` without an actor |
+| `tema.dashboard_overdue(company)` | definer | app | Slice 1.5. Every open topic (active or returned, a stage that is not terminal) of the company's subtree up to the actor's level: stage, state, confidentiality, assessment mode, open escalation (raised, due), when the current clock started, the last activity (newest transition or meeting mark) and the stage's SLA entry in force (the nearest company's, else the holding's). The application applies the work calendar and the `deadlines.*` settings; `TL004` |
 
 ### Triggers
 
@@ -609,8 +627,10 @@ arguments and the acting user before they read or write past the policies.
 | `content_texts_guard` (replaced), `content_texts_owner_named` (constraint trigger, deferred, `ENABLE ALWAYS`) | `tema.content_texts` | Slice 1.4: decision comments and conflict notes are their writer's originals, written before their decision or declaration (`TX010`) and named by it at commit (`TX011`); a canonical row is a person's English title or summary of a non-English card original (`TX009`), by the protocol office that may route the topic or by the author (`TX004`) |
 | `funnel_audit_written` (constraint trigger, deferred, `ENABLE ALWAYS`; function `tema.funnel_audit_written()`) | `tema.stage_transitions`, `tema.conflict_declarations`, `tema.escalation_resolutions`, `tema.content_texts` | Review of slice 1.4: at commit, a route, reroute, take, rework, reject, escalate or resubmission transition, a conflict declaration, an escalation resolution and a human canonical text each need their audit entry (action, subject, actor and, for a transition, the topic revision) appended by the same top-level transaction (`TJ001`) |
 | CHECK `content_texts_words` | `tema.content_texts` | Review of slice 1.4: a decision comment or a conflict note holds at least one letter or ASCII digit (`[[:alnum:]]` under `COLLATE pg_c_utf8`); white space, no-break and zero-width characters, punctuation and Arabic-Indic digits alone are refused (`23514`) |
+| `meeting_marks_guard`, `meeting_marks_insert_only`, `meeting_marks_no_truncate` (`ENABLE ALWAYS`) | `tema.meeting_marks` | Slice 1.5: `TM001`–`TM004` (see the table above); insert-only |
+| `meeting_marks_audit_written` (constraint trigger, deferred, `ENABLE ALWAYS`; `tema.funnel_audit_written()` replaced) | `tema.meeting_marks` | Slice 1.5: at commit, a mark needs its `topic.meeting_marked` entry (subject the topic, `after.mark_id` the mark, the marker as actor) appended by the same top-level transaction (`TJ001`) |
 
-### Database invariants enforced in Stage 0, slices 1.1, 1.2, 1.3 and 1.4
+### Database invariants enforced in Stage 0, slices 1.1, 1.2, 1.3, 1.4 and 1.5
 
 Section 5 lists the invariants of the whole model. So far the database enforces:
 
@@ -718,6 +738,15 @@ Section 5 lists the invariants of the whole model. So far the database enforces:
     `topic.escalation_resolved`, `topic.resubmitted`, `conflict.declared`, `content.canonical_written`)
     appended by the same transaction (`funnel_audit_written`, `TJ001`). The body's other keys come from the
     TypeScript builders; registration, assessment and the worker's proposal entries are not checked yet (DL-F05).
+30. **A meeting mark is a person's own, on what they saw, with its log entry** (slice 1.5): in the actor's name
+    and role, on the topic's current revision, by a curator or top executive who holds `topic.mark_meeting`,
+    for a date between the registration day and today (`TM001`–`TM004`), committed only with its
+    `topic.meeting_marked` entry (`TJ001`). `tema_app` cannot read who made a mark, only the role.
+31. **Dashboard counts stay inside the reader's scope** (slice 1.5): `tema.dashboard_funnel`,
+    `tema.dashboard_queue` and `tema.dashboard_overdue` refuse without an actor or outside the actor's
+    companies (`TL004`), leave out every topic above the actor's level, and return counts, IDs, codes and
+    times, never text. Not enforced by the database: one read event per load of the screen (the
+    application writes `dashboard.viewed` before it reads).
 
 ### Not built yet
 

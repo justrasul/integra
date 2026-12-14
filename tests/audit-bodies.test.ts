@@ -17,6 +17,7 @@ import {
   dsrClosedBody,
   dsrReceivedBody,
   escalationResolvedBody,
+  meetingMarkedBody,
   routingProposedBody,
   submissionClarificationRequestedBody,
   submissionCreatedBody,
@@ -41,7 +42,8 @@ import { READ_VIEWS } from '../src/modules/audit/read-views';
 // tests/content-texts-db.test.ts (dsr.refused), tests/intake-flow-db.test.ts (submission.*, card.*,
 // clarification.*) and tests/funnel-domain-db.test.ts (slice 1.4: topic.routed, topic.rerouted,
 // content.canonical_written, conflict.declared, topic.taken, topic.returned, topic.rejected,
-// topic.escalated, topic.escalation_resolved, topic.resubmitted, routing.proposed).
+// topic.escalated, topic.escalation_resolved, topic.resubmitted, routing.proposed) and
+// tests/dashboard.test.ts (slice 1.5: topic.meeting_marked).
 
 /** The registry as Stage 0 closed it (commit 97e12a4); written out so that a new action cannot hide. */
 const STAGE_0_ACTIONS = [
@@ -311,6 +313,13 @@ const BODIES: AuditBody[] = [
     submissionId: USER,
     decisionId: COMPANY,
     resolution: 'reject',
+  }),
+  meetingMarkedBody({
+    markId: ID,
+    topicId: ID,
+    submissionId: USER,
+    topicRevision: 7,
+    heldOn: '2026-12-11',
   }),
   ...([true, false] as const).map((reroutingRequired) =>
     topicResubmittedBody({

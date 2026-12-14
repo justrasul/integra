@@ -40,7 +40,9 @@ const D1: Readonly<Record<string, readonly string[]>> = {
   intake: ['access', 'audit', 'config', 'content', 'llm', 'pipeline'],
   routing: ['audit', 'config', 'pipeline'],
   scoring: ['audit', 'config', 'content', 'intake', 'llm'],
-  analytics: ['access', 'config'],
+  // Widened on 2026-12-14 (slice 1.5; plan §D.1 note): the read models write their read event (audit)
+  // and read topic rows through the pipeline's exported functions instead of its tables.
+  analytics: ['access', 'audit', 'config', 'pipeline'],
   // "Unchanged; not built in Stage 1": the ARCHITECTURE §4 entries as they stood.
   channels: ['i18n', 'audit'],
   agent: ['pipeline', 'channels', 'llm'],

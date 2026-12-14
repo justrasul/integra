@@ -39,6 +39,7 @@ const SLICE_ACTIONS = [
   'topic.decide',
   'topic.escalate',
   'topic.resubmit',
+  'topic.mark_meeting',
 ] as const satisfies readonly RoleAction[];
 
 let t: TestDatabase;

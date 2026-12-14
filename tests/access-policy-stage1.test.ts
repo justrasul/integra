@@ -237,6 +237,7 @@ describe('grants with relations', () => {
         'topic.decide',
         'topic.declare_conflict',
         'topic.escalate',
+        'topic.mark_meeting',
         'topic.read',
         'topic.read_author_identity',
         'topic.read_log',
@@ -269,6 +270,8 @@ describe('grants with relations', () => {
       'topic.declare_conflict',
       'topic.read_parties_for_conflict',
       'topic.escalate',
+      // Slice 1.5: the curator marks a meeting on a topic they read as curator.
+      'topic.mark_meeting',
     ] as const) {
       expect(can(curator, action, RECORD), action).toBe(true);
       expect(can(curator, action, { ...RECORD, routed: false }), action).toBe(false);
@@ -292,6 +295,12 @@ describe('grants with relations', () => {
       expect(can(topExec, action, { ...RECORD, confidentiality: 3 }), action).toBe(false);
     }
     expect(can(topExec, 'topic.escalate', RECORD)).toBe(false);
+    // Slice 1.5: the top executive marks a meeting on any topic up to its level, escalated or not.
+    expect(can(topExec, 'topic.mark_meeting', { ...RECORD, escalated: false })).toBe(true);
+    expect(can(topExec, 'topic.mark_meeting', { ...RECORD, confidentiality: 3 })).toBe(false);
+    for (const code of ['protocol_office', 'department_member', 'auditor'] as const) {
+      expect(can(actor([role(code, H, { level: 3 })]), 'topic.mark_meeting', RECORD), code).toBe(false);
+    }
     // The department member reads routed topics of their line and department, and decides nothing.
     const member = actor([role('department_member', A, { level: 2, line: LINE_1, department: DEPT_1 })]);
     expect(can(member, 'topic.read', RECORD)).toBe(true);
