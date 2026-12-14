@@ -103,6 +103,35 @@ Decided while building slice 1.1 on 2026-12-13 and tightened by its review on 20
   from `tema.live_consents` and `tema.ai_switches()` for each call, never from a copy taken at submission,
   so turning a switch off stops the next call.
 
+## Amendment (Stage 1, slice 1.2)
+
+Decided while building slice 1.2 on 2026-12-14 (`docs/plans/stage-1.md` §D.2, slice 1.2). This is the part of
+the plan's ADR 0004 row that is due in slice 1.2; the gateway, the redaction gateway and the write-ahead ledger
+follow in slices 1.6 and 1.7.
+
+- **One AI-route function.** `decideAiRoute` (`src/modules/llm/route.ts`) decides every model task: the LLM
+  tasks (card extraction, clarifying selection, injection screen, criterion scoring, translation) and the sandbox
+  tasks (speech-to-text, OCR, embedding). No other code decides whether or where a model runs. First match wins:
+  manual-only; the AI consent (`withdrawn` → `consent_withdrawn`, `refused` or `none` → `no_ai_consent`);
+  AI off holding-wide; the task off (translation also needs machine translation); any level above C1;
+  speech-to-text, OCR and embedding only self-hosted; LLM tasks replay, else the foreign path with all of
+  its gates (foreign path on, cross-border consent, eval gate, provider), else off.
+- **"Without AI" turns every model task off**, speech-to-text, OCR, embedding and machine translation included.
+  The person's work goes on with people only ("Not AI-assessed", with the reason). An embedding is a model task,
+  so a manual-only topic has no vector; the label "Cross-language duplicate check not run" lands with the
+  duplicate search (slice 1.13), on top of this rule.
+- **The inputs are live, and nothing else is an input.** `consents` comes from `tema.live_consents(user)` and
+  `switches` from `tema.ai_switches()`, read in the call's own transaction at the moment of the call. The
+  function is pure, and its argument has no other field: no cached route, no snapshot of the submission, no
+  force flag. `tests/ai-route.test.ts` checks all 491 520 combinations of the inputs against the rules, and
+  checks the key set of the argument at compile time and the function's imports.
+- **Replay only where data is fictional.** The plan says "replay if the deployment is not production". It is
+  built on the allow-list of `src/platform/deployment.ts` instead: development, test and demo replay; staging and
+  production never do, because staging may hold real data too (the same rule as SEC-F02).
+- **The worker reads consent only through `tema.live_consents`.** `tema_worker` has no grant on `tema.consents`;
+  the function returns the state at the current text version only, so a consent given under an older wording
+  reads as `none` and stops every model task until the person re-accepts (ADR 0010, amendment of slice 1.2).
+
 ## Consequences
 
 - At pilot volume the model bill is tens of dollars a month; the meaningful costs are the

@@ -46,6 +46,28 @@ auto-generated password sent over a messenger is a weak secret that people do no
   issued again). Each counted wrong guess and each lock-out is an audit
   entry (ADR 0007, Amendments).
 
+## Amendment (Stage 1, slice 1.2)
+
+Decided while building slice 1.2 on 2026-12-14 (`docs/plans/stage-1.md` slice 1.2 and §B.1; migration
+`20261214100000_consent_v3`). Point 3 stays as decided; this adds:
+
+- *Consent text v3.* The wording `draft-2026-12-14.3` adds voice recordings, retention and withdrawal, and a
+  cross-border paragraph shown only while the foreign path is on. It is a draft with marked placeholders;
+  its file records, per locale, the review state of the consent and AI-notice texts (`machine_draft` or
+  `human_reviewed`) and the lawyers' state of the English wording. Production and staging refuse to start
+  while any placeholder remains, the wording is not approved, or an offered locale is not human-reviewed
+  (`src/platform/startup-checks.ts`); other deployments show the draft banners.
+- *The database knows the versions.* `tema.consent_text_versions` holds every archived wording with its hash;
+  the newest is current. A consent row must name the current version; a cross-border row is refused while
+  the foreign path is off. Only the person withdraws, once, by setting `withdrawn_at`; the database writes the
+  times. Each withdrawal is logged and entered in the rights register as an answered withdrawal request.
+- *One AI choice.* "With AI / without AI" stays on the consent screen, neither option preselected, and is not
+  asked again at submission. "With AI" is a granted `ai_processing` row, "without AI" a refused one; turning
+  AI off later withdraws the granted row, and turning it on again writes a new row.
+- *Re-acceptance.* A consent given under an older wording does not count: `tema.live_consents` reports no
+  personal-data consent and AI processing `none` until the person re-accepts. Re-acceptance asks both
+  questions again; the earlier AI choice is not carried over, because the wording it was given under changed.
+
 ## Consequences
 
 - Every author has a sponsor, which later feeds the conflict-of-interest cross-check and the

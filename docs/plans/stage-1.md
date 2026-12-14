@@ -1701,6 +1701,15 @@ The read-lane names used elsewhere in this plan (`topic.viewed` and so on) are r
 - The DSR deadline is unknown → null, with a warning, and listed as a pilot blocker.
 - Whether AI review needs a consent or only a notice is open (§L item 21) → the choice is kept as a consent, the stricter of the two.
 
+**Notes from building slice 1.2, part A (2026-12-14).** The database and domain half; where it differs from the text above:
+- `tema.consent_text_versions` has an `ordinal` column besides `version`, `sha256` and `registered_at`: rows inserted in one transaction share `now()`, so "newest" is the highest ordinal, and a new row must have the highest one.
+- `tema.live_consents` also returns `accepted_version`, the version of the person's latest personal-data consent of any version, so the re-acceptance screen can say which wording the person accepted. A personal-data consent that is not live makes AI processing read `withdrawn` (when it was withdrawn) or `none`, and the cross-border consent false: no model task runs without a live personal-data consent.
+- `tema.data_subject_requests` has a `consent_id` (unique; set exactly for a withdrawal request), so each withdrawal request names the consent it withdrew. The insert trigger accepts a withdrawal request only together with a withdrawal of that person's consent in the same transaction, and enters it answered by the system. The protocol office cannot answer or refuse its own request (`TD003`).
+- `tema.self_chain_company(user)` computes the chain of §B.1 once, for the request's `company_id` and for the consent entries; ties go to the earliest open membership.
+- `due_at` counts `dataSubjectRequests.responseDays` in calendar days, the earlier of the two readings. Research 03 (checked 2026-12-12) records working-day periods that differ by kind: 15 working days to stop processing after a withdrawal (Law 94-V Art. 8(7)) and three working days to consider an objection to automated processing (Art. 19-1(3)). One setting cannot express both. Left open for the lawyers with §L item 5; once answered, the period may need one setting per kind and working-day counting through the work calendar. Until then the setting is null and every request shows "Due date not set — legal input pending".
+- Replay in `decideAiRoute` uses the fictional-data allow-list (development, test, demo), not "not production": staging never replays either (ADR 0004, amendment of slice 1.2).
+- `closeDsr` locks the row through the update policy, so an auditor (read only) gets "not found" for a request they can read; the screens offer answer and refuse to the protocol office only.
+
 **Size.** M.
 
 ### Research track (no product code; runs beside slices 1.3 to 1.5)
@@ -1825,6 +1834,12 @@ All run here; none is CI only.
 - The slice is large → two tracks, contract first. The queue page is a list with no action, so it adds little.
 - The stage dictionary drifts from the code → system stages are guarded.
 - Authors need company names → the definer function returns them, with no table grant.
+
+**Notes from slice 1.2 (2026-12-14).** Left for this slice by slice 1.2, which may not grow:
+- `tema.consent_is_current(consent_id, user_id)` exists (migration `20261214100000_consent_v3`, EXECUTE to `tema_app`). `tema.submissions_consent_guard` calls it; its DB test is this slice's.
+- `tema.data_subject_requests` has no `subject_topic_id` (FK topics) and no `response_text_id` (FK `content_texts`): neither table existed in slice 1.2. Add both, nullable, in `…_topics.sql` and `…_content_texts.sql`, with no grant to `tema_worker` (§E.1), and add them to `docs/DATA_MODEL.md` §7.
+- `src/modules/audit/bodies.ts` and `src/modules/audit/read-views.ts` exist since slice 1.2 (the five `consent.*` and `dsr.*` bodies and two read views); this slice extends them and `tests/audit-bodies.test.ts` fails for a new action without a builder.
+- A self action's chain is `tema.self_chain_company(user)`; submissions use the same function for their self actions.
 
 **Size.** L.
 
@@ -2089,6 +2104,8 @@ All of these run here with the fake and replay providers. Nothing in this slice 
 - The SDK changes → it is isolated in one file, with replay in CI.
 - Cassettes go stale on any prompt, schema or hygiene change → `pnpm evals:rekey` and the stability test; the cost is stated in §D.2 and §N.
 - The Anthropic adapter cannot be exercised without a key → it is covered by type checks and a contract test against a local fake HTTP server only; it is unproven against the real service until a live run exists (§N).
+
+**Notes from slice 1.2 (2026-12-14).** `decideAiRoute` exists in `src/modules/llm/route.ts`, exported from `src/modules/llm/index.ts` with `switchesFor(task, row)` and `consentsFrom(row)`, which turn a `tema.ai_switches()` row and a `tema.live_consents` row into its inputs (an unknown task switch reads off, an unknown consent state reads `none`). The gateway reads both rows in the call's own transaction and passes the deployment from `src/platform/deployment.ts` (staging included). `tests/ai-route.test.ts` covers the function; the gateway's own tests cover the reads.
 
 **Size.** M/L. Ends with `security-review`.
 
