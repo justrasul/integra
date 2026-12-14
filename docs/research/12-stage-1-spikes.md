@@ -1020,6 +1020,13 @@ above. The rest depends on the database's own behaviour, seen here.
 | The migrations keep the witnessed log verifiable | A scratch database at the migrations before `20261214231300`, seeded (306 entries, 6 chains), checkpoint with the file-system witness, then the five migrations, then `pnpm audit:verify --witness-dir` | VERIFIED: 6 chains, 306 entries, 1 batch, 1 checkpoint, 1 witness file (ADR 0007, amendment of the review of slice 1.4) |
 | A read event written in a savepoint that is rolled back is gone | Part A1's savepoint check: a row written in a rolled-back savepoint is discarded with it | Documented under DL-F05, not refused: a full rollback loses the event the same way |
 
+### End-to-end run (here and in CI, 2026-12-14)
+
+Here, after `pnpm e2e:prepare`: `pnpm e2e` 31 passed and 1 skipped (the co-brand test that skips itself as
+root), 2.5 minutes. The two runs before it failed only in the extended pseudo-locale test, first on the log's
+chain date and then on the routing form's isolated names (below). In CI, run 49365658378 (commit `30091fa`):
+all four jobs green, 32 end-to-end tests passed, none skipped.
+
 ### Corrections to earlier notes
 
 - Part B's last "Not verified" item is closed: the pseudo-locale end-to-end test now covers the routing form,

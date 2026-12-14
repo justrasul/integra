@@ -105,7 +105,7 @@ list of removed invisible characters, which no reviewer has checked yet; detecti
 (research 12, "Slice 1.3, part A2"); the second reviewer of three migrations that touch the audit log
 (`docs/plans/stage-1.md` §L item 35); the Sources disclosure on the card review and resubmission (slice 1.4);
 the optional service worker (slice 1.15).
-Slice 1.4, the human funnel, is built (2026-12-14, parts A1, A2 and B; its review follows). It closes the seventh
+Slice 1.4, the human funnel, is done (2026-12-14). It closes the seventh
 criterion (manual routing by the protocol office with a system proposal), the eighth (take, rework, reject with a
 reason, escalate, with a conflict-of-interest declaration before deciding) and the second half of the ninth (the
 decision and its reason in the author's cabinet), and the human path of the eleventh in part: while machine
@@ -116,9 +116,18 @@ a company; the parties are shown only at the conflict step, and that view is log
 reason the author may see and a comment, both shown to the author; the top executive resolves escalations from the
 decision queue; the author resubmits a returned topic, and a changed company sends it back to routing. Checked by
 `e2e/human-funnel.spec.ts` (360 px and the `en-XA` pseudo-locale) and `e2e/stage1-demo.spec.ts`; CI passed on
-part B (run 49351134869, all four jobs). Open from it: the review of the slice, the Russian and Kazakh strings
-awaiting the holding's review, a keyword field in Office → Dictionaries (slice 1.5), escalation due times once a
-work calendar is approved, and scores in the decision form (slice 1.7).
+part B (run 49351134869, all four jobs). Its review found 15 defects (one reported twice): 13 are fixed, each
+reproduced first; the missing English title and summary of a plainly resubmitted version is marked on the staff
+view, its step handed to slice 1.14; a read event lost in a rolled-back savepoint is documented under DL-F05
+(`docs/plans/stage-1.md` slice 1.4, "Review fixes" and "Done"). The database now refuses a funnel change committed
+without its audit entry, shows an author's name and e-mail only to the protocol office and the auditor, keeps the
+escalation note from the author and the author's ID from the top executive's log extract, and refuses a comment
+without a letter or a digit; the pseudo-locale test covers every funnel screen in `en-XA` and `ar-XB`. All four
+CI jobs were green in run 49365658378 (commit `30091fa`), with 32 end-to-end tests passed and none skipped. Open from
+it: the Russian and Kazakh strings awaiting the holding's review, the opaque author ID still readable by the
+application role (DL-F05, security fix round), a keyword field in Office → Dictionaries (slice 1.5), escalation
+due times once a work calendar is approved, scores in the decision form (slice 1.7), and the English step for a
+plainly resubmitted version (slice 1.14).
 
 Acceptance criteria:
 - Web form (PWA): consent, in-browser audio recording, file upload, text input.
