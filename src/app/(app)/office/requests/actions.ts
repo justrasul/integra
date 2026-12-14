@@ -8,7 +8,7 @@ import type { ActionState } from '@/app/_lib/action-state';
 import { parseCloseDsrForm, parseRefuseDsrForm } from '@/app/_lib/consent-form';
 import { actionActor } from '@/app/_lib/session';
 import { closeDsr } from '@/modules/access';
-import { writeDsrResponse } from '@/modules/content';
+import { replyLanguage, writeDsrResponse } from '@/modules/content';
 import { db } from '@/platform/db';
 
 // Office → Requests: answer or refuse an open request. The access module authorises dsr.handle in the
@@ -46,7 +46,8 @@ export async function refuseRequestAction(_prev: ActionState, formData: FormData
         outcome: 'refused',
         reasonId: input.reasonId,
         responseText: input.responseText,
-        locale: await getLocale(),
+        // The reply's own language, never the interface's pseudo-locale (slice 1.3 review).
+        locale: replyLanguage(input.responseText, await getLocale()),
       },
       { writeResponse: writeDsrResponse },
     );

@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { reacceptPath } from '@/app/_lib/consent-view';
+import { languageMessage, questionKey } from '@/app/_lib/content-language';
 import { minorToDecimalInput } from '@/app/_lib/intake-form';
 import { nameIn } from '@/app/_lib/names';
 import { hasAuthorRole } from '@/app/_lib/nav';
@@ -12,7 +13,7 @@ import { CardFieldList } from '@/components/CardFieldList';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
 import { ForbiddenError, liveConsents, needsReacceptance } from '@/modules/access';
-import { currencyMinorDigits, isMessageKey, loadMessages } from '@/modules/i18n';
+import { currencyMinorDigits, loadMessages } from '@/modules/i18n';
 import { getIntakeOptions, getOwnSubmission, type OwnSubmission } from '@/modules/intake';
 import { listOwnTopics } from '@/modules/pipeline';
 import { db } from '@/platform/db';
@@ -72,15 +73,16 @@ export default async function SubmissionPage({ params }: { params: Params }) {
   const t = await getTranslations('intake');
   const tAll = await getTranslations();
   const tp = await getTranslations('privacy');
-  const tl = await getTranslations('content.language');
   const options = await getIntakeOptions(db(), actor);
   const companies = options.companies
     .filter((c) => c.parentId !== null)
     .map((c) => ({ id: c.companyId, name: nameIn(c.nameI18n, fmt.locale) }));
   const companyName = (id: string | null | undefined) =>
     id ? (companies.find((c) => c.id === id)?.name ?? null) : null;
-  const languageLabel = (code: string) =>
-    (['kk', 'ru', 'en'] as const).includes(code as 'kk') ? tl(code as 'kk') : code;
+  const languageLabel = (code: string) => {
+    const m = languageMessage(code);
+    return tAll(m.key, m.values);
+  };
   const messages = loadMessages(fmt.locale, ['common', 'errors', 'nav', 'intake', 'card']);
 
   const manualOnly =
@@ -160,6 +162,7 @@ export default async function SubmissionPage({ params }: { params: Params }) {
           <div className="mt-4">
             <CardFieldList
               locale={fmt.locale}
+              contentLanguage={card.language}
               sources={card.fieldSources}
               values={{ ...f, company: companyName(f.proposed_company_id) }}
             />
@@ -189,7 +192,7 @@ export default async function SubmissionPage({ params }: { params: Params }) {
                   data-answered={q.answered ? 'true' : 'false'}
                 >
                   <label htmlFor={`question-${q.ordinal}`} className="label block">
-                    {isMessageKey(q.questionKey) ? tAll(q.questionKey as 'intake.clarify.ask') : q.field}
+                    {tAll(questionKey(q.questionKey) as 'intake.clarify.ask')}
                   </label>
                   {q.answered ? (
                     <span className="badge badge-ok mt-1">{t('questions.answered')}</span>

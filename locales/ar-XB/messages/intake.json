@@ -19,7 +19,8 @@
     "ask": "‏‮What‬‏ ‏‮exactly‬‏ ‏‮do‬‏ ‏‮you‬‏ ‏‮ask‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮to‬‏ ‏‮do‬‏ ‏‮or‬‏ ‏‮decide?‬‏",
     "amount_minor": "‏‮What‬‏ ‏‮amount‬‏ ‏‮is‬‏ ‏‮involved,‬‏ ‏‮and‬‏ ‏‮in‬‏ ‏‮which‬‏ ‏‮currency?‬‏",
     "timeline_date": "‏‮By‬‏ ‏‮when‬‏ ‏‮should‬‏ ‏‮this‬‏ ‏‮happen?‬‏",
-    "proposed_company_id": "‏‮Which‬‏ ‏‮company‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮is‬‏ ‏‮this‬‏ ‏‮proposal‬‏ ‏‮for?‬‏"
+    "proposed_company_id": "‏‮Which‬‏ ‏‮company‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮is‬‏ ‏‮this‬‏ ‏‮proposal‬‏ ‏‮for?‬‏",
+    "generic": "‏‮Add‬‏ ‏‮the‬‏ ‏‮detail‬‏ ‏‮your‬‏ ‏‮card‬‏ ‏‮is‬‏ ‏‮missing.‬‏"
   },
   "steps": {
     "label": "‏‮Steps‬‏",
@@ -53,6 +54,8 @@
     "title": "‏‮Check‬‏ ‏‮the‬‏ ‏‮card‬‏",
     "intro": "‏‮Fixed‬‏ ‏‮rules‬‏ ‏‮filled‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮card‬‏ ‏‮from‬‏ ‏‮your‬‏ ‏‮text.‬‏ ‏‮Correct‬‏ ‏‮anything‬‏ ‏‮that‬‏ ‏‮is‬‏ ‏‮wrong.‬‏",
     "empty": "‏‮Not‬‏ ‏‮filled‬‏ ‏‮in‬‏",
+    "amountNoCurrency": "‏‮The‬‏ ‏‮amount‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮shown:‬‏ ‏‮no‬‏ ‏‮currency‬‏ ‏‮is‬‏ ‏‮given.‬‏",
+    "amountUnknownCurrency": "‏‮The‬‏ ‏‮amount‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮shown:‬‏ ‏‮the‬‏ ‏‮currency‬‏ ‏‮code‬‏ {currency} ‏‮is‬‏ ‏‮not‬‏ ‏‮known.‬‏",
     "fromText": "‏‮From‬‏ ‏‮your‬‏ ‏‮text‬‏",
     "edit": "‏‮Edit‬‏ ‏‮the‬‏ ‏‮card‬‏",
     "save": "‏‮Save‬‏ ‏‮the‬‏ ‏‮card‬‏",

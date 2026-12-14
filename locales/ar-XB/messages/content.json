@@ -2,6 +2,7 @@
   "language": {
     "en": "‏‮English‬‏",
     "ru": "‏‮Russian‬‏",
-    "kk": "‏‮Kazakh‬‏"
+    "kk": "‏‮Kazakh‬‏",
+    "other": "‏‮Other‬‏ ‏‮language‬‏ ‏‮(‬‏{code}‏‮)‬‏"
   }
 }

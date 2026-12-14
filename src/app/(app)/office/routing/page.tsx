@@ -113,7 +113,9 @@ export default async function RoutingQueuePage({ searchParams }: { searchParams:
                       </span>
                       <span>
                         {topic.title ? (
-                          <bdi data-user-content="">{topic.title}</bdi>
+                          <bdi data-user-content="" lang={topic.originalLanguage} dir="auto">
+                            {topic.title}
+                          </bdi>
                         ) : (
                           <span className="text-muted">{t('cabinet.untitled')}</span>
                         )}

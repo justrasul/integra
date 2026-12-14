@@ -258,6 +258,21 @@ describe('refusing a rights request', () => {
     expect((await getDsr(t.app, world.office.actor, req.id)).status).toBe('open');
   });
 
+  it('never stores a reply under a pseudo-locale or another private-use region (slice 1.3 review)', async () => {
+    const req = await createDsr(t.app, authorA.actor, { kind: 'objection' });
+    for (const locale of ['en-XA', 'ar-XB', 'ru-QM', 'kk-ZZ']) {
+      await expect(
+        closeDsr(
+          t.app,
+          world.office.actor,
+          { id: req.id, outcome: 'refused', reasonId, responseText: 'We keep the record.', locale },
+          writeResponse,
+        ),
+      ).rejects.toMatchObject({ code: 'errors.field.invalid_format' });
+    }
+    expect((await getDsr(t.app, world.office.actor, req.id)).status).toBe('open');
+  });
+
   it('refuses a reason that is inactive, hidden from the author or of another company (TD004)', async () => {
     const hidden = await addReason('internal_only', { visible: false });
     const inactive = await addReason('retired', { active: false });

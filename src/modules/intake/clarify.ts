@@ -22,6 +22,7 @@ import {
   readIntakeChoices,
   type SubmissionRow,
   setState,
+  transactionDate,
   UUID_RE,
   WRONG_STATE,
 } from './shared';
@@ -59,6 +60,7 @@ export function answerPatch(
   text: string,
   segmentId: string,
   companies: readonly DictionaryMatchEntry[],
+  today?: string,
 ): CardPatch {
   const sources = [segmentId];
   switch (field) {
@@ -74,7 +76,7 @@ export function answerPatch(
         : { fields: {}, fieldSources: {} };
     }
     case 'timeline_date': {
-      const date = prefillDate(text);
+      const date = prefillDate(text, { today });
       return date
         ? {
             fields: { timeline_date: date.date, timeline_text: text.slice(date.start, date.end) },
@@ -231,7 +233,13 @@ export async function answerQuestion(
     const previous = await latestDraft(tx, s.id);
     if (!previous) throw new DomainError(WRONG_STATE);
     const companies = companyEntries(await readIntakeChoices(tx));
-    const patch = answerPatch(question.field as CardFieldKey, answer.text, segment.id, companies);
+    const patch = answerPatch(
+      question.field as CardFieldKey,
+      answer.text,
+      segment.id,
+      companies,
+      await transactionDate(tx),
+    );
     const next = await applyRulesPatch(tx, actor, s, previous, patch);
 
     const open = await tx

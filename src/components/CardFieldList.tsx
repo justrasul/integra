@@ -1,10 +1,13 @@
 import { getTranslations } from 'next-intl/server';
-import { formatDate, formatMoney } from '@/modules/i18n';
+import { amountDisplay } from '@/app/_lib/amount-display';
+import { formatDate } from '@/modules/i18n';
 
 // A proposal card as a list of fields (slice 1.3): the author's card review before confirmation and the
 // author's topic page after it. Labels come from the catalog (card.field.*); values are the author's
-// own words (isolated with <bdi>, marked data-user-content), dictionary names, or values formatted on
-// the server in the reader's language. A field the rules or the author left empty says so.
+// own words (isolated with <bdi>, marked data-user-content, with the card's language in `lang` so the
+// browser picks fonts, hyphenation and speech for it), dictionary names, or values formatted on the
+// server in the reader's language. A field the rules or the author left empty says so; an amount that
+// cannot be formatted says why, from the catalog (slice 1.3 review: it showed raw minor units).
 
 export interface CardValues {
   title?: string | null;
@@ -22,27 +25,32 @@ export interface CardValues {
 
 type Row =
   | { key: string; kind: 'text'; value: string | null }
+  | { key: string; kind: 'name'; value: string | null }
   | { key: string; kind: 'raw'; value: string | null }
+  | { key: string; kind: 'note'; value: string }
   | { key: string; kind: 'date'; value: string | null; iso: string };
 
-function amountText(v: CardValues, locale: string): string | null {
-  if (!v.amount_minor) return null;
-  if (!v.currency) return v.amount_minor;
-  try {
-    return formatMoney(v.amount_minor, v.currency, locale);
-  } catch {
-    return `${v.amount_minor} ${v.currency}`;
-  }
+type Translate = Awaited<ReturnType<typeof getTranslations<'intake.card'>>>;
+
+function amountRow(v: CardValues, locale: string, ti: Translate): Row {
+  const key = 'amount_minor';
+  const shown = amountDisplay(v.amount_minor, v.currency, locale);
+  if (shown === null) return { key, kind: 'raw', value: null };
+  if (shown.kind === 'money') return { key, kind: 'raw', value: shown.text };
+  return { key, kind: 'note', value: ti(shown.key, shown.values) };
 }
 
 export async function CardFieldList({
   values,
   locale,
+  contentLanguage,
   sources = {},
   testIdPrefix = 'card-field',
 }: {
   values: CardValues;
   locale: string;
+  /** The language of the author's words (the card's language), for `lang`; unset when not known yet. */
+  contentLanguage?: string | null;
   /** Card field → the segments it was read from (a rule draft); shown as a "from your text" chip. */
   sources?: Record<string, readonly string[]>;
   testIdPrefix?: string;
@@ -53,8 +61,8 @@ export async function CardFieldList({
     { key: 'title', kind: 'text', value: values.title ?? null },
     { key: 'summary', kind: 'text', value: values.summary ?? null },
     { key: 'ask', kind: 'text', value: values.ask ?? null },
-    { key: 'proposed_company_id', kind: 'text', value: values.company ?? null },
-    { key: 'amount_minor', kind: 'raw', value: amountText(values, locale) },
+    { key: 'proposed_company_id', kind: 'name', value: values.company ?? null },
+    amountRow(values, locale, ti),
     values.timeline_date
       ? {
           key: 'timeline_date',
@@ -83,8 +91,19 @@ export async function CardFieldList({
                 <bdi className="mono" data-raw="">
                   {row.value}
                 </bdi>
+              ) : row.kind === 'note' ? (
+                <span className="text-muted" data-note="">
+                  {row.value}
+                </span>
+              ) : row.kind === 'name' ? (
+                <bdi>{row.value}</bdi>
               ) : (
-                <bdi className="whitespace-pre-line" data-user-content="">
+                <bdi
+                  className="whitespace-pre-line"
+                  data-user-content=""
+                  lang={contentLanguage ?? undefined}
+                  dir="auto"
+                >
                   {row.value}
                 </bdi>
               )}

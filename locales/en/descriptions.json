@@ -78,5 +78,12 @@
   "audit.actions.clarification.answered": "Audit log label: the author answered a clarifying question.",
   "audit.actions.topic.viewed": "Audit log label (reads): the author opened the page of their own topic.",
   "audit.actions.topic.sources_viewed": "Audit log label (reads): someone opened the source text of a topic (the author's paragraphs and answers).",
-  "audit.actions.routing.queue_viewed": "Audit log label (reads): the protocol office opened the queue of topics waiting for routing."
+  "audit.actions.routing.queue_viewed": "Audit log label (reads): the protocol office opened the queue of topics waiting for routing.",
+  "privacy.requests.reasonUnavailable": "Shown on a refused rights request when the name of its refusal reason cannot be read (it should not happen: the requester reads every reason named by their own refused requests). The person must still see that a reason exists.",
+  "content.language.other": "A content language the catalog has no name for; {code} is its language tag (for example \"tr\"). Keep the code as is.",
+  "intake.clarify.generic": "Shown instead of a clarifying question whose text is missing from the catalog (should not happen; the question then asks for the missing detail in general).",
+  "intake.card.amountNoCurrency": "On the card, in place of an amount that has no currency: minor units without a currency cannot be shown as money.",
+  "intake.card.amountUnknownCurrency": "On the card, in place of an amount whose currency code the server does not know; {currency} is the three-letter code as stored.",
+  "cabinet.topic.sources.typed": "Label of one paragraph of the author's typed text on their topic page; {ordinal} counts from 1.",
+  "cabinet.topic.sources.intro": "Under \"Your text\" on the author's topic page. The segment viewer records a read event when it opens (topic.sources_viewed)."
 }

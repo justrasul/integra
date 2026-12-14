@@ -1,3 +1,4 @@
+import { CURRENCY_WORDS, SCALE_WORDS } from './amounts';
 import { type Token, tokenize } from './tokens';
 
 // Dates and periods in the author's text (docs/plans/stage-1.md slice 1.3 "Rule prefill"): an exact day,
@@ -40,11 +41,25 @@ const HALF_LETTER = /^h$/u;
 const OF_WORD = /^(?:of)$/u;
 /** Words for "year" after a number: года, году, г., жылы, жылдың, жылға, ж. */
 const YEAR_WORD = /^(?:год\p{L}*|г|жыл\p{L}*|ж)$/u;
-/** A word before a bare year that makes it a deadline or a period: до 2027, к 2027 году, by 2027. */
-const YEAR_CONTEXT = /^(?:до|к|в|на|by|in|until|before)$/u;
-/** Deadline words kept in the phrase: "до", "by", and Kazakh "дейін" after the period. */
+/**
+ * A word before a bare year that makes it a deadline: до 2027, к 2027 году, by 2027. A bare year needs
+ * a deadline word, before it or after it (2028 жылға дейін): "в 2010 году", "founded in 2010", "с 2026
+ * по 2028 год" name a year, not a deadline (slice 1.3 review).
+ */
+const YEAR_CONTEXT = /^(?:до|к|by|until|before)$/u;
+/** Deadline words kept in the phrase: "до", "by", and Kazakh "дейін" or "қарай" after the period. */
 const DEADLINE_BEFORE = /^(?:до|к|by|until|before|not)$/u;
-const DEADLINE_AFTER = /^(?:дейін|шейін|deadline)$/u;
+const DEADLINE_AFTER = /^(?:дейін|шейін|қарай|deadline)$/u;
+/** "The end of" between a deadline word and its year: до конца 2028 года, by the end of 2028, 2028 жылдың соңына дейін. */
+const END_WORD = /^(?:конца|концу|end|соңына|аяғына)$/u;
+const THE_WORD = /^(?:the)$/u;
+/**
+ * Words after a number that make it a quantity, not a year: "до 2050 тонн", "by 2030 units". Units and
+ * counted things, as whole words with their case endings; currency and scale words are refused through
+ * the amount tables.
+ */
+const UNIT_WORD =
+  /^(?:т|тонн[аыуе]?|тоннами?|тоннах|тонна(?:ға|дан|ны|ның|мен|да)?|tons?|tonnes?|кг|kg|шт|штук[аиу]?|штуками?|штуках|units?|pieces?|pcs|экземпляр(?:а|ов|ы|ами)?|copies|вагон(?:а|ов|ы|ами)?|wagons?|человек|people|га|ha|км|km|м|m|метр(?:а|ов|ы)?|metres?|meters?|литр(?:а|ов|ы)?|litres?|liters?|баррел(?:ь|я|ей)|barrels?)$/u;
 
 const MIN_YEAR = 2000;
 const MAX_YEAR = 2100;
@@ -227,20 +242,39 @@ const RULES: readonly Rule[] = [
     const date = month ? endOfMonth(year, month) : null;
     return date ? { date, kind: 'month', length: k - i + 1 } : null;
   },
-  // до 2027 года, к 2027 году, by 2027, in 2027
+  // до 2027 года, к 2027 году, by 2027, до конца 2028 года, by the end of 2028
   (t, i) => {
     if (!is(t[i], YEAR_CONTEXT)) return null;
-    const year = yearOf(t[i + 1]);
-    if (year === null) return null;
-    return { date: `${year}-12-31`, kind: 'year', length: is(t[i + 2], YEAR_WORD) ? 3 : 2 };
+    let k = i + 1;
+    if (is(t[k], THE_WORD) && is(t[k + 1], END_WORD)) k += 1;
+    if (is(t[k], END_WORD)) {
+      k += 1;
+      if (is(t[k], OF_WORD)) k += 1;
+    }
+    const year = yearOf(t[k]);
+    if (year === null || quantityAfter(t[k + 1])) return null;
+    return { date: `${year}-12-31`, kind: 'year', length: k - i + (is(t[k + 1], YEAR_WORD) ? 2 : 1) };
   },
-  // 2027 года, 2027 жылға (дейін)
+  // 2028 жылға дейін, 2028 жылға қарай, 2028 жылдың соңына дейін: a deadline word after the year
   (t, i) => {
     const year = yearOf(t[i]);
     if (year === null || !is(t[i + 1], YEAR_WORD)) return null;
-    return { date: `${year}-12-31`, kind: 'year', length: 2 };
+    const k = is(t[i + 2], END_WORD) ? i + 3 : i + 2;
+    if (!is(t[k], DEADLINE_AFTER)) return null;
+    return { date: `${year}-12-31`, kind: 'year', length: k - i };
   },
 ];
+
+/** A unit, currency or scale word: the number before it counts something, it is not a year. */
+function quantityAfter(token: Token | undefined): boolean {
+  if (token?.kind === 'sign') return true;
+  if (token?.kind !== 'word') return false;
+  return (
+    UNIT_WORD.test(token.norm) ||
+    CURRENCY_WORDS.some((c) => c.pattern.test(token.norm)) ||
+    SCALE_WORDS.some((w) => w.pattern.test(token.norm))
+  );
+}
 
 /** Numeric dates: ISO (2027-03-15) and day first (15.03.2027, 15/03/2027). */
 const NUMERIC_DATES: readonly { pattern: RegExp; order: 'ymd' | 'dmy' }[] = [
@@ -248,8 +282,17 @@ const NUMERIC_DATES: readonly { pattern: RegExp; order: 'ymd' | 'dmy' }[] = [
   { pattern: /(?<![\d.])(\d{1,2})[./](\d{1,2})[./](\d{4})(?![\d.])/g, order: 'dmy' },
 ];
 
+export interface DateOptions {
+  /**
+   * Today as YYYY-MM-DD: a date or period that ended before it is not a deadline and is dropped ("до
+   * марта 2020"). Unset: nothing is dropped (the functions stay pure; the intake module passes the
+   * transaction's date).
+   */
+  today?: string;
+}
+
 /** Every date or period in the text, in order of position; overlapping matches keep the first. */
-export function findDates(text: string): DateMatch[] {
+export function findDates(text: string, options: DateOptions = {}): DateMatch[] {
   const found: DateMatch[] = [];
   for (const { pattern, order } of NUMERIC_DATES) {
     for (const m of text.matchAll(pattern)) {
@@ -278,10 +321,12 @@ export function findDates(text: string): DateMatch[] {
     }
   }
   found.sort((x, y) => x.start - y.start || y.end - x.end);
-  return found.filter((f, k) => !found.slice(0, k).some((g) => f.start < g.end && f.end > g.start));
+  const kept = found.filter((f, k) => !found.slice(0, k).some((g) => f.start < g.end && f.end > g.start));
+  const today = options.today;
+  return today === undefined ? kept : kept.filter((f) => f.date >= today);
 }
 
-/** The first date or period, or null. */
-export function prefillDate(text: string): DateMatch | null {
-  return findDates(text)[0] ?? null;
+/** The first date or period that has not ended before `options.today`, or null. */
+export function prefillDate(text: string, options: DateOptions = {}): DateMatch | null {
+  return findDates(text, options)[0] ?? null;
 }

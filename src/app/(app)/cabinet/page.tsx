@@ -59,7 +59,9 @@ export default async function CabinetPage() {
                     </span>
                     <span className="font-semibold">
                       {topic.title ? (
-                        <bdi data-user-content="">{topic.title}</bdi>
+                        <bdi data-user-content="" lang={topic.originalLanguage} dir="auto">
+                          {topic.title}
+                        </bdi>
                       ) : (
                         <span className="text-muted">{t('cabinet.untitled')}</span>
                       )}

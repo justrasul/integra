@@ -222,6 +222,12 @@ export default async function PrivacyPage() {
                             reason: nameIn(reasonNames.get(r.refusalReasonId), fmt.locale),
                           })}
                         </p>
+                      ) : r.status === 'refused' ? (
+                        // A refusal always has a reason (slice 1.3 review): when its name cannot be
+                        // read, the person still sees that one exists and where to ask for it.
+                        <p className="mt-2" data-testid="own-request-reason" data-unavailable="">
+                          {t('requests.reasonUnavailable')}
+                        </p>
                       ) : null}
                       {replies.has(r.id) ? (
                         <div className="mt-2 rounded-[12px] bg-canvas p-3" data-testid="own-request-reply">

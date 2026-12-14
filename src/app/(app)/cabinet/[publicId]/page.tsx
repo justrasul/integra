@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
+import { languageMessage } from '@/app/_lib/content-language';
 import { nameIn, shortId } from '@/app/_lib/names';
 import { hasAuthorRole } from '@/app/_lib/nav';
 import { requestFormat } from '@/app/_lib/request-format';
@@ -10,18 +11,20 @@ import { CardFieldList } from '@/components/CardFieldList';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
 import { ForbiddenError } from '@/modules/access';
-import { getIntakeOptions } from '@/modules/intake';
-import { getOwnTopic, listOwnTopics, type OwnTopic, TOPIC_ID_RE } from '@/modules/pipeline';
+import { getIntakeOptions, getTopicSources } from '@/modules/intake';
+import { getOwnTopic, listOwnTopics, type OwnTopic } from '@/modules/pipeline';
 import { db } from '@/platform/db';
 import { isDomainError } from '@/platform/errors';
-import { ASSESSMENT_BADGE, assessmentKey, languageKey, reasonKey, stageKey } from '../display';
+import { ASSESSMENT_BADGE, assessmentKey, reasonKey, stageKey, topicIdFromParam } from '../display';
 
 type Params = Promise<{ publicId: string }>;
-type Search = Promise<{ registered?: string }>;
+type Search = Promise<{ registered?: string; sources?: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { publicId } = await params;
-  return { title: decodeURIComponent(publicId) };
+  // A well-formed topic ID, else the catalog's title: never the raw path segment (slice 1.3 review).
+  const id = topicIdFromParam(publicId);
+  return { title: id ?? (await getTranslations('cabinet.topic'))('card') };
 }
 
 function asString(value: unknown): string | null {
@@ -31,15 +34,17 @@ function asString(value: unknown): string | null {
 /**
  * The author's own topic (slice 1.3): its ID, stage ("New", then "Scored" with "Not AI-assessed" once
  * the scoring job has run), the confirmed card in the author's own words, and its history. Opening it
- * records topic.viewed in the read lane (getOwnTopic) before anything is shown.
+ * records topic.viewed in the read lane (getOwnTopic) before anything is shown. "Your text" opens the
+ * segment viewer on request only (?sources=1), so topic.sources_viewed is recorded when the text is
+ * shown, not on every visit (slice 1.3 review: the viewer had no screen).
  */
 export default async function TopicPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { publicId: raw } = await params;
-  const publicId = decodeURIComponent(raw);
-  const { registered } = await searchParams;
-  const actor = await requirePageActor(`/cabinet/${raw}`);
+  const publicId = topicIdFromParam(raw);
+  const { registered, sources: sourcesParam } = await searchParams;
+  const actor = await requirePageActor(publicId ? `/cabinet/${publicId}` : '/cabinet');
   if (!hasAuthorRole(actor)) return <Forbidden />;
-  if (!TOPIC_ID_RE.test(publicId)) notFound();
+  if (!publicId) notFound();
 
   const row = (await listOwnTopics(db(), actor)).find((x) => x.publicId === publicId);
   if (!row) notFound();
@@ -52,6 +57,8 @@ export default async function TopicPage({ params, searchParams }: { params: Para
     throw err;
   }
 
+  const showSources = sourcesParam === '1';
+  const sources = showSources ? await getTopicSources(db(), actor, topic.topicId) : null;
   const t = await getTranslations();
   const fmt = await requestFormat();
   const options = await getIntakeOptions(db(), actor);
@@ -62,7 +69,7 @@ export default async function TopicPage({ params, searchParams }: { params: Para
   };
   const stage = stageKey(topic.stage);
   const reason = reasonKey(topic.assessmentReason);
-  const language = languageKey(topic.originalLanguage);
+  const language = languageMessage(topic.originalLanguage);
   const card = topic.card;
 
   return (
@@ -110,7 +117,7 @@ export default async function TopicPage({ params, searchParams }: { params: Para
             </dd>
             <dt className="text-muted">{t('cabinet.topic.language')}</dt>
             <dd data-testid="topic-language" data-language={topic.originalLanguage}>
-              {language ? t(language) : topic.originalLanguage}
+              {t(language.key, language.values)}
             </dd>
             <dt className="text-muted">{t('cabinet.topic.submitted')}</dt>
             <dd>
@@ -126,6 +133,7 @@ export default async function TopicPage({ params, searchParams }: { params: Para
           <div className="mt-3">
             <CardFieldList
               locale={fmt.locale}
+              contentLanguage={topic.originalLanguage}
               testIdPrefix="topic-field"
               values={{
                 title: topic.texts.title ?? null,
@@ -141,6 +149,61 @@ export default async function TopicPage({ params, searchParams }: { params: Para
               }}
             />
           </div>
+        </section>
+
+        <section
+          id="sources"
+          className="card p-5"
+          aria-labelledby="topic-sources-title"
+          data-testid="topic-sources"
+          data-open={sources ? 'true' : 'false'}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="topic-sources-title" className="text-lg font-bold">
+              {t('cabinet.topic.sources.title')}
+            </h2>
+            <Link
+              href={
+                sources
+                  ? `/cabinet/${encodeURIComponent(topic.publicId)}`
+                  : `/cabinet/${encodeURIComponent(topic.publicId)}?sources=1#sources`
+              }
+              className="btn btn-secondary btn-sm"
+              data-testid="topic-sources-toggle"
+            >
+              {sources ? t('cabinet.topic.sources.hide') : t('cabinet.topic.sources.show')}
+            </Link>
+          </div>
+          {sources ? (
+            <>
+              <p className="hint mt-1">{t('cabinet.topic.sources.intro')}</p>
+              {sources.segments.length === 0 ? (
+                <p className="mt-3 text-muted">{t('cabinet.topic.sources.empty')}</p>
+              ) : (
+                <ol className="mt-3 flex flex-col gap-3">
+                  {sources.segments.map((seg) => (
+                    <li
+                      key={seg.segmentId}
+                      className="rounded-[12px] border border-line p-3"
+                      data-testid="topic-source"
+                      data-kind={seg.sourceKind}
+                    >
+                      <p className="hint">
+                        {seg.sourceKind === 'clarification'
+                          ? t('cabinet.topic.sources.answer')
+                          : t('cabinet.topic.sources.typed', { ordinal: seg.ordinal })}
+                      </p>
+                      <p className="mt-1 whitespace-pre-line break-words">
+                        <bdi data-user-content="" lang={seg.language ?? topic.originalLanguage} dir="auto">
+                          {seg.text}
+                        </bdi>
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </>
+          ) : null}
         </section>
 
         <section className="card p-5" aria-labelledby="topic-history-title" data-testid="topic-history">

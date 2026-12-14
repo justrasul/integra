@@ -128,6 +128,32 @@ test('an author submits typed text, confirms, and the topic reaches the cabinet 
     await expectNoSidewaysScroll(page, 'scored topic page');
   });
 
+  await test.step('"Your text" opens the segment viewer and records the read (slice 1.3 review)', async () => {
+    const readsOf = async () =>
+      (
+        await queryE2e<{ n: number }>(
+          `select count(*)::int as n from audit.read_events
+            where subject_type = 'submission' and subject_id = $1 and scope = 'segments:own' and actor_id = $2`,
+          [submissionId, author.userId],
+        )
+      )[0]?.n ?? 0;
+    const before = await readsOf();
+    const sources = page.getByTestId('topic-sources');
+    await expect(sources).toHaveAttribute('data-open', 'false');
+    await expect(page.getByTestId('topic-source')).toHaveCount(0);
+    await page.getByTestId('topic-sources-toggle').click();
+    await page.waitForURL(/\?sources=1/);
+    await expect(sources).toHaveAttribute('data-open', 'true');
+    const typed = page.locator('[data-testid="topic-source"][data-kind="typed"]');
+    await expect(typed.first()).toBeVisible();
+    await expect(typed.first().locator('[data-user-content]')).toHaveAttribute('lang', 'ru');
+    await expect(page.locator('[data-testid="topic-source"][data-kind="clarification"]')).toContainText(
+      ASK_RU,
+    );
+    expect(await readsOf()).toBe(before + 1);
+    await expectNoSidewaysScroll(page, 'topic sources');
+  });
+
   await test.step('the cabinet lists the topic with its stage', async () => {
     await page.goto('/cabinet');
     const row = page.locator(`[data-testid="cabinet-topic"][data-public-id="${publicId}"]`);
@@ -177,6 +203,70 @@ test('an author submits typed text, confirms, and the topic reaches the cabinet 
       [account('protocol_office').userId],
     );
     expect(reads[0]?.n).toBeGreaterThan(0);
+  });
+});
+
+test('a consent withdrawn in Privacy stops a confirmation from a tab opened before (slice 1.3 review)', async ({
+  page,
+  context,
+}) => {
+  // A new fictional author of its own: withdrawing the consent must not touch the seeded authors.
+  const stamp = Date.now().toString(36);
+  const author = {
+    displayName: 'Demo Logistics Partner (e2e)',
+    email: `logistics.partner.${stamp}@example.com`,
+    password: `e2e-withdraw-${stamp}-password`,
+  };
+  let submissionId = '';
+
+  await test.step('join with the consent and AI review, and bring a submission to confirmation', async () => {
+    await page.goto('/join');
+    await hydrated(page.getByTestId('join-code-submit'));
+    await page.getByTestId('join-code').fill(readState().consentAccessCode);
+    await page.getByTestId('join-code-submit').click();
+    await expect(page.getByTestId('join-account-form')).toBeVisible();
+    await page.getByTestId('join-name').fill(author.displayName);
+    await page.getByTestId('join-email').fill(author.email);
+    await page.getByTestId('join-password').fill(author.password);
+    await page.getByTestId('join-consent-personal').check();
+    await page.getByTestId('join-ai-yes').check();
+    await page.getByTestId('join-submit').click();
+    await expect(page).toHaveURL(/\/home$/);
+    submissionId = await startSubmission(page);
+    await typeProposal(page, PROPOSAL_RU);
+    await answerQuestion(page, 'ask', ASK_RU);
+    await expect(page.getByTestId('submit-step')).toHaveAttribute('data-state', 'awaiting_confirmation');
+    await hydrated(page.getByTestId('submit-confirm'));
+  });
+
+  await test.step('in a second tab, Privacy withdraws the personal-data consent', async () => {
+    const privacy = await context.newPage();
+    await privacy.goto('/cabinet/privacy');
+    const withdraw = privacy.getByTestId('privacy-withdraw-personal');
+    await hydrated(withdraw);
+    privacy.once('dialog', (dialog) => void dialog.accept());
+    await withdraw.click();
+    await expect(privacy.getByTestId('privacy-consent-state')).toHaveAttribute('data-state', 'not-given');
+    await privacy.close();
+  });
+
+  await test.step('the confirmation from the first tab is refused, and no topic exists', async () => {
+    const lang = await pageLanguage(page);
+    await page.getByTestId('submit-confirm').click();
+    await expect(page.getByTestId('confirm-message')).toContainText(
+      message(lang, 'errors', 'consent.personal_data_required'),
+    );
+    await expect(page).toHaveURL(new RegExp(`/submit/${submissionId}$`));
+    const topics = await queryE2e<{ n: number }>(
+      'select count(*)::int as n from tema.topics where submission_id = $1',
+      [submissionId],
+    );
+    expect(topics[0]?.n).toBe(0);
+    const [row] = await queryE2e<{ state: string }>('select state from tema.submissions where id = $1', [
+      submissionId,
+    ]);
+    expect(row?.state).toBe('awaiting_confirmation');
+    await expectNoSidewaysScroll(page, 'refused confirmation');
   });
 });
 

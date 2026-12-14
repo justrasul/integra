@@ -15,7 +15,16 @@
     "history": "‏‮History‬‏",
     "system": "‏‮System‬‏",
     "logged": "‏‮Opening‬‏ ‏‮this‬‏ ‏‮page‬‏ ‏‮is‬‏ ‏‮recorded‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮audit‬‏ ‏‮log.‬‏",
-    "back": "‏‮Back‬‏ ‏‮to‬‏ ‏‮my‬‏ ‏‮topics‬‏"
+    "back": "‏‮Back‬‏ ‏‮to‬‏ ‏‮my‬‏ ‏‮topics‬‏",
+    "sources": {
+      "title": "‏‮Your‬‏ ‏‮text‬‏",
+      "show": "‏‮Show‬‏ ‏‮the‬‏ ‏‮text‬‏ ‏‮you‬‏ ‏‮sent‬‏",
+      "hide": "‏‮Hide‬‏ ‏‮the‬‏ ‏‮text‬‏",
+      "intro": "‏‮Your‬‏ ‏‮own‬‏ ‏‮words,‬‏ ‏‮paragraph‬‏ ‏‮by‬‏ ‏‮paragraph,‬‏ ‏‮with‬‏ ‏‮your‬‏ ‏‮answers‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮clarifying‬‏ ‏‮questions.‬‏ ‏‮Opening‬‏ ‏‮them‬‏ ‏‮is‬‏ ‏‮recorded‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮audit‬‏ ‏‮log.‬‏",
+      "typed": "‏‮Paragraph‬‏ {ordinal, number}",
+      "answer": "‏‮Answer‬‏ ‏‮to‬‏ ‏‮a‬‏ ‏‮clarifying‬‏ ‏‮question‬‏",
+      "empty": "‏‮No‬‏ ‏‮text‬‏ ‏‮is‬‏ ‏‮kept‬‏ ‏‮for‬‏ ‏‮this‬‏ ‏‮topic.‬‏"
+    }
   },
   "assessment": {
     "pending": "‏‮Waiting‬‏ ‏‮for‬‏ ‏‮assessment‬‏",

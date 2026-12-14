@@ -15,6 +15,7 @@ import {
   lockOwnSubmission,
   type SubmissionRow,
   setProposedCompany,
+  transactionDate,
 } from './shared';
 
 // The card before confirmation (docs/plans/stage-1.md §B.1 "card_drafts", slice 1.3 "Rule prefill",
@@ -47,6 +48,7 @@ export async function writeRulesDraft(
   const prefill = prefillCard(
     segments.map((g) => ({ id: g.id, text: g.text })),
     companies,
+    { today: await transactionDate(tx) },
   );
   const fields: CardFields = { ...prefill.fields, confidentiality: s.confidentiality };
   if (s.proposed_company_id) {

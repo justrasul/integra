@@ -13,8 +13,17 @@
 //   assertStorableText(text, field)
 //   detectLanguage(text, offered) -> { language, letters }: a proposal over the offered content locales
 //   chooseLanguage(proposal, authorChoice) -> { language, languageSource }: the author's choice wins
+//   replyLanguage(text, interfaceLocale) -> the language stored with an office reply (never a pseudo-locale)
+//   isStorableLocale(tag): a tag stored text may carry (well-formed, no private-use region)
 
-export { chooseLanguage, detectableLanguages, detectLanguage, type LanguageProposal } from './detect';
+export {
+  chooseLanguage,
+  detectableLanguages,
+  detectLanguage,
+  type LanguageProposal,
+  replyLanguage,
+} from './detect';
+export { isStorableLocale } from './locale';
 export {
   assertStorableText,
   CARD_CONTENT_FIELDS,

@@ -1,6 +1,6 @@
 import type { CardFieldKey, CardFields } from '@/modules/pipeline';
 import { prefillAmount } from './amounts';
-import { prefillDate } from './dates';
+import { type DateOptions, prefillDate } from './dates';
 import { type DictionaryMatchEntry, matchDictionary } from './dictionary-match';
 
 // The rule draft of a card (docs/plans/stage-1.md slice 1.3 "Rule prefill"): pure functions over the
@@ -10,12 +10,13 @@ import { type DictionaryMatchEntry, matchDictionary } from './dictionary-match';
 // - title: the first sentence of the first segment, cut at a word boundary;
 // - summary: the whole typed text;
 // - amount_minor and currency: the first amount with a currency (amounts.ts);
-// - timeline_date and timeline_text: the first date or period (dates.ts) and the phrase that named it;
+// - timeline_date and timeline_text: the first date or period not yet past (dates.ts) and the phrase
+//   that named it;
 // - proposed_company_id: the company the text names, when exactly one fits best (dictionary-match.ts).
 // The ask, the counterparty and what the author brings are left for the author and the questions.
 
 export { type AmountMatch, findAmounts, minorDigits, prefillAmount } from './amounts';
-export { type DateKind, type DateMatch, findDates, prefillDate } from './dates';
+export { type DateKind, type DateMatch, type DateOptions, findDates, prefillDate } from './dates';
 export {
   type DictionaryEntryKind,
   type DictionaryMatch,
@@ -49,10 +50,11 @@ export function firstSentence(text: string): string | null {
   return (space > 0 ? cut.slice(0, space) : cut).trimEnd();
 }
 
-/** The rule draft of a card from the typed segments, in order. */
+/** The rule draft of a card from the typed segments, in order; `options.today` drops past dates. */
 export function prefillCard(
   segments: readonly PrefillSegment[],
   dictionary: readonly DictionaryMatchEntry[] = [],
+  options: DateOptions = {},
 ): CardPrefill {
   const fields: CardFields = {};
   const fieldSources: Partial<Record<CardFieldKey, string[]>> = {};
@@ -80,7 +82,7 @@ export function prefillCard(
       set('amount_minor', amount.amountMinor, segment.id);
       set('currency', amount.currency, segment.id);
     }
-    const date = prefillDate(segment.text);
+    const date = prefillDate(segment.text, options);
     if (date) {
       set('timeline_date', date.date, segment.id);
       set('timeline_text', segment.text.slice(date.start, date.end), segment.id);

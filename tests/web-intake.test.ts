@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { amountDisplay } from '@/app/_lib/amount-display';
 import { parseRefuseDsrForm } from '@/app/_lib/consent-form';
+import { languageMessage, questionKey } from '@/app/_lib/content-language';
 import {
   decimalToMinor,
   minorToDecimalInput,
@@ -11,6 +13,7 @@ import {
 } from '@/app/_lib/intake-form';
 import { manifestFor, manifestPath } from '@/app/_lib/manifest';
 import { nameIn } from '@/app/_lib/names';
+import { topicIdFromParam } from '@/app/(app)/cabinet/display';
 import { currencyMinorDigits, t } from '@/modules/i18n';
 import { DomainError } from '@/platform/errors';
 
@@ -228,5 +231,66 @@ describe('the names of the content languages', () => {
     expect(t('ru', 'content.language.kk')).toBe('Казахский');
     expect(t('kk', 'content.language.kk')).toBe('Қазақ тілі');
     expect(t('kk', 'content.language.ru')).toBe('Орыс тілі');
+  });
+});
+
+describe('topicIdFromParam (slice 1.3 review: the topic page title echoed any path)', () => {
+  it('accepts a well-formed topic ID, plain or percent-encoded', () => {
+    expect(topicIdFromParam('T-2026-000001')).toBe('T-2026-000001');
+    expect(topicIdFromParam('T%2D2026%2D000001')).toBe('T-2026-000001');
+  });
+
+  it('refuses malformed percent-encoding, free text and a trailing line break', () => {
+    expect(topicIdFromParam('%E0%A4%A')).toBeNull();
+    expect(topicIdFromParam('Free%20prize%20-%20call%20now')).toBeNull();
+    expect(topicIdFromParam('T-2026-000001%0A')).toBeNull();
+    expect(topicIdFromParam('')).toBeNull();
+  });
+});
+
+describe('codes the intake screens name (slice 1.3 review: bare codes on the screen)', () => {
+  it('names every content language: its own name, else "other language" with the code', () => {
+    for (const locale of ['en', 'ru', 'kk']) {
+      for (const code of ['kk', 'ru', 'en']) {
+        const m = languageMessage(code);
+        expect(m.key).toBe(`content.language.${code}`);
+        expect(t(locale, m.key, m.values)).not.toBe(code);
+      }
+      const other = languageMessage('tr');
+      expect(other).toEqual({ key: 'content.language.other', values: { code: 'tr' } });
+      const text = t(locale, other.key, other.values, { isolateValues: false });
+      expect(text).toContain('tr');
+      expect(text).not.toBe('tr');
+    }
+  });
+
+  it('asks the generic question when the catalog lacks the question key', () => {
+    expect(questionKey('intake.clarify.ask')).toBe('intake.clarify.ask');
+    expect(questionKey('intake.clarify.no_such_question')).toBe('intake.clarify.generic');
+    expect(questionKey('amount_minor')).toBe('intake.clarify.generic');
+    for (const locale of ['en', 'ru', 'kk'])
+      expect(t(locale, 'intake.clarify.generic')).not.toMatch(/^intake\./);
+  });
+});
+
+describe('amountDisplay (slice 1.3 review: the card showed raw minor units)', () => {
+  it('formats a known currency in the reader language', () => {
+    const shown = amountDisplay('150000', 'KZT', 'en');
+    expect(shown?.kind).toBe('money');
+    expect(shown && shown.kind === 'money' ? shown.text : '').toContain('1,500');
+  });
+
+  it('says why an amount cannot be shown instead of the minor units', () => {
+    expect(amountDisplay('150000', 'XYZ', 'en')).toEqual({
+      kind: 'note',
+      key: 'amountUnknownCurrency',
+      values: { currency: 'XYZ' },
+    });
+    expect(amountDisplay('150000', null, 'ru')).toEqual({ kind: 'note', key: 'amountNoCurrency' });
+    expect(amountDisplay(null, 'KZT', 'kk')).toBeNull();
+    for (const locale of ['en', 'ru', 'kk']) {
+      expect(t(locale, 'intake.card.amountNoCurrency')).not.toContain('150000');
+      expect(t(locale, 'intake.card.amountUnknownCurrency', { currency: 'XYZ' })).toContain('XYZ');
+    }
   });
 });

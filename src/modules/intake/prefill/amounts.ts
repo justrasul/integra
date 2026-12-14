@@ -8,24 +8,63 @@ import { type Token, tokenize } from './tokens';
 // number of minor digits of a currency comes from the runtime's ISO 4217 data (Intl), the same source
 // the money formatter uses (src/modules/i18n/format.ts).
 
-/** Scale words: a power of ten. Russian and Kazakh share the long forms; English short forms too. */
+/**
+ * Scale words: a power of ten. Each word is listed with its case endings (Russian and Kazakh), never as
+ * an open stem, so an adjective such as "миллионный" is not a scale (slice 1.3 review). The single
+ * letters k, m and b count only after a currency sign or code ("$2.5m", "USD 3m"): "5 m" is metres.
+ */
 export const SCALE_WORDS: readonly { exponent: number; pattern: RegExp }[] = [
-  { exponent: 3, pattern: /^(?:тыс|тысяч\p{L}*|мың\p{L}*|thousand|thousands|k)$/u },
-  { exponent: 6, pattern: /^(?:млн|миллион\p{L}*|million|millions|mln|mn|m)$/u },
-  { exponent: 9, pattern: /^(?:млрд|миллиард\p{L}*|billion|billions|bn|b)$/u },
-  { exponent: 12, pattern: /^(?:трлн|триллион\p{L}*|trillion|trillions|tn)$/u },
+  {
+    exponent: 3,
+    pattern:
+      /^(?:тыс|тысяч[аиуе]?|тысячей|тысячами?|тысячах|мың(?:ға|нан|ды|ның|мен|да)?|thousand|thousands)$/u,
+  },
+  {
+    exponent: 6,
+    pattern: /^(?:млн|миллион(?:а|ов|у|ам|ами|ах|ом|ы|е|ға|нан|ды|ның|мен|да)?|million|millions|mln|mn)$/u,
+  },
+  {
+    exponent: 9,
+    pattern: /^(?:млрд|миллиард(?:а|ов|у|ам|ами|ах|ом|ы|е|қа|тан|ты|тың|пен|та)?|billion|billions|bn)$/u,
+  },
+  {
+    exponent: 12,
+    pattern: /^(?:трлн|триллион(?:а|ов|у|ам|ами|ах|ом|ы|е|ға|нан|ды|ның|мен|да)?|trillion|trillions|tn)$/u,
+  },
 ];
 
-/** Currency words, codes and signs, with their ISO 4217 code. Case endings are allowed after a stem. */
+/** k, m, b: scales only right after a currency sign or code (see SCALE_WORDS). */
+const SCALE_LETTERS: Readonly<Record<string, number>> = { k: 3, m: 6, b: 9 };
+
+/**
+ * Currency words, codes and signs, with their ISO 4217 code. Words are listed with their case endings
+ * and the Kazakh "-лық/-лік" form ("15 млн теңгелік жоба"); an adjective such as "долларовых",
+ * "европейских" or "еуропалық" and a compound such as "евровагонов" are not currencies (slice 1.3
+ * review).
+ */
 export const CURRENCY_WORDS: readonly { currency: string; pattern: RegExp }[] = [
-  { currency: 'KZT', pattern: /^(?:₸|kzt|тг|тенге\p{L}*|теңге\p{L}*|tenge)$/u },
-  { currency: 'USD', pattern: /^(?:\$|usd|доллар\p{L}*|dollar|dollars)$/u },
-  { currency: 'EUR', pattern: /^(?:€|eur|евро\p{L}*|еуро\p{L}*|euro|euros)$/u },
-  { currency: 'RUB', pattern: /^(?:₽|rub|руб|рубл\p{L}*|rouble|roubles|ruble|rubles)$/u },
+  { currency: 'KZT', pattern: /^(?:₸|kzt|тг|тенге|теңге(?:ге|ден|ні|нің|мен|де|лік)?|tenge)$/u },
+  {
+    currency: 'USD',
+    pattern: /^(?:\$|usd|доллар(?:а|ов|у|ам|ами|ах|ом|ы|е|ға|дан|ды|дың|мен|да|лық)?|dollar|dollars)$/u,
+  },
+  { currency: 'EUR', pattern: /^(?:€|eur|евро|еуро(?:ға|дан|ны|ның|мен|да|лық)?|euro|euros)$/u },
+  {
+    currency: 'RUB',
+    pattern:
+      /^(?:₽|rub|руб|рубл(?:ь|я|ей|ю|ям|ями|ях|ём|ем|и|е|ьге|ьден|ьді|ьдің|ьмен|ьде|ьдік)|rouble|roubles|ruble|rubles)$/u,
+  },
 ];
 
 /** Currencies that may stand before the number: signs and codes ("$2.5 million", "KZT 15 000 000"). */
 const LEADING_CURRENCY = /^(?:[$€₽₸]|kzt|usd|eur|rub)$/u;
+
+/** Words that open a range before its first number ("от 10 до 15", "from 10 to 15", "between"). */
+const RANGE_OPEN = /^(?:от|from|between)$/u;
+/** Words between the two numbers of a range ("10 до 15", "10 to 15", "10 and 15", "10 по 15"). */
+const RANGE_JOIN = /^(?:до|по|to|and|и)$/u;
+/** A dash between two numbers of a range: "10–15", "10 - 15". */
+const RANGE_DASH = /^[\s\u00A0\u202F\u2009]*[–—-][\s\u00A0\u202F\u2009]*$/u;
 
 /** Longest amount the card accepts: 18 digits of minor units (tema.is_card_fields). */
 const MAX_MINOR_DIGITS = 18;
@@ -40,9 +79,28 @@ export interface AmountMatch {
   end: number;
 }
 
-function scaleOf(token: Token | undefined): number | null {
+function scaleOf(token: Token | undefined, afterCurrency: boolean): number | null {
   if (!token || token.kind === 'number') return null;
-  return SCALE_WORDS.find((s) => s.pattern.test(token.norm))?.exponent ?? null;
+  const word = SCALE_WORDS.find((s) => s.pattern.test(token.norm))?.exponent;
+  if (word !== undefined) return word;
+  return afterCurrency ? (SCALE_LETTERS[token.norm] ?? null) : null;
+}
+
+/**
+ * True when the number at `i` (its amount phrase starting at token `first`) is one end of a range:
+ * "от 10 до 15 млн тенге", "10–15 млн тенге", "$10–15 million". A range is not one amount, so the card
+ * is left for the author (slice 1.3 review: the upper end was taken).
+ */
+function inRange(text: string, tokens: readonly Token[], first: number, i: number): boolean {
+  const before = tokens[first - 1];
+  const num = tokens[i] as Token;
+  const after = tokens[i + 1];
+  if (before?.kind === 'word' && RANGE_OPEN.test(before.norm)) return true;
+  if (before?.kind === 'word' && RANGE_JOIN.test(before.norm) && tokens[first - 2]?.kind === 'number')
+    return true;
+  if (before?.kind === 'number' && RANGE_DASH.test(text.slice(before.end, (tokens[first] as Token).start)))
+    return true;
+  return after?.kind === 'number' && RANGE_DASH.test(text.slice(num.end, after.start));
 }
 
 function currencyOf(token: Token | undefined): string | null {
@@ -118,7 +176,7 @@ export function findAmounts(text: string): AmountMatch[] {
     let exponent = 0;
     const scaleToken = tokens[j];
     if (next(text, num, scaleToken)) {
-      const scale = scaleOf(scaleToken);
+      const scale = scaleOf(scaleToken, leading !== null);
       if (scale !== null) {
         exponent = scale;
         end = scaleToken.end;
@@ -133,6 +191,11 @@ export function findAmounts(text: string): AmountMatch[] {
       if (currency !== null) end = currencyToken.end;
     }
     if (currency === null) continue;
+    const first = leading && before ? i - 1 : i;
+    if (inRange(text, tokens, first, i)) {
+      i = Math.max(i, j - 1);
+      continue;
+    }
     const digits = minorDigits(currency);
     if (digits === null) continue;
     const amountMinor = scaleDecimal(parsed.integer, parsed.fraction, exponent + digits);

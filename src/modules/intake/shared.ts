@@ -198,6 +198,16 @@ export async function insertDraft(
   }
 }
 
+/**
+ * The transaction's date in UTC as YYYY-MM-DD: the rule prefill drops a date or period that ended before
+ * it (slice 1.3 review). The database's clock, so every step of one transaction reads the same day.
+ */
+export async function transactionDate(tx: Tx): Promise<string> {
+  const { rows } = await sql<{ today: string }>`
+    select to_char(now() at time zone 'UTC', 'YYYY-MM-DD') as today`.execute(tx);
+  return rows[0]?.today as string;
+}
+
 /** Moves the submission to the next state; the database refuses a step back (TS005). */
 export async function setState(tx: Tx, submissionId: string, state: SubmissionState): Promise<void> {
   try {

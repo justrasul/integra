@@ -4,6 +4,7 @@ import { DomainError } from '@/platform/errors';
 import { isUuid } from '@/platform/ids';
 import type { ContentEngine, ContentOwnerType } from '@/platform/schema';
 import { MAX_SEGMENT_CHARS, mintContentText, type TextSegment } from '@/platform/text-segment';
+import { isStorableLocale } from './locale';
 
 // Free text of the system's own records (docs/plans/stage-1.md §B.1 "tema.content_texts", ADR 0009):
 // one original per owner and field, later translations keyed by the hash of the original. The table is
@@ -51,8 +52,6 @@ export interface ContentText {
   createdBy: string | null;
   createdAt: Date;
 }
-
-const LOCALE_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 
 const COLUMNS = [
   'id',
@@ -124,7 +123,7 @@ export async function writeOriginal(
   input: { ownerType: OriginalOwnerType; ownerId: string; field: string; locale: string; text: string },
 ): Promise<ContentText> {
   assertStorableText(input.text, input.field);
-  if (!LOCALE_RE.test(input.locale))
+  if (!isStorableLocale(input.locale))
     throw new DomainError('errors.field.invalid_format', { field: 'locale' });
   const row = (await tx
     .insertInto('tema.content_texts')

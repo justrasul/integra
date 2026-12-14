@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { chooseLanguage, detectableLanguages, detectLanguage } from '../src/modules/content';
+import {
+  chooseLanguage,
+  detectableLanguages,
+  detectLanguage,
+  isStorableLocale,
+  replyLanguage,
+} from '../src/modules/content';
 
 // Language of the original (docs/plans/stage-1.md slice 1.3): a proposal over the offered content
 // locales, the largest part of a mixed text, and the author's choice over the proposal. Fictional texts.
@@ -51,5 +57,24 @@ describe('chooseLanguage', () => {
     expect(chooseLanguage('ru', 'kk')).toEqual({ language: 'kk', languageSource: 'author' });
     expect(chooseLanguage(null, 'en')).toEqual({ language: 'en', languageSource: 'author' });
     expect(chooseLanguage(null)).toBeNull();
+  });
+});
+
+describe('replyLanguage (slice 1.3 review: the reply kept the interface pseudo-locale)', () => {
+  it('stores the detected language of the reply, whatever the interface locale', () => {
+    expect(replyLanguage('Ваш запрос отклонён: запись нужна для учёта.', 'en-XA')).toBe('ru');
+    expect(replyLanguage('We keep the record for the audit.', 'ar-XB')).toBe('en');
+  });
+
+  it('falls back to the interface locale only when stored text may carry it, else und', () => {
+    expect(replyLanguage('12345', 'kk')).toBe('kk');
+    expect(replyLanguage('12345', 'en-XA')).toBe('und');
+    expect(replyLanguage('12345', 'ar-XB')).toBe('und');
+  });
+
+  it('refuses private-use regions and malformed tags as stored languages', () => {
+    for (const tag of ['en', 'ru', 'kk', 'kk-Cyrl', 'und']) expect(isStorableLocale(tag)).toBe(true);
+    for (const tag of ['en-XA', 'ar-XB', 'ru-QM', 'kk-ZZ', 'en-AA', 'not a locale', 'EN'])
+      expect(isStorableLocale(tag)).toBe(false);
   });
 });

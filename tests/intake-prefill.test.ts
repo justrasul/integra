@@ -40,6 +40,10 @@ describe('amounts', () => {
     ['KZT 15 000 000 for the study', '1500000000', 'KZT'],
     ['costs 1.2bn tenge', '120000000000', 'KZT'],
     ['€300k for the pilot', '30000000', 'EUR'],
+    ['$2.5m in savings', '250000000', 'USD'],
+    ['15 млн теңгелік жоба', '1500000000', 'KZT'],
+    ['до 15 млн тенге', '1500000000', 'KZT'],
+    ['2 миллиардқа теңге', '200000000000', 'KZT'],
     ['1,500.75 dollars', '150075', 'USD'],
     ['0.555 dollars', '56', 'USD'],
   ];
@@ -57,6 +61,18 @@ describe('amounts', () => {
     'доллар вырос',
     '999999999999999999 тенге',
     'Q1 доллар',
+    // Review of slice 1.3: adjectives and compounds are not currencies, a lone letter is not a scale,
+    // and a range is not one amount.
+    'Привлечь 15 млн европейских инвестиций',
+    '15 млн еуропалық инвесторлар',
+    'Выручка 15 млн долларовых облигаций',
+    '15 евровагонов',
+    'на 5 m тенге',
+    'до 3 k долларов',
+    'от 10 до 15 млн тенге',
+    '10–15 млн тенге',
+    '$10–15 million',
+    'between 2 and 3 million dollars',
   ];
   it.each(negatives)('%s → no amount', (text) => {
     expect(prefillAmount(text)).toBeNull();
@@ -119,9 +135,47 @@ describe('dates and periods', () => {
     '15 млн тенге',
     'Q5 2027',
     '2027-13-01',
+    // Review of slice 1.3: a bare year needs a deadline word, and a number before a unit is a quantity.
+    'Компания основана в 2010 году',
+    'founded in 2010',
+    '15 млн тенге в 2027 году',
+    'с 2026 по 2028 год',
+    'в 2026–2027 годах',
+    'на 2050 тонн',
+    'in 2030 units',
+    'до 2050 тонн угля',
+    'by 2030 units',
+    'до 2040 тенге',
   ];
   it.each(negatives)('%s → no date', (text) => {
     expect(prefillDate(text)).toBeNull();
+  });
+
+  it('drops a date or period that ended before today, when today is given', () => {
+    const today = '2026-12-14';
+    for (const past of ['к 2020 году', 'до марта 2025', '15.03.2026', 'by Q1 2026', '2025 жылға дейін'])
+      expect(prefillDate(past, { today }), past).toBeNull();
+    expect(prefillDate('к 2026 году', { today })).toMatchObject({ date: '2026-12-31' });
+    expect(prefillDate('до 31.12.2026', { today })).toMatchObject({ date: '2026-12-31' });
+    expect(prefillDate('до марта 2020, запуск до марта 2027', { today })).toMatchObject({
+      date: '2027-03-31',
+    });
+    // Without today nothing is dropped: the functions stay pure.
+    expect(prefillDate('к 2020 году')).toMatchObject({ date: '2020-12-31' });
+  });
+
+  it('keeps a bare year with a deadline word, and "the end of" a year', () => {
+    const cases: [string, string][] = [
+      ['2028 жылға қарай', '2028 жылға қарай'],
+      ['до конца 2028 года', 'до конца 2028 года'],
+      ['ready by the end of 2028.', 'by the end of 2028'],
+      ['2028 жылдың соңына дейін', '2028 жылдың соңына дейін'],
+    ];
+    for (const [text, phrase] of cases) {
+      const m = prefillDate(text);
+      expect(m, text).toMatchObject({ date: '2028-12-31', kind: 'year' });
+      expect(m && text.slice(m.start, m.end)).toBe(phrase);
+    }
   });
 
   it('lists every date in order and keeps the first of overlapping ones', () => {

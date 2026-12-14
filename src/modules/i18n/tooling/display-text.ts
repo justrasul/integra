@@ -6,15 +6,22 @@ import ts from 'typescript';
 // "No hard-coded user-facing strings"): functions, views and server modules return codes, IDs and
 // ordinals, and the interface renders them from the catalogs. This scanner finds string literals that
 // read like a phrase of a human language, where such a phrase would be display text:
-//   - SQL: the string literals of every function and procedure body and every view in db/migrations,
-//     except the messages of RAISE and ASSERT (diagnostics: the application maps the SQLSTATE to a
-//     catalog code, docs/DATA_MODEL.md "Errors");
+//   - SQL: the string literals of every function and procedure body (dollar-quoted, single-quoted or
+//     BEGIN ATOMIC) and every view in db/migrations, except the messages of RAISE and ASSERT
+//     (diagnostics: the application maps the SQLSTATE to a catalog code, docs/DATA_MODEL.md "Errors");
+//     and the literals of INSERT and UPDATE statements and of DEFAULT clauses (slice 1.3 review), except
+//     a JSON object keyed by locale tags: the names of a dictionary row in each language
+//     ({"en": "New", "ru": "Новая"}), which are data the interface renders as such;
 //   - TypeScript: the string and template literals of src/modules and src/worker (tests skipped), and
 //     the SQL inside their sql`…` templates (scanned like a function body).
-// A phrase is two words of letters, the first at least two letters long, separated by white space
-// ("Waiting for review", "Ожидает решения"). Single words are not flagged: they are codes far more
-// often than text ('draft', 'author'). Regular expressions and JSON files are not string literals and
-// are not scanned (the language-detection vocabulary is data, src/modules/content/detect-vocabulary.json).
+// A phrase is two words of letters separated by white space, the second at least two letters long
+// ("Waiting for review", "Ожидает решения", "К рассмотрению"). A single word is flagged when it holds a
+// letter outside ASCII ("Одобрено", "Қабылданды": no code is written so), or when it starts with a
+// capital and is not an identifier ("Approved!", "Not-assessed"); other single words are codes far more
+// often than text ('draft', 'author', 'Pending' as a type name), and HTTP header names are allowed
+// (slice 1.3 review: single words and one-letter first words were missed). Regular expressions and JSON
+// files are not string literals and are not scanned (the language-detection vocabulary is data,
+// src/modules/content/detect-vocabulary.json).
 //
 // Not display text by construction, so never flagged:
 //   - log messages (the first string argument of log.<level>, logger.<level>, ctx.log.<level>);
@@ -140,7 +147,15 @@ export const DISPLAY_TEXT_EXCEPTIONS: readonly DisplayTextException[] = [
 
 // ------------------------------------------------------------------------------------------ phrases
 
-const PHRASE = /\p{L}{2,}\s+\p{L}/u;
+const PHRASE = /\p{L}+\s+\p{L}{2,}/u;
+/** One word with a letter outside ASCII: Cyrillic, Kazakh, accented Latin. */
+const NON_ASCII_LETTER = /(?![A-Za-z])\p{L}/u;
+const LETTER = /\p{L}/u;
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+/** HTTP header names, which start with capitals and hold hyphens: Content-Type, X-Request-Id. */
+const HEADER_NAME = /^(?:[A-Z][a-z0-9]*|[A-Z]+)(?:-(?:[A-Z][a-z0-9]*|[A-Z]+))+$/;
+/** IANA time zone names: Asia/Almaty, America/Argentina/Buenos_Aires. */
+const TIME_ZONE = /^[A-Z][A-Za-z_]+(?:\/[A-Za-z_+-]+)+$/;
 const IDENT = String.raw`[A-Za-z_][\w.]*`;
 const ORDER_ITEM = String.raw`${IDENT}(?:\s+(?:asc|desc))?(?:\s+nulls\s+(?:first|last))?`;
 /** Kysely table or column with an alias: 'tema.topics as t', 's.code as stage'. */
@@ -159,8 +174,20 @@ const SQL_OPERATORS: ReadonlySet<string> = new Set([
 const SQL_STATEMENT =
   /^\s*(?:select\s|insert\s+into\s|update\s+\S+\s+set\s|delete\s+from\s|with\s+\w+\s+as\s|create\s|alter\s|drop\s|grant\s|revoke\s|lock\s+table\s|listen\s|notify\s|truncate\s)/i;
 
+/** One word that reads like text rather than a code (see the file comment). */
+function looksLikeDisplayWord(word: string): boolean {
+  if (!LETTER.test(word)) return false;
+  if (NON_ASCII_LETTER.test(word)) return true;
+  if (!/^\p{Lu}/u.test(word) || IDENTIFIER.test(word) || HEADER_NAME.test(word)) return false;
+  // Capitals only (a constant, a date format such as YYYY-MM-DD, a prefix such as T-) is a code.
+  if (!/\p{Ll}/u.test(word)) return false;
+  return !TIME_ZONE.test(word);
+}
+
 /** True when the text reads like a phrase of a human language rather than a code or SQL. */
 export function looksLikeDisplayText(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed !== '' && !/\s/u.test(trimmed)) return looksLikeDisplayWord(trimmed);
   if (!PHRASE.test(text)) return false;
   if (SQL_OPERATORS.has(text.trim().toLowerCase())) return false;
   if (SQL_ALIAS.test(text) || SQL_ORDER.test(text) || SQL_STATEMENT.test(text)) return false;
@@ -300,6 +327,33 @@ function withoutComments(code: string): string {
 }
 
 const CREATE_ROUTINE = /^\s*create\s+(?:or\s+replace\s+)?(?:function|procedure)\b/i;
+/** Statements whose literals are data written to a table. */
+const DATA_STATEMENT = /^\s*(?:with\b[\s\S]*?\b)?(?:insert\s+into|update)\b/i;
+/** Table definitions and changes, where a DEFAULT clause holds a literal. */
+const TABLE_STATEMENT =
+  /^\s*(?:create|alter)\s+(?:(?:global\s+|local\s+)?(?:temp(?:orary)?\s+)?|unlogged\s+)?table\b/i;
+const LOCALE_KEY = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+
+/** A JSON object keyed by locale tags with string values: a dictionary row's names per language. */
+function isLocaleNameMap(text: string): boolean {
+  if (!/^\s*\{/.test(text)) return false;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+    const entries = Object.entries(value as Record<string, unknown>);
+    return entries.length > 0 && entries.every(([k, v]) => LOCALE_KEY.test(k) && typeof v === 'string');
+  } catch {
+    return false;
+  }
+}
+
+/** The literals of DEFAULT clauses in a table statement: the literal right after DEFAULT. */
+function defaultLiterals(code: string): SqlLiteral[] {
+  const plain = withoutComments(code);
+  return sqlStringLiterals(code).filter((literal) =>
+    /\bdefault\s*(?:\(\s*)?$/i.test(plain.slice(0, literal.offset).replace(/\s*[eE]$/, '')),
+  );
+}
 const CREATE_VIEW =
   /^\s*create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+)?(?:recursive\s+)?(?:materialized\s+)?view\b/i;
 
@@ -315,13 +369,39 @@ export function findDisplayTextInMigration(fileName: string, sql: string): Displ
     if (CREATE_ROUTINE.test(plain)) {
       // The body is a dollar-quoted string after AS; its code is scanned, not the string itself.
       const body = /\bas\s+(\$[A-Za-z_]*\$)/i.exec(plain);
-      if (!body) continue;
-      const tag = body[1] as string;
-      const open = body.index + body[0].length;
-      const close = statement.text.indexOf(tag, open);
-      const code = statement.text.slice(open, close === -1 ? undefined : close);
-      for (const literal of sqlStringLiterals(code))
-        report(statement.offset + open + literal.offset, literal.text);
+      if (body) {
+        const tag = body[1] as string;
+        const open = body.index + body[0].length;
+        const close = statement.text.indexOf(tag, open);
+        const code = statement.text.slice(open, close === -1 ? undefined : close);
+        for (const literal of sqlStringLiterals(code))
+          report(statement.offset + open + literal.offset, literal.text);
+        continue;
+      }
+      // A SQL-standard body (BEGIN ATOMIC … END): its literals, up to the first `;` of the body.
+      const atomic = /\bbegin\s+atomic\b/i.exec(plain);
+      if (atomic) {
+        const open = atomic.index + atomic[0].length;
+        for (const literal of sqlStringLiterals(statement.text.slice(open)))
+          report(statement.offset + open + literal.offset, literal.text);
+        continue;
+      }
+      // A single-quoted body after AS: unquoted, then scanned as code.
+      const quoted = /\bas\s+'/i.exec(plain);
+      if (quoted) {
+        const literal = sqlStringLiterals(statement.text.slice(quoted.index + quoted[0].length - 1))[0];
+        if (!literal) continue;
+        const open = statement.offset + quoted.index + quoted[0].length;
+        for (const inner of sqlStringLiterals(literal.text)) report(open + inner.offset, inner.text);
+      }
+    } else if (DATA_STATEMENT.test(plain)) {
+      for (const literal of sqlStringLiterals(statement.text)) {
+        if (!isLocaleNameMap(literal.text)) report(statement.offset + literal.offset, literal.text);
+      }
+    } else if (TABLE_STATEMENT.test(plain)) {
+      for (const literal of defaultLiterals(statement.text)) {
+        if (!isLocaleNameMap(literal.text)) report(statement.offset + literal.offset, literal.text);
+      }
     } else if (CREATE_VIEW.test(plain)) {
       for (const literal of sqlStringLiterals(statement.text))
         report(statement.offset + literal.offset, literal.text);

@@ -89,6 +89,23 @@ describe('what reads as display text', () => {
     ['select id from tema.topics where id = $1', false],
     ['T-2027-000001', false],
     ['a b', false],
+    // Review of slice 1.3: single words and a one-letter first word.
+    ['Одобрено', true],
+    ['Қабылданды', true],
+    ['Approved!', true],
+    ['Not-assessed', true],
+    ['К рассмотрению', true],
+    ['I agree', true],
+    ['Pending', false],
+    ['author', false],
+    ['review—pending', false],
+    ['Content-Type', false],
+    ['X-Request-Id', false],
+    ['Asia/Almaty', false],
+    ['YYYY-MM-DD', false],
+    ['HTTP_…', false],
+    ['T-', false],
+    ['₸', false],
   ])('%s → %s', (text, expected) => {
     expect(looksLikeDisplayText(text)).toBe(expected);
   });
@@ -161,6 +178,32 @@ describe('SQL in migrations', () => {
       '3 Waiting for review',
       '5 Not assessed',
       "14 It's a note ' with escapes",
+    ]);
+  });
+});
+
+describe('SQL data and other routine bodies in migrations (slice 1.3 review)', () => {
+  const migration = [
+    'INSERT INTO tema.stages (code, name_i18n) VALUES (\'new\', \'{"en": "New topic", "ru": "Новая тема"}\');',
+    "UPDATE tema.x SET label = 'Waiting for review' WHERE code = 'open';",
+    "CREATE FUNCTION tema.f() RETURNS text LANGUAGE sql AS 'SELECT ''Waiting for review''';",
+    "CREATE FUNCTION tema.g() RETURNS text LANGUAGE sql BEGIN ATOMIC SELECT 'Under review'; END;",
+    "CREATE MATERIALIZED VIEW tema.mv AS SELECT 'Not assessed' AS l;",
+    "ALTER TABLE tema.t ALTER COLUMN c SET DEFAULT 'Under review';",
+    "CREATE TABLE tema.u (s text NOT NULL DEFAULT 'open' CHECK (s IN ('open', 'closed')), n text DEFAULT 'Одобрено');",
+    "INSERT INTO tema.codes (code, kind) VALUES ('fx_rate', 'number');",
+    'INSERT INTO tema.d (code, name_i18n) VALUES (\'x\', \'{"en": "Two words", "note": "Not a locale"}\');',
+  ].join('\n');
+
+  it('flags literals of INSERT, UPDATE and DEFAULT and of quoted and atomic bodies; locale name maps pass', () => {
+    expect(where(findDisplayTextInMigration('db/migrations/y.sql', migration))).toEqual([
+      '2 Waiting for review',
+      '3 Waiting for review',
+      '4 Under review',
+      '5 Not assessed',
+      '6 Under review',
+      '7 Одобрено',
+      '9 {"en": "Two words", "note": "Not a locale"}',
     ]);
   });
 });

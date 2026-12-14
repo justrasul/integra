@@ -42,6 +42,7 @@
     "submitting": "‏‮Sending…‬‏",
     "done": "‏‮Your‬‏ ‏‮request‬‏ ‏‮is‬‏ ‏‮sent.‬‏ ‏‮The‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮answers‬‏ ‏‮it.‬‏",
     "reason": "‏‮Reason:‬‏ {reason}",
+    "reasonUnavailable": "‏‮The‬‏ ‏‮reason‬‏ ‏‮of‬‏ ‏‮this‬‏ ‏‮refusal‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮shown‬‏ ‏‮here.‬‏ ‏‮Ask‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮for‬‏ ‏‮it.‬‏",
     "reply": "‏‮Reply‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office‬‏"
   }
 }

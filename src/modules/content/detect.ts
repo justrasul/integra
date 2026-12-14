@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { LanguageSource } from '@/platform/schema';
 import vocabularyFile from './detect-vocabulary.json';
+import { isStorableLocale } from './locale';
 
 // The language of an original (docs/plans/stage-1.md slice 1.3 "Language of the original", §I): a
 // script and stop-word heuristic over the content locales the holding offers (settings
@@ -119,4 +120,16 @@ export function chooseLanguage(
   if (authorChoice && authorChoice !== proposal) return { language: authorChoice, languageSource: 'author' };
   if (proposal) return { language: proposal, languageSource: 'detected' };
   return null;
+}
+
+/**
+ * The language stored with a reply of the protocol office (slice 1.3 review: it was the interface
+ * locale, which may be a pseudo-locale): the language detected among those detection knows; else
+ * `interfaceLocale` when stored text may carry it (no private-use region, so never en-XA or ar-XB);
+ * else `und`, the BCP 47 tag for an undetermined language.
+ */
+export function replyLanguage(text: string, interfaceLocale: string): string {
+  const detected = detectLanguage(text, detectableLanguages()).language;
+  if (detected) return detected;
+  return isStorableLocale(interfaceLocale) ? interfaceLocale : 'und';
 }
