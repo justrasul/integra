@@ -25,7 +25,8 @@ root, and the worker then stops with "unwritable witness directory": in developm
 
 | Variable | Used for |
 |---|---|
-| `DATABASE_APP_URL` | the queue handle: pg-boss, the outbox dispatcher and the audit jobs, as `tema_app` (no user) |
+| `DATABASE_QUEUE_URL` | the queue handle: pg-boss and the outbox dispatcher, as `tema_queue`, and nothing else; required (slice 1.1 review) |
+| `DATABASE_APP_URL` | the application handle: the two audit jobs, as `tema_app` (no user) |
 | `DATABASE_WORKER_URL` | the pipeline handle: every pipeline handler, as `tema_worker`; required, and it must name a role other than the application's (slice 1.1) |
 | `DATABASE_AUDITOR_URL` | the verifier's read-only connection (`tema_auditor`); required |
 | `AUDIT_WITNESS_DIR` | where checkpoints are written and what verification compares with (default `.data/witness`) |
@@ -33,7 +34,8 @@ root, and the worker then stops with "unwritable witness directory": in developm
 
 The worker reads only these and `NODE_ENV`, `TEMA_DEPLOYMENT` and `TEMA_DEMO` (`workerEnv()` in
 `src/platform/env.ts`): it needs neither `AUTH_SECRET` nor the authentication role, and compose does not
-give them to it. At start it checks that `DATABASE_WORKER_URL` connects as `tema_worker`.
+give them to it. At start it checks that `DATABASE_WORKER_URL` connects as `tema_worker` and
+`DATABASE_QUEUE_URL` as `tema_queue`, and stops otherwise.
 
 ### Pipeline jobs and the outbox (slice 1.1)
 
@@ -44,7 +46,7 @@ transaction with marking it dispatched, so a job is handed over exactly once. It
 `src/worker/jobs/pipeline-settings.ts`). At start the worker creates the eleven pipeline queues and a
 `<queue>.dead` dead-letter queue for each; until a slice adds a queue's handler, its jobs wait there.
 Waiting rows: `select queue, count(*) from tema.job_outbox where dispatched_at is null group by 1`
-(as the owner or the administrator; neither the worker role nor the auditor role can read the outbox). Dispatched rows
+(as the owner or the administrator; only the queue role reads the outbox, and neither the application, the worker nor the auditor role can). Dispatched rows
 are kept; there is no clean-up job yet.
 
 Exit codes: **0** after a clean stop, **1** when the worker cannot start (bad environment, missing
@@ -59,15 +61,24 @@ orchestrator. A job cut off by SIGKILL stays active in pg-boss until its expiry 
 
 pg-boss creates and owns its own tables: it installs them on first start, migrates them when the
 library is upgraded, adds tables at run time (partitioned queues, daily statistics partitions) and
-rebuilds its indexes, which only an index's owner may do. Migration
-`20261212140000_worker.sql` therefore creates schema `pgboss`, owned by `tema_owner`, and grants
-`tema_app` only `USAGE` and `CREATE` on it. pg-boss runs as `tema_app` with `createSchema: false`:
+rebuilds its indexes, which only an index's owner may do. Schema
+`pgboss` is owned by `tema_owner`, and only `tema_queue`, the sixth role, has `USAGE` and `CREATE` on it
+(`20261213160000_queue_role.sql`; until then it was `tema_app`). pg-boss runs as `tema_queue` with
+`createSchema: false`:
 
-- the worker never needs the owner's credentials, and `tema_app` gains no right on the database or
-  on any other schema (it cannot create schemas; CREATE on the database stays revoked);
-- every pg-boss object belongs to `tema_app`, and nothing of the `tema` or `audit` schemas depends
-  on them (no SECURITY DEFINER function has `pgboss` on its search path);
-- the web process does not send jobs to pg-boss; it enqueues them in `tema.job_outbox` (above).
+- the worker never needs the owner's credentials, and `tema_queue` gains no right on the database or on
+  any other schema; it reads the outbox and marks rows dispatched, and touches no business table, no
+  person, no setting and no audit function;
+- every pg-boss object belongs to `tema_queue`, and nothing of the `tema` or `audit` schemas depends on
+  them (no SECURITY DEFINER function has `pgboss` on its search path);
+- the web process (`tema_app`) and the pipeline handlers (`tema_worker`) have no privilege on schema
+  `pgboss`; they enqueue in `tema.job_outbox` (above), whose CHECKs hold for every job.
+
+Upgrading a database from before `20261213160000`: stop the worker, run `pnpm db:migrate` (the compose
+`setup` job does this before the worker starts), start the worker. The migration drops schema `pgboss`
+with pg-boss's queues, schedules and job history, because the tables belonged to `tema_app`; the worker
+installs them again as `tema_queue` and applies its schedules at start, and undispatched outbox rows are
+kept. Before that migration no pipeline handler existed, so no pipeline job is lost.
 
 The worker checks at start that the schema exists and is usable and stops with a clear message
 otherwise (`pnpm db:migrate` fixes it).
@@ -133,11 +144,11 @@ anything otherwise.
 
 Only the one-off `setup` service (bootstrap, migrations, seed) receives `DATABASE_ADMIN_URL` and
 `DATABASE_OWNER_URL` in `compose.yaml`. The `app` service gets the application, authentication and
-auditor URLs; the `worker` service the application, auditor and worker URLs, and no session secret. A
+auditor URLs; the `worker` service the application, auditor, worker and queue URLs, and no session secret. A
 compromised web or worker process cannot reach the superuser or the schema owner. Keep the same split in
 any other deployment. Every secret in `compose.yaml` is required (`${VAR:?…}`): a missing one stops
 `docker compose` instead of starting with an empty password. `scripts/dev-up.sh` writes them all, and
-adds a key an older `.env.compose.local` lacks (for example `TEMA_WORKER_PASSWORD`) without changing
+adds a key an older `.env.compose.local` lacks (for example `TEMA_WORKER_PASSWORD` or `TEMA_QUEUE_PASSWORD`) without changing
 the values already there.
 
 `pnpm db:bootstrap` creates missing roles but never changes an existing role's password. When a role
@@ -154,12 +165,12 @@ production refuse every test double (`fake`, `fixed`, `replay`), the file-system
 process sandbox runner, and need each variable set; `LLM_ADAPTER` and `TRANSLATOR_ADAPTER` default to `none`
 there, which sends nothing anywhere. `SANDBOX_ALLOW_UNISOLATED` is accepted only in development.
 
-The web process and the worker check this before they serve or take work, and production also refuses to start
-when `OBJECT_STORE_IN_COUNTRY` is not `attested`, when the office suite in the sandbox is below the floor (or
+The web process and the worker check this before they serve or take work, and every deployment other than
+development, test and demo (staging and production) also refuses to start when `OBJECT_STORE_IN_COUNTRY` is not `attested`, when the office suite in the sandbox is below the floor (or
 its version cannot be read), when the consent text is still a draft or a locale's consent is not reviewed,
 when `retention.audioDays` or `dataSubjectRequests.responseDays` is not set, or when the foreign model path is
-on for a task without a passed evaluation gate (`docs/plans/stage-1.md` §D.2). Outside production the office
-suite check is a warning. A refusal is one fatal log line naming every failed check (`checks`), then exit
+on for a task without a passed evaluation gate (`docs/plans/stage-1.md` §D.2). In development, test and demo
+these checks are warnings. A refusal is one fatal log line naming every failed check (`checks`), then exit
 code 1; a container restart loop with that line means the configuration, not the code, needs a change.
 
 ### Health route
@@ -167,7 +178,13 @@ code 1; a container restart loop with that line means the configuration, not the
 `GET /api/health` answers **200** when the database answers and the newest migration of the running build
 is applied, and **503** otherwise (database down or refusing, migration missing, invalid environment, or no
 answer within 3 s). It needs no sign-in and returns no body and no version; why it is not ready goes to
-the log (`component: health`, `problem`). The expected migration is fixed into the build from
+the log (`component: health`, `problem`), once per change of state: one warning when it stops being ready
+and one information line when it is ready again, however often it is polled.
+
+The route has its own pool of one connection as `tema_app`, with `statement_timeout` 2 s, and runs at
+most one query at a time; a probe that arrives while one is running answers 503 at once. Results are
+cached for 1 s, and probes that arrive together share one query. So a held lock or a slow database costs
+at most one waiting connection, and the application's own pool stays free (`src/platform/health.ts`). The expected migration is fixed into the build from
 `db/migrations` by `next.config.ts`; a database that is ahead of the build still counts as ready, since
 migrations run before a new web process starts. CI's `compose-smoke` job waits on this route after
 `./scripts/dev-up.sh -d`.
@@ -266,6 +283,16 @@ docker run … -v /srv/tema/brand:/run/tema-brand:ro -e TEMA_COBRAND_DIR=/run/te
 The app image runs as the distroless `nonroot` user (uid 65532): make the directory readable and
 listable (`chmod 0555`) and the files readable (`chmod 0444`) by everyone, owned by any user. Files
 copied with mode `0600` are the usual mistake; the server then refuses to start and names the file.
+
+### Checking the pack before a co-branded deployment
+
+Two tests check that the parent brand's name appears nowhere in the repository and nowhere in the built
+architecture page (`tests/repo-hygiene.test.ts`, `tests/architecture-build.test.ts`). They need the pack
+at `docs/private/brand/cobrand.json` and skip where it is absent, which is every CI job: the pack is
+never on GitHub. They are therefore an accepted exception in `tests/support/here-only.json`, owned by the
+**deployment operator**, the person who holds the pack: before every co-branded deployment, run
+`pnpm test` on the deployment machine with the pack in `docs/private/brand/`, and deploy only when those
+two tests ran and passed (the run lists them; a skip there means the pack was not found).
 
 ### How the logo is served
 

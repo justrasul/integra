@@ -241,7 +241,7 @@ in `docs/OPERATIONS.md`, the schema in `docs/DATA_MODEL.md` §7.
 | Process | Entry point | Database roles | Does |
 |---|---|---|---|
 | Web app | `src/app/` (Next.js App Router, standalone output) | `tema_app`, `tema_auth`, `tema_auditor` (only for "verify now") | Pages, server actions, the authentication endpoints |
-| Worker | `src/worker/main.ts` (`pnpm worker`) | queue handle `tema_app`; pipeline handle `tema_worker` (slice 1.1); `tema_auditor` for verification | pg-boss queue in schema `pgboss`; jobs `audit.checkpoint` and `audit.verify`; the outbox dispatcher; the eleven pipeline queues with their dead-letter queues (no pipeline handler yet) |
+| Worker | `src/worker/main.ts` (`pnpm worker`) | queue handle `tema_queue` (pg-boss and the dispatcher); application handle `tema_app` (the audit jobs); pipeline handle `tema_worker`; `tema_auditor` for verification (slice 1.1) | pg-boss queue in schema `pgboss`; jobs `audit.checkpoint` and `audit.verify`; the outbox dispatcher; the eleven pipeline queues with their dead-letter queues (no pipeline handler yet) |
 | Command-line tools | `src/cli/` (`pnpm db:*`, `audit:*`, `i18n:*`, `licences:check`, `consent:archive`) | per command; only setup uses the administrator and owner roles | Bootstrap, migrations, seed, verification, catalog and licence tooling |
 
 There is no Python worker, object store, antivirus, model access or reverse proxy yet; they arrive with
@@ -285,12 +285,12 @@ the start-up checks need (settings, consent text, office-suite version) for the 
 - **Enqueueing pipeline jobs (slice 1.1):** one path. Code that causes a job, in the app or in a pipeline
   handler, calls `JobQueue.send`, which inserts a `tema.job_outbox` row in its own transaction; a rollback
   removes the job with the change. The payload holds IDs, hashes, integer revisions and a trigger code
-  only (Zod in code, a CHECK in the database). The dispatcher, on the worker's queue handle without an
-  actor, locks undispatched rows (`FOR UPDATE SKIP LOCKED`), inserts each job through pg-boss `send` on the
+  only (Zod in code, a CHECK in the database). The dispatcher, on the worker's queue handle (`tema_queue`), locks undispatched rows (`FOR UPDATE SKIP LOCKED`), inserts each job through pg-boss `send` on the
   same transaction (pg-boss's `fromKysely` adapter) and marks the rows, so a job is handed over exactly
   once or not at all. It wakes on `LISTEN tema_job_outbox` and also polls. Only the dispatcher and the
-  audit run-now call pg-boss `send` (`tests/job-enqueue-boundary.test.ts`); `tema_worker` has no privilege
-  on schema `pgboss`.
+  audit run-now call pg-boss `send` (`tests/job-enqueue-boundary.test.ts`); neither `tema_app` nor
+  `tema_worker` has any privilege on schema `pgboss`, which belongs to `tema_queue` (ADR 0001, amendment of
+  slice 1.1).
 - **Languages:** catalogs are read from `locales/`; the language switch sets a cookie and, when signed in,
   the person's setting (logged as `user.locale_changed`).
 - **Co-brand:** an optional read-only pack (`TEMA_COBRAND_DIR`: `cobrand.json` and PNG logos) adds a
@@ -339,5 +339,5 @@ the start-up checks need (settings, consent text, office-suite version) for the 
 | `Witness`: write-once bucket, auditor mailbox, time-stamp authority | File-system witness only; the other two are interfaces (ADR 0007 implementation note) |
 | `IdentityProvider`: holding OpenID Connect later | Local accounts; the SSO adapter returns nothing (owner question 9) |
 | Dependency check in CI | Built in slice 1.1: `tests/module-deps.test.ts` (§4), run by the `check` job |
-| Separate worker database role (ADR 0007, Amendments) | Built in slice 1.1: `tema_worker` is the pipeline handle; pg-boss, the dispatcher and the audit jobs stay on `tema_app` (`docs/plans/stage-1.md` §E.1) |
+| Separate worker database role (ADR 0007, Amendments) | Built in slice 1.1: `tema_worker` is the pipeline handle, `tema_queue` runs pg-boss and the dispatcher, and the audit jobs stay on `tema_app` (`docs/plans/stage-1.md` §E.1; ADR 0001, amendment of slice 1.1) |
 | Alert on verification mismatch | Written to the worker log; nobody receives it yet |
