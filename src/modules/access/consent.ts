@@ -45,6 +45,7 @@ const SQLSTATE_ERRORS: Record<string, string> = {
   TC003: 'errors.consent.cross_border_unavailable',
   TC004: 'errors.consent.nothing_to_withdraw',
   TC005: 'errors.forbidden',
+  TC006: 'errors.consent.personal_data_required',
 };
 
 /** Turns a refusal of the consent triggers into the matching DomainError; anything else is rethrown. */
@@ -74,6 +75,15 @@ async function readLive(tx: Executor, userId: string): Promise<LiveConsents> {
   };
 }
 
+/**
+ * Takes the person's consent lock (tema.lock_consents), the first statement of every grant and
+ * withdrawal: a change reads the live state after every change of the same person that committed before
+ * it, and two changes cannot interleave (a withdrawal concurrent with a re-acceptance waits for it).
+ */
+async function lockConsents(tx: Executor, userId: string): Promise<void> {
+  await sql`select tema.lock_consents(${userId}::uuid)`.execute(tx);
+}
+
 /** The chain of the person's own actions (§B.1): author membership, else earliest membership, else holding. */
 async function selfChainCompany(tx: Executor, userId: string): Promise<string> {
   const result = await sql<{
@@ -85,9 +95,9 @@ async function selfChainCompany(tx: Executor, userId: string): Promise<string> {
 }
 
 /**
- * The live consent state of the actor, or of a person in the actor's scope (staff, through
- * tema.user_visible, as the consents read policy). Read in its own transaction; a model task reads it
- * again at every call (§D.2).
+ * The live consent state of the actor, or of a person in the scope of the actor's protocol-office or
+ * auditor role (§B.1; other roles are refused with SQLSTATE 42501). Read in its own transaction; a model
+ * task reads it again at every call (§D.2).
  */
 export async function liveConsents(
   db: Db,
@@ -142,6 +152,7 @@ export async function grantConsent(db: Db, actor: Actor, input: GrantConsentInpu
     throw new DomainError('errors.consent.reacceptance_incomplete');
   }
   return withActor(db, { userId: actor.userId, requestId: actor.requestId }, async (tx) => {
+    await lockConsents(tx, actor.userId);
     const live = await readLive(tx, actor.userId);
     if (needsReacceptance(live) && (input.personalData !== true || input.aiProcessing === undefined)) {
       throw new DomainError('errors.consent.reacceptance_incomplete');
@@ -200,19 +211,31 @@ export async function grantConsent(db: Db, actor: Actor, input: GrantConsentInpu
 }
 
 export interface WithdrawConsentResult {
-  /** The consents withdrawn (every given, not yet withdrawn row of the purpose, of any version). */
+  /**
+   * The consents withdrawn: every given, not yet withdrawn row of the purpose, of any version; for
+   * personal data also the AI and cross-border rows (they rest on it).
+   */
   consentIds: string[];
   /** The withdrawal request in the register, answered at once. */
   requestId: string;
   live: LiveConsents;
 }
 
+/** The purposes one withdrawal covers: personal data carries the AI and cross-border consents with it. */
+const WITHDRAWN_WITH: Record<ConsentPurpose, ConsentPurpose[]> = {
+  personal_data: ['personal_data', 'ai_processing', 'cross_border_transfer'],
+  ai_processing: ['ai_processing'],
+  cross_border_transfer: ['cross_border_transfer'],
+};
+
 /**
  * Withdraws the person's own consent for one purpose: every given, not yet withdrawn row of it (an
- * older wording included), each logged as consent.withdrawn. In the same transaction a withdrawal
- * request is entered in the register and answered at once (§B.1): dsr.received by the person, then
- * dsr.answered by the system. Withdrawing personal data also stops AI processing: tema.live_consents
- * reads AI as withdrawn while no personal-data consent is live. Errors: errors.consent.nothing_to_withdraw.
+ * older wording included), each logged as consent.withdrawn. Withdrawing personal data withdraws the AI
+ * and cross-border consents too: both rest on it, and neither comes back by itself when personal data
+ * is given again (tema.live_consents counts them only when given after the personal-data consent in
+ * force). In the same transaction one withdrawal request is entered in the register, naming the latest
+ * withdrawn row of the purpose, and answered at once (§B.1): dsr.received by the person, then
+ * dsr.answered by the system. Errors: errors.consent.nothing_to_withdraw.
  */
 export async function withdrawConsent(
   db: Db,
@@ -224,17 +247,19 @@ export async function withdrawConsent(
     throw new DomainError('errors.field.invalid_format', { field: 'purpose' });
   }
   return withActor(db, { userId: actor.userId, requestId: actor.requestId }, async (tx) => {
+    await lockConsents(tx, actor.userId);
     const withdrawn = await tx
       .updateTable('tema.consents')
       .set({ withdrawn_at: sql<Date>`now()` })
       .where('user_id', '=', actor.userId)
-      .where('purpose', '=', input.purpose)
+      .where('purpose', 'in', WITHDRAWN_WITH[input.purpose])
       .where('granted', '=', true)
       .where('withdrawn_at', 'is', null)
       .returning(['id', 'purpose', 'text_version', 'withdrawn_at', 'given_at'])
       .execute()
       .catch(mapConsentError);
-    if (withdrawn.length === 0) throw new DomainError('errors.consent.nothing_to_withdraw');
+    const named = withdrawn.filter((r) => r.purpose === input.purpose);
+    if (named.length === 0) throw new DomainError('errors.consent.nothing_to_withdraw');
     withdrawn.sort((a, b) => a.given_at.getTime() - b.given_at.getTime() || a.id.localeCompare(b.id));
 
     const companyId = await selfChainCompany(tx, actor.userId);
@@ -255,8 +280,12 @@ export async function withdrawConsent(
       });
     }
 
-    const latest = withdrawn[withdrawn.length - 1];
-    if (!latest) throw new Error('unreachable: no withdrawn row');
+    const latest = named.reduce((a, b) =>
+      b.given_at.getTime() > a.given_at.getTime() ||
+      (b.given_at.getTime() === a.given_at.getTime() && b.id.localeCompare(a.id) > 0)
+        ? b
+        : a,
+    );
     const request = await tx
       .insertInto('tema.data_subject_requests')
       .values({ user_id: actor.userId, kind: 'withdrawal', consent_id: latest.id })

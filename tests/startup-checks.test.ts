@@ -6,6 +6,7 @@ import {
   reviewStateOf,
 } from '../src/modules/access/consent-text';
 import { ACCESS_DEFAULTS } from '../src/modules/access/settings';
+import { sql } from '../src/platform/db';
 import { resetEnvForTests } from '../src/platform/env';
 import { logger } from '../src/platform/logger';
 import {
@@ -36,6 +37,7 @@ const REAL_ADAPTERS = {
 
 const READY: PilotFacts = {
   consentTextVersion: 'v3',
+  databaseConsentTextVersion: 'v3',
   consentTextIsDraft: false,
   consentWordingApproved: true,
   unreviewedConsentLocales: [],
@@ -106,6 +108,15 @@ describe('production start-up', () => {
     expect(codes(production({ officeSuiteVersion: 'LibreOffice 27.2.0.1' }))).toEqual([]);
     // A process that converts nothing has no office-suite fact.
     expect(codes(production({ process: 'web', officeSuiteVersion: undefined }))).toEqual([]);
+  });
+
+  it('refuses when the build records another consent text version than the database accepts', () => {
+    expect(codes(production({}, { databaseConsentTextVersion: 'v2' }))).toEqual(['consent_version_mismatch']);
+    expect(codes(production({}, { databaseConsentTextVersion: null }))).toEqual(['consent_version_mismatch']);
+    // Outside the pilot checks (development, test, demo) the fact is not read.
+    expect(
+      codes(production({ deployment: 'development', env: {} }, { databaseConsentTextVersion: 'v2' })),
+    ).not.toContain('consent_version_mismatch');
   });
 
   it('refuses a draft consent text, unapproved wording and unreviewed locales', () => {
@@ -316,6 +327,9 @@ describe('with the database (runs here)', () => {
     expect(facts.retentionAudioDays).toBeNull();
     expect(facts.dsrResponseDays).toBeNull();
     expect(facts.foreignPathEnabled).toBe(false);
+    // The build and its migrations agree on the consent text version (review of slice 1.2).
+    expect(facts.databaseConsentTextVersion).toBe(ACCESS_DEFAULTS.consentTextVersion);
+    expect(facts.consentTextVersion).toBe(ACCESS_DEFAULTS.consentTextVersion);
   });
 
   it('refuses a production start of this build, naming each open blocker', async () => {
@@ -382,6 +396,31 @@ describe('with the database (runs here)', () => {
       officeSuiteVersion: probe,
     });
     expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the retention and response periods from approved settings only', async () => {
+    // An unapproved holding-wide draft with both periods set (test values, not proposals): the
+    // settings in force fall back to it, the pilot facts do not.
+    const { DRAFT_SETTINGS_V2 } = await import('../src/modules/config');
+    const draft = structuredClone(DRAFT_SETTINGS_V2) as unknown as {
+      retention: { audioDays: number | null };
+      dataSubjectRequests: { responseDays: number | null };
+    };
+    draft.retention.audioDays = 30;
+    draft.dataSubjectRequests.responseDays = 10;
+    await sql`insert into tema.config_versions (kind, company_id, version, content)
+      values ('settings', null,
+              (select coalesce(max(version), 0) + 1 from tema.config_versions where kind = 'settings' and company_id is null),
+              ${JSON.stringify(draft)}::jsonb)`.execute(t.owner);
+    // The settings in force are this draft (no approved version exists)...
+    const inForce = await sql<{ days: unknown; approved: boolean }>`
+      select tema.setting(s.content, 'dataSubjectRequests.responseDays') as days, s.approved
+        from tema.effective_settings(null) s`.execute(t.app);
+    expect(inForce.rows).toEqual([{ days: 10, approved: false }]);
+    // ...and the pilot facts ignore it.
+    const facts = await readPilotFacts(t.app);
+    expect(facts.retentionAudioDays).toBeNull();
+    expect(facts.dsrResponseDays).toBeNull();
   });
 });
 

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import { dsrDue } from '@/app/_lib/consent-view';
+import { dsrDue, dsrResponsePeriodSet } from '@/app/_lib/consent-view';
 import { localizedName, shortId } from '@/app/_lib/names';
 import { guardedTitle } from '@/app/_lib/page-title';
 import { requestFormat } from '@/app/_lib/request-format';
@@ -47,7 +47,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Sea
     getEffectiveSettings(db()),
   ]);
   const companyName = new Map(companies.map((c) => [c.id, localizedName(c.name, fmt.locale)]));
-  const responseDaysSet = settings.content.dataSubjectRequests.responseDays !== null;
+  const responseDaysSet = dsrResponsePeriodSet(settings);
 
   return (
     <>

@@ -12,6 +12,7 @@ import {
   aiReviewValue,
   crossBorderTickVisible,
   dsrDue,
+  dsrResponsePeriodSet,
   reacceptPath,
   reacceptReason,
 } from '@/app/_lib/consent-view';
@@ -94,6 +95,20 @@ describe('dsrDue', () => {
       kind: 'closed',
       at: answeredAt,
     });
+  });
+});
+
+describe('dsrResponsePeriodSet', () => {
+  const settings = (status: 'approved' | 'draft', responseDays: number | null) => ({
+    status,
+    content: { dataSubjectRequests: { responseDays } },
+  });
+  it('is set only by an approved settings version (test values, not proposals)', () => {
+    expect(dsrResponsePeriodSet(settings('approved', 10))).toBe(true);
+    // The draft shipped with the release is "to be approved": its value sets nothing (review of slice 1.2).
+    expect(dsrResponsePeriodSet(settings('draft', 10))).toBe(false);
+    expect(dsrResponsePeriodSet(settings('approved', null))).toBe(false);
+    expect(dsrResponsePeriodSet(settings('draft', null))).toBe(false);
   });
 });
 

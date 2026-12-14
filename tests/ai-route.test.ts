@@ -18,7 +18,10 @@ import { DEPLOYMENTS, type Deployment } from '../src/platform/deployment';
 // The one AI-route function (docs/plans/stage-1.md §D.2, slice 1.2 "Tests — run here / Unit"; ADR 0004,
 // amendment of slice 1.2). A full table over task × level × AI consent × cross-border consent × switches ×
 // manual-only × deployment × availability (eval gate included): 491 520 inputs, each compared with the
-// rules as the plan writes them, then the plan's guarantees asserted over the whole table. Pure, no
+// rules as the plan writes them, then the plan's guarantees asserted over the whole table. The oracle
+// repeats the plan's rule order, so the table alone would not catch an order the plan itself got wrong;
+// the invariants after it hold whatever the order (review of slice 1.2): every reason is sound, closing a
+// gate never opens a route, and a task's route ignores the inputs that do not concern it. Pure, no
 // database.
 
 const LEVELS = [1, 2, 3] as const;
@@ -209,6 +212,137 @@ describe('decideAiRoute: the full table', () => {
       const copy = structuredClone(i);
       expect(decideAiRoute(i)).toEqual(r);
       expect(i).toEqual(copy);
+    }
+  });
+});
+
+// The gates, each a condition that alone must keep a task from running, whatever the rule order.
+const LLM = (task: AiTask) => (LLM_TASKS as readonly AiTask[]).includes(task);
+const SELF_HOSTED = (task: AiTask) => SELF_HOSTED_TASKS.includes(task);
+const FICTIONAL = (d: Deployment) => d === 'development' || d === 'test' || d === 'demo';
+
+/** Inputs that turn the task off whatever else holds (the person, the settings, the level). */
+function blocked(i: AiRouteInput): boolean {
+  return (
+    i.manualOnly ||
+    i.consents.aiProcessing !== 'granted' ||
+    !i.switches.aiEnabled ||
+    !i.switches.taskEnabled ||
+    (i.task === 'translation' && !i.switches.machineTranslationEnabled) ||
+    i.level !== 1
+  );
+}
+
+/** What each reason claims about the input: an off route with this reason means the claim holds. */
+const REASON_HOLDS: Record<Extract<AiRoute, { kind: 'off' }>['reason'], (i: AiRouteInput) => boolean> = {
+  manual_only: (i) => i.manualOnly,
+  consent_withdrawn: (i) => i.consents.aiProcessing === 'withdrawn',
+  no_ai_consent: (i) => i.consents.aiProcessing === 'refused' || i.consents.aiProcessing === 'none',
+  settings_off: (i) => !i.switches.aiEnabled,
+  task_off: (i) =>
+    !i.switches.taskEnabled || (i.task === 'translation' && !i.switches.machineTranslationEnabled),
+  level: (i) => i.level !== 1,
+  no_cross_border_consent: (i) => LLM(i.task) && !i.consents.crossBorderTransfer,
+  eval_gate: (i) => LLM(i.task) && !i.available.evalGate,
+  no_provider: (i) =>
+    (SELF_HOSTED(i.task) && !i.available.selfHosted) ||
+    (LLM(i.task) &&
+      !(i.available.replay && FICTIONAL(i.deployment)) &&
+      (!i.switches.foreignEnabled || !i.available.foreign)),
+};
+
+/** Each change closes one gate (or keeps it closed); none may turn an off route into a running one. */
+const CLOSE_ONE_GATE: Array<(i: AiRouteInput) => AiRouteInput> = [
+  (i) => ({ ...i, manualOnly: true }),
+  (i) => ({ ...i, consents: { ...i.consents, aiProcessing: 'refused' } }),
+  (i) => ({ ...i, consents: { ...i.consents, aiProcessing: 'none' } }),
+  (i) => ({ ...i, consents: { ...i.consents, aiProcessing: 'withdrawn' } }),
+  (i) => ({ ...i, consents: { ...i.consents, crossBorderTransfer: false } }),
+  (i) => ({ ...i, switches: { ...i.switches, aiEnabled: false } }),
+  (i) => ({ ...i, switches: { ...i.switches, taskEnabled: false } }),
+  (i) => ({ ...i, switches: { ...i.switches, foreignEnabled: false } }),
+  (i) => ({ ...i, switches: { ...i.switches, machineTranslationEnabled: false } }),
+  (i) => ({ ...i, level: i.level === 1 ? 2 : 3 }),
+  (i) => ({ ...i, deployment: 'production' }),
+  (i) => ({ ...i, available: { ...i.available, replay: false } }),
+  (i) => ({ ...i, available: { ...i.available, selfHosted: false } }),
+  (i) => ({ ...i, available: { ...i.available, foreign: false } }),
+  (i) => ({ ...i, available: { ...i.available, evalGate: false } }),
+];
+
+describe('decideAiRoute: invariants that do not depend on the rule order', () => {
+  const table: Array<{ i: AiRouteInput; r: AiRoute }> = [];
+  for (const i of allInputs()) table.push({ i, r: decideAiRoute(i) });
+
+  it('gives a reason only when its condition holds in the input, for every reason code', () => {
+    const wrong: Array<{ reason: string; i: AiRouteInput }> = [];
+    const seen = new Set<string>();
+    for (const { i, r } of table) {
+      if (r.kind !== 'off') continue;
+      seen.add(r.reason);
+      if (!REASON_HOLDS[r.reason](i)) wrong.push({ reason: r.reason, i });
+    }
+    expect(wrong.slice(0, 3)).toEqual([]);
+    expect([...seen].sort()).toEqual(Object.keys(REASON_HOLDS).sort());
+  });
+
+  it('runs nothing while a blocking input holds, whichever it is', () => {
+    expect(table.filter(({ i, r }) => blocked(i) && r.kind !== 'off').slice(0, 3)).toEqual([]);
+  });
+
+  it('runs a task only on the path its own gates open', () => {
+    for (const { i, r } of table) {
+      if (r.kind === 'off') continue;
+      expect(blocked(i)).toBe(false);
+      if (r.kind === 'self_hosted') expect(SELF_HOSTED(i.task) && i.available.selfHosted).toBe(true);
+      if (r.kind === 'replay')
+        expect(LLM(i.task) && i.available.replay && FICTIONAL(i.deployment)).toBe(true);
+      if (r.kind === 'foreign') {
+        expect(LLM(i.task)).toBe(true);
+        expect(i.consents.crossBorderTransfer && i.switches.foreignEnabled).toBe(true);
+        expect(i.available.evalGate && i.available.foreign).toBe(true);
+      }
+    }
+  });
+
+  it('never opens a route when one more gate is closed', () => {
+    const opened: Array<{ from: AiRouteInput; to: AiRouteInput; route: AiRoute }> = [];
+    for (const { i, r } of table) {
+      if (r.kind !== 'off') continue;
+      for (const close of CLOSE_ONE_GATE) {
+        const next = close(i);
+        const route = decideAiRoute(next);
+        if (route.kind !== 'off') opened.push({ from: i, to: next, route });
+      }
+    }
+    expect(opened.slice(0, 3)).toEqual([]);
+  });
+
+  it('decides a self-hosted task without the foreign inputs, and an LLM task without the self-hosted engine', () => {
+    for (const { i, r } of table) {
+      if (SELF_HOSTED(i.task)) {
+        for (const deployment of DEPLOYMENTS) {
+          const other = decideAiRoute({
+            ...i,
+            deployment,
+            consents: { ...i.consents, crossBorderTransfer: !i.consents.crossBorderTransfer },
+            switches: { ...i.switches, foreignEnabled: !i.switches.foreignEnabled },
+            available: {
+              ...i.available,
+              replay: !i.available.replay,
+              foreign: !i.available.foreign,
+              evalGate: !i.available.evalGate,
+            },
+          });
+          if (JSON.stringify(other) !== JSON.stringify(r)) expect({ i, deployment, other }).toEqual({ i, r });
+        }
+      } else {
+        const other = decideAiRoute({
+          ...i,
+          available: { ...i.available, selfHosted: !i.available.selfHosted },
+        });
+        if (JSON.stringify(other) !== JSON.stringify(r)) expect({ i, other }).toEqual({ i, r });
+      }
     }
   });
 });

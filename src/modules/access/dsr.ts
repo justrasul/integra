@@ -213,10 +213,15 @@ export async function getDsr(db: Db, actor: Actor, id: string): Promise<DsrSumma
 }
 
 /**
- * The protocol office answers or refuses an open request (dsr.handle), logged as dsr.answered or
- * dsr.refused. Errors: errors.not_found, ForbiddenError, errors.dsr.already_closed, errors.dsr.own_request.
- * The row is locked through the update policy, so a person without dsr.handle over it (an auditor
- * included) gets errors.not_found, as for a row outside their scope: nothing tells them it exists.
+ * The protocol office answers an open request (dsr.handle), logged as dsr.answered. Errors:
+ * errors.not_found, ForbiddenError, errors.dsr.already_closed, errors.dsr.own_request,
+ * errors.dsr.refusal_needs_reason. The row is locked through the update policy, so a person without
+ * dsr.handle over it (an auditor included) gets errors.not_found, as for a row outside their scope:
+ * nothing tells them it exists.
+ *
+ * Outcome `refused` is refused until slice 1.3: a refusal must carry a dictionary reason and a response
+ * text the person sees (product invariant), and both arrive with slice 1.3 (content_texts). The database
+ * refuses it as well (CHECK data_subject_requests_no_refusal_yet).
  */
 export async function closeDsr(
   db: Db,
@@ -226,6 +231,7 @@ export async function closeDsr(
   if (input.outcome !== 'answered' && input.outcome !== 'refused') {
     throw new DomainError('errors.field.invalid_format', { field: 'outcome' });
   }
+  if (input.outcome === 'refused') throw new DomainError('errors.dsr.refusal_needs_reason');
   if (!/^[0-9a-f-]{36}$/i.test(input.id)) throw new DomainError('errors.not_found');
   return withActor(db, { userId: actor.userId, requestId: actor.requestId }, async (tx) => {
     const current = (await tx
@@ -266,9 +272,4 @@ export async function closeDsr(
 /** closeDsr with outcome `answered`. */
 export function answerDsr(db: Db, actor: Actor, id: string): Promise<DsrSummary> {
   return closeDsr(db, actor, { id, outcome: 'answered' });
-}
-
-/** closeDsr with outcome `refused`. */
-export function refuseDsr(db: Db, actor: Actor, id: string): Promise<DsrSummary> {
-  return closeDsr(db, actor, { id, outcome: 'refused' });
 }

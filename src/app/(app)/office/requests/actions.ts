@@ -9,8 +9,8 @@ import { actionActor } from '@/app/_lib/session';
 import { closeDsr } from '@/modules/access';
 import { db } from '@/platform/db';
 
-// Office → Requests: answer or refuse an open request. The access module authorises dsr.handle in the
-// request's company, refuses one's own request and a closed one, and logs dsr.answered or dsr.refused
+// Office → Requests: answer an open request. The access module authorises dsr.handle in the request's
+// company, refuses one's own request, a closed one and (until slice 1.3) a refusal, and logs dsr.answered
 // in the same transaction as the status change.
 
 export async function closeRequestAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

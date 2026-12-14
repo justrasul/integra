@@ -37,14 +37,19 @@ export function readOfficeSuiteVersion(): string | null {
 /**
  * The facts of the pilot blockers. Runs without an actor as the application role: the
  * settings and switches come through the SECURITY DEFINER accessors, the consent version from the access
- * module.
+ * module and from the database (tema.current_consent_text_version, which the consent triggers enforce).
+ * Settings count only when approved: tema.effective_settings falls back to the unapproved draft shipped
+ * with the release, whose numbers are "to be approved" (working rule 3).
  */
 export async function readPilotFacts(db: Executor): Promise<PilotFacts> {
   const { consentReviewState } = await import('@/modules/access');
   const settings = await sql<{ audio_days: unknown; dsr_days: unknown }>`
     select tema.setting(s.content, 'retention.audioDays') as audio_days,
            tema.setting(s.content, 'dataSubjectRequests.responseDays') as dsr_days
-      from tema.effective_settings(null) s`.execute(db);
+      from tema.effective_settings(null) s
+     where s.approved`.execute(db);
+  const consentVersion = await sql<{ version: string | null }>`
+    select tema.current_consent_text_version() as version`.execute(db);
   const switches = await sql<{ foreign_enabled: boolean; tasks: Record<string, boolean> }>`
     select foreign_enabled, tasks from tema.ai_switches()`.execute(db);
   const s = settings.rows[0];
@@ -56,6 +61,7 @@ export async function readPilotFacts(db: Executor): Promise<PilotFacts> {
   const review = consentReviewState();
   return {
     consentTextVersion: review.version,
+    databaseConsentTextVersion: consentVersion.rows[0]?.version ?? null,
     consentTextIsDraft: review.placeholders.length > 0,
     consentWordingApproved: review.wordingApproved,
     unreviewedConsentLocales: review.unreviewedLocales,

@@ -19,7 +19,7 @@
 //     submission form), grantConsent / withdrawConsent (Cabinet → Privacy, the re-acceptance screen),
 //     consentDraftNotices(locale) for the draft banners, consentReviewState() for start-up.
 //   - Rights register (slice 1.2): createDsr / listOwnDsr (the person), listDsrRegister / getDsr /
-//     answerDsr / refuseDsr (protocol office; the auditor reads), dsrRegisterCompanies(actor).
+//     answerDsr (protocol office; the auditor reads; no refusal before slice 1.3), dsrRegisterCompanies(actor).
 
 export {
   AccessDeniedError,
@@ -103,7 +103,6 @@ export {
   type ListDsrRegisterOptions,
   listDsrRegister,
   listOwnDsr,
-  refuseDsr,
 } from './dsr';
 export { endMembership, type GrantMembershipInput, grantMembership } from './memberships';
 export {

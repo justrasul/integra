@@ -63,6 +63,7 @@
   },
   "dsr": {
     "already_closed": "‏‮This‬‏ ‏‮request‬‏ ‏‮has‬‏ ‏‮already‬‏ ‏‮been‬‏ ‏‮answered‬‏ ‏‮or‬‏ ‏‮refused.‬‏",
-    "own_request": "‏‮You‬‏ ‏‮cannot‬‏ ‏‮answer‬‏ ‏‮your‬‏ ‏‮own‬‏ ‏‮request.‬‏ ‏‮Another‬‏ ‏‮member‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮answers‬‏ ‏‮it.‬‏"
+    "own_request": "‏‮You‬‏ ‏‮cannot‬‏ ‏‮answer‬‏ ‏‮your‬‏ ‏‮own‬‏ ‏‮request.‬‏ ‏‮Another‬‏ ‏‮member‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮answers‬‏ ‏‮it.‬‏",
+    "refusal_needs_reason": "‏‮A‬‏ ‏‮request‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮refused‬‏ ‏‮yet:‬‏ ‏‮a‬‏ ‏‮refusal‬‏ ‏‮needs‬‏ ‏‮a‬‏ ‏‮reason‬‏ ‏‮and‬‏ ‏‮a‬‏ ‏‮reply‬‏ ‏‮the‬‏ ‏‮person‬‏ ‏‮can‬‏ ‏‮read.‬‏ ‏‮Answer‬‏ ‏‮the‬‏ ‏‮request‬‏ ‏‮instead.‬‏"
   }
 }

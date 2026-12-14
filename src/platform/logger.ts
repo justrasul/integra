@@ -1,9 +1,60 @@
 import pino from 'pino';
 
 // Structured logs. Personal data and secrets are redacted by path; never log request bodies whole.
-export const logger = pino({
+//
+// Errors are logged under `err` and pass through serializeError (SEC-F04, docs/security/stage-0-check.md;
+// review of slice 1.2): a database error can carry row values in its message, detail, where, hint and
+// internal query (for example "Key (email)=(…) already exists"), so for a database error only its
+// SQLSTATE and the names of the constraint, routine, schema, table and column are kept. Any other error
+// keeps its name, message, code and stack, and its cause, serialised the same way. The path list below
+// is still one level deep; deeper paths are left for the security fix round after Stage 1.
+
+/** Fields of a PostgreSQL error that name a database object, never a value. */
+const DATABASE_ERROR_NAMES = ['constraint', 'routine', 'schema', 'table', 'column', 'dataType'] as const;
+/** How many causes deep an error is serialised. */
+const MAX_CAUSE_DEPTH = 3;
+
+type ErrorLike = Error & Record<string, unknown>;
+
+/** A PostgreSQL error as the driver raises it: a five-character SQLSTATE and a severity. */
+function isDatabaseError(error: ErrorLike): boolean {
+  return (
+    typeof error.code === 'string' && /^[0-9A-Z]{5}$/.test(error.code) && typeof error.severity === 'string'
+  );
+}
+
+/**
+ * The `err` serializer. A database error: { type, sqlstate, constraint?, routine?, schema?, table?,
+ * column?, dataType? } and nothing else (its message and stack can quote values). Any other error:
+ * { type, message, code?, stack, cause? }. A value that is not an error is described by its type only.
+ */
+export function serializeError(value: unknown, depth = 0): unknown {
+  if (value === null || value === undefined) return value;
+  if (!(value instanceof Error)) return { type: typeof value };
+  const error = value as ErrorLike;
+  if (isDatabaseError(error)) {
+    const out: Record<string, unknown> = { type: error.name, sqlstate: error.code };
+    for (const field of DATABASE_ERROR_NAMES) {
+      const name = error[field];
+      if (typeof name === 'string') out[field] = name;
+    }
+    return out;
+  }
+  const out: Record<string, unknown> = { type: error.name, message: error.message };
+  // An error code (a system error name such as ECONNREFUSED, or a DomainError message key), under a
+  // name the `code` redaction path leaves alone.
+  if (typeof error.code === 'string' && /^[A-Za-z0-9_.]{1,80}$/.test(error.code)) out.errorCode = error.code;
+  out.stack = error.stack;
+  if (error.cause !== undefined && depth < MAX_CAUSE_DEPTH)
+    out.cause = serializeError(error.cause, depth + 1);
+  return out;
+}
+
+/** The logger's options; exported so tests can build a logger with the same rules on their own stream. */
+export const LOGGER_OPTIONS: pino.LoggerOptions = {
   level: process.env.LOG_LEVEL ?? 'info',
   base: { service: 'tema' },
+  serializers: { err: serializeError },
   redact: {
     paths: [
       'password',
@@ -23,4 +74,6 @@ export const logger = pino({
     ],
     censor: '[redacted]',
   },
-});
+};
+
+export const logger = pino(LOGGER_OPTIONS);

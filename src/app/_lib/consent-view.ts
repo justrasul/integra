@@ -2,7 +2,7 @@ import type { DsrSummary, LiveConsents } from '@/modules/access';
 
 // What the consent, privacy, submission and request screens show, decided from the live values only
 // (tema.live_consents, tema.ai_switches(), the request row). Pure, so the rules are unit-tested
-// (tests/consent-view.test.ts) apart from the screens.
+// (tests/consent-screens.test.ts) apart from the screens.
 
 /** Where the re-acceptance screen sends the person afterwards, unless the page that sent them says otherwise. */
 export const AFTER_REACCEPT = '/submit';
@@ -10,6 +10,19 @@ export const AFTER_REACCEPT = '/submit';
 /** The path of the re-acceptance screen, with the page to return to. */
 export function reacceptPath(next: string): string {
   return `/consent?next=${encodeURIComponent(next)}`;
+}
+
+/**
+ * Whether the response period of rights requests is set: only an approved settings version counts. The
+ * draft shipped with the release is "to be approved" (working rule 3), so a value in it sets no due date
+ * (the database ignores it too: tema.data_subject_requests_insert) and the screens keep the "Due date not
+ * set — legal input pending" notice.
+ */
+export function dsrResponsePeriodSet(settings: {
+  status: 'approved' | 'draft';
+  content: { dataSubjectRequests: { responseDays: number | null } };
+}): boolean {
+  return settings.status === 'approved' && settings.content.dataSubjectRequests.responseDays !== null;
 }
 
 /** The AI choice as the submission page and Privacy show it: on only while an AI consent is granted. */

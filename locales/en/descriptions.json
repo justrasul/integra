@@ -55,5 +55,6 @@
   "dsr.dueNotSet": "Shown instead of a due date while the response period for data-subject requests is not set (dataSubjectRequests.responseDays is null, legal input pending). Keep the meaning exact.",
   "dsr.answeredAutomatically": "Status of a withdrawal request: the system enters and answers it in the same step as the withdrawal of consent.",
   "intake.entry.change": "Link to the Privacy page of the person’s cabinet, where the AI choice is changed. Cabinet → Privacy is the menu path.",
-  "office.requests.logged": "Tells protocol office and auditor staff that their reads of this register are recorded (read lane of the audit log)."
+  "office.requests.logged": "Tells protocol office and auditor staff that their reads of this register are recorded (read lane of the audit log).",
+  "errors.dsr.refusal_needs_reason": "Shown when the protocol office tries to refuse a data-subject request before slice 1.3: a refusal must carry a dictionary reason and a reply visible to the person, which are not built yet. The office answers the request instead."
 }

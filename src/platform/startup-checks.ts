@@ -25,11 +25,14 @@ import { holdsFictionalDataOnly } from './deployment';
 //   - the office suite the sandbox converts with is below OFFICE_SUITE_FLOOR, or its version is unknown
 //     (in development, test and demo this is a logged warning: the build container has an older suite
 //     and converts only generated fictional fixtures);
+//   - the consent text version of this build is not the one the database accepts
+//     (tema.current_consent_text_version(): every consent would be refused);
 //   - the consent text is a draft: it still holds a placeholder in square brackets for the lawyers;
 //   - the lawyers have not approved the English consent and AI-notice wording;
 //   - the consent or AI-notice text of an offered locale is not marked human_reviewed (slice 1.2: the
 //     review records of the consent version file);
-//   - retention.audioDays or dataSubjectRequests.responseDays is not set;
+//   - retention.audioDays or dataSubjectRequests.responseDays is not set in approved settings (the
+//     draft shipped with the release does not count);
 //   - the foreign path is on while a task routed to a foreign provider has no accepted eval report for
 //     this build (§G.5);
 //   - any of these facts could not be read.
@@ -46,7 +49,13 @@ export type StartupProcess = 'web' | 'worker';
 
 /** Facts read by the composition root for a start outside development, test and demo. */
 export interface PilotFacts {
+  /** The consent text version this build shows and records (ACCESS_DEFAULTS.consentTextVersion). */
   consentTextVersion: string;
+  /**
+   * The version the database accepts (tema.current_consent_text_version()); null if none is registered.
+   * A difference means every consent is refused (TC001): the build and the migrations are out of step.
+   */
+  databaseConsentTextVersion: string | null;
   /** The consent text still holds a placeholder that waits for the lawyers' wording. */
   consentTextIsDraft: boolean;
   /** The lawyers approved the English consent and AI-notice wording (the version file's legal review). */
@@ -79,6 +88,7 @@ export type StartupCode =
   | 'object_store_not_attested'
   | 'office_suite_below_floor'
   | 'office_suite_unknown'
+  | 'consent_version_mismatch'
   | 'consent_text_draft'
   | 'consent_wording_unapproved'
   | 'consent_text_unreviewed'
@@ -162,6 +172,14 @@ export function evaluateStartup(input: StartupInput): StartupResult {
     if (!p) {
       refuse('pilot_facts_unavailable', 'the consent text, settings and AI switches could not be read');
     } else {
+      if (p.databaseConsentTextVersion !== p.consentTextVersion) {
+        refuse(
+          'consent_version_mismatch',
+          `this build records consent text ${p.consentTextVersion}, the database accepts ${
+            p.databaseConsentTextVersion ?? 'none'
+          }: apply the migrations of this build`,
+        );
+      }
       if (p.consentTextIsDraft) {
         refuse(
           'consent_text_draft',
@@ -181,13 +199,10 @@ export function evaluateStartup(input: StartupInput): StartupResult {
         );
       }
       if (p.retentionAudioDays === null) {
-        refuse('retention_audio_days_unset', 'retention.audioDays is not set in the settings in force');
+        refuse('retention_audio_days_unset', 'retention.audioDays is not set in approved settings');
       }
       if (p.dsrResponseDays === null) {
-        refuse(
-          'dsr_response_days_unset',
-          'dataSubjectRequests.responseDays is not set in the settings in force',
-        );
+        refuse('dsr_response_days_unset', 'dataSubjectRequests.responseDays is not set in approved settings');
       }
       if (p.foreignPathEnabled && p.foreignTasksWithoutEvalGate.length > 0) {
         refuse(

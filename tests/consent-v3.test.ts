@@ -382,7 +382,9 @@ describe('tema.consent_is_current', () => {
     const [aiRow] = await consentIds(authorA.id, 'ai_processing');
     if (!current || !aiRow) throw new Error('no consents');
     expect(await isCurrent(current, authorA.id)).toBe(true);
-    expect(await isCurrent(current, authorA.id, null)).toBe(true);
+    // Without an actor it answers false (review of slice 1.2): the submissions trigger runs with the
+    // author bound as the actor.
+    expect(await isCurrent(current, authorA.id, null)).toBe(false);
     // Without a personal-data consent (an AI row instead, or nothing).
     expect(await isCurrent(aiRow, authorA.id)).toBe(false);
     expect(await isCurrent('00000000-0000-7000-8000-000000000000', authorA.id)).toBe(false);
@@ -524,12 +526,12 @@ describe('data-subject requests', () => {
     expect(updated.numUpdatedRows).toBe(0n);
   });
 
-  it('moves forward only: open → answered | refused, once, by someone other than the requester', async () => {
+  it('moves forward only: open → answered, once, by someone other than the requester', async () => {
     const a = await createDsr(t.app, authorA.actor, { kind: 'objection' });
     const answered = await closeDsr(t.app, office.actor, { id: a.id, outcome: 'answered' });
     expect(answered).toMatchObject({ status: 'answered', answeredBy: office.id });
     expect(answered.answeredAt).not.toBeNull();
-    await expect(closeDsr(t.app, office.actor, { id: a.id, outcome: 'refused' })).rejects.toMatchObject({
+    await expect(closeDsr(t.app, office.actor, { id: a.id, outcome: 'answered' })).rejects.toMatchObject({
       code: 'errors.dsr.already_closed',
     });
     for (const status of ['refused', 'open'] as const) {
@@ -555,8 +557,12 @@ describe('data-subject requests', () => {
         sql`delete from tema.data_subject_requests where id = ${b.id}::uuid`.execute(tx),
       ),
     ).rejects.toMatchObject({ code: 'TD002' });
-    const refused = await closeDsr(t.app, office.actor, { id: b.id, outcome: 'refused' });
-    expect(refused.status).toBe('refused');
+    // No refusal before slice 1.3 (a refusal needs a reason the person sees): the service and the
+    // database refuse it (tests/consent-v3-review.test.ts).
+    await expect(closeDsr(t.app, office.actor, { id: b.id, outcome: 'refused' })).rejects.toMatchObject({
+      code: 'errors.dsr.refusal_needs_reason',
+    });
+    expect((await closeDsr(t.app, office.actor, { id: b.id, outcome: 'answered' })).status).toBe('answered');
     // The protocol office does not answer its own request.
     const own = await createDsr(t.app, office.actor, { kind: 'access' });
     await expect(closeDsr(t.app, office.actor, { id: own.id, outcome: 'answered' })).rejects.toMatchObject({
@@ -636,7 +642,7 @@ describe('audit in the same transaction', () => {
     });
   });
 
-  it('withdrawConsent: the withdrawal, the request and their four entries commit together', async () => {
+  it('withdrawConsent: the withdrawal, the request and their three entries commit together', async () => {
     const p = await person('same-tx-withdraw', [{ role: 'author', companyId: coA }]);
     await grantConsent(t.app, p.actor, { personalData: true, aiProcessing: true, locale: 'en' });
     const rows = async (o: Db) =>

@@ -8,6 +8,13 @@ import { LIST_MAX_LIMIT } from './settings';
 
 const POSITIVE_INT8 = /^[1-9][0-9]{0,17}$/;
 
+/**
+ * Entries about a person's consent and rights requests: read only where the actor reads the rights
+ * register (dsr.read: the protocol office and the auditor), as the register itself. The policy
+ * entries_app_read_rights (migration 20261214140000) is the backstop.
+ */
+const RIGHTS_SUBJECT_TYPES = ['consent', 'data_subject_request'];
+
 export interface ListEntriesOptions {
   /** One company's chain, newest first by seq; omitted: every company the actor may read, newest first. */
   companyId?: string;
@@ -38,7 +45,8 @@ export interface AuditEntrySummary {
 
 /**
  * Entries for the audit screen, without the stored body text. Authorised by the policy module and
- * filtered by row-level security; the view itself is recorded in the reads lane (looking at the log
+ * filtered by row-level security; consent and rights-request entries only where the actor also reads
+ * the rights register (RIGHTS_SUBJECT_TYPES). The view itself is recorded in the reads lane (looking at the log
  * is logged), in the same transaction.
  */
 export async function listEntries(
@@ -64,6 +72,7 @@ export async function listEntries(
   // widen what the log shows (review finding security-01).
   const readable = companyScope(actor, 'audit.read').all;
   if (readable.length === 0) return [];
+  const rightsReadable = companyScope(actor, 'dsr.read').all;
 
   return withActor(db, { userId: actor.userId, requestId: actor.requestId }, async (tx) => {
     let query = tx.selectFrom('audit.entries').select([
@@ -88,6 +97,13 @@ export async function listEntries(
       opts.companyId !== undefined
         ? query.where('company_id', '=', opts.companyId)
         : query.where('company_id', 'in', readable);
+    query = query.where((eb) =>
+      eb.or([
+        eb('subject_type', 'is', null),
+        eb('subject_type', 'not in', RIGHTS_SUBJECT_TYPES),
+        ...(rightsReadable.length > 0 ? [eb('company_id', 'in', rightsReadable)] : []),
+      ]),
+    );
     if (opts.beforeSeq !== undefined) query = query.where('seq', '<', opts.beforeSeq);
     if (opts.beforeId !== undefined) query = query.where(sql<boolean>`id < ${opts.beforeId}::bigint`);
     query = opts.companyId !== undefined ? query.orderBy('seq', 'desc') : query.orderBy('id', 'desc');
