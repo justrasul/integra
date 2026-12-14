@@ -31,14 +31,16 @@ export const ACCESS_DEFAULTS = {
   /** Sensitive account changes need a sign-in at most this old, in seconds. */
   sessionFreshAgeSeconds: 10 * 60,
 
-  // Consent (KZ personal-data law; wording in locales/<tag>/messages/auth.json, consent.*).
+  // Consent (KZ personal-data law; wording in locales/<tag>/messages/auth.json, consent.v3.* and ai.*).
   /**
-   * Version of the consent and AI-notice wording a person accepts when joining. A new wording needs
-   * a new version and `pnpm consent:archive` (src/modules/access/consent-text.ts). Version
-   * draft-2026-12-12 had an opt-out box for AI; .2 asks for an explicit choice (review finding
-   * invariants-2).
+   * Version of the consent and AI-notice wording a person accepts when joining or re-accepting. A new
+   * wording needs a new version, `pnpm consent:archive` (src/modules/access/consent-text.ts) and a
+   * migration that registers it in tema.consent_text_versions: the database refuses a consent row
+   * naming any other version. Version draft-2026-12-12 had an opt-out box for AI; .2 asks for an
+   * explicit choice (review finding invariants-2); .3 adds voice, retention, withdrawal and the
+   * cross-border purpose (ADR 0010, amendment of slice 1.2), and a person on an older version re-accepts.
    */
-  consentTextVersion: 'draft-2026-12-12.2',
+  consentTextVersion: 'draft-2026-12-14.3',
 } as const;
 
 /** Engineering limits, not business rules. */

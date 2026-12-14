@@ -40,8 +40,7 @@ export function readOfficeSuiteVersion(): string | null {
  * module.
  */
 export async function readPilotFacts(db: Executor): Promise<PilotFacts> {
-  const { ACCESS_DEFAULTS } = await import('@/modules/access');
-  const { listLocales } = await import('@/modules/i18n');
+  const { consentReviewState } = await import('@/modules/access');
   const settings = await sql<{ audio_days: unknown; dsr_days: unknown }>`
     select tema.setting(s.content, 'retention.audioDays') as audio_days,
            tema.setting(s.content, 'dataSubjectRequests.responseDays') as dsr_days
@@ -52,16 +51,14 @@ export async function readPilotFacts(db: Executor): Promise<PilotFacts> {
   const w = switches.rows[0];
   if (!w) throw new Error('tema.ai_switches() returned no row');
   const days = (v: unknown) => (typeof v === 'number' ? v : null);
-  const version = ACCESS_DEFAULTS.consentTextVersion;
+  // The review records of the consent version in force (src/modules/access/consent-versions/): a text
+  // with a placeholder, wording the lawyers have not approved, or a locale not human_reviewed refuses.
+  const review = consentReviewState();
   return {
-    consentTextVersion: version,
-    // Every consent version so far is a draft that waits for the lawyers' wording (`consent.legalDraft`).
-    consentTextIsDraft: version.startsWith('draft-'),
-    // The per-locale "human-reviewed" mark arrives with consent v3 (slice 1.2); until then no offered
-    // locale is marked, so every one counts as unreviewed.
-    unreviewedConsentLocales: listLocales()
-      .filter((l) => l.status !== 'pseudo')
-      .map((l) => l.tag),
+    consentTextVersion: review.version,
+    consentTextIsDraft: review.placeholders.length > 0,
+    consentWordingApproved: review.wordingApproved,
+    unreviewedConsentLocales: review.unreviewedLocales,
     retentionAudioDays: days(s?.audio_days),
     dsrResponseDays: days(s?.dsr_days),
     foreignPathEnabled: w.foreign_enabled,

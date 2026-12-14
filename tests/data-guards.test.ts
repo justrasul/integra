@@ -2,6 +2,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadActor } from '../src/modules/access/actor';
 import { endMembership, grantMembership } from '../src/modules/access/memberships';
+import { ACCESS_DEFAULTS } from '../src/modules/access/settings';
 import type { Actor } from '../src/modules/access/types';
 import { dictionaries } from '../src/modules/config';
 import { sql, withActor } from '../src/platform/db';
@@ -187,37 +188,59 @@ describe('history rows (data-ops-09)', () => {
 });
 
 describe('consents (data-ops-10)', () => {
-  it('cannot be back-dated, withdrawn or re-opened by the application role', async () => {
+  // Slice 1.2 (migration 20261214100000) lets the person withdraw through the application role; the
+  // database still writes every time itself, so nothing can be back-dated or re-opened. The full rules
+  // are in tests/consent-v3.test.ts.
+  it('cannot be back-dated, withdrawn by someone else or re-opened', async () => {
     const consent = await t.owner
       .insertInto('tema.consents')
       .values({
         user_id: authorId,
         purpose: 'personal_data',
         granted: true,
-        text_version: 'v1',
+        text_version: ACCESS_DEFAULTS.consentTextVersion,
         locale: 'en',
         channel: 'web',
+        given_at: '1999-01-01T00:00:00Z',
         withdrawn_at: null,
       })
       .returning(['id', 'given_at'])
       .executeTakeFirstOrThrow();
-    await expect(
-      withActor(t.app, { userId: authorId }, (tx) =>
-        sql`update tema.consents set withdrawn_at = '1999-01-01' where id = ${consent.id}::uuid`.execute(tx),
-      ),
-    ).rejects.toMatchObject({ code: '42501' });
+    // given_at is the database's time, whatever the insert said.
+    expect(consent.given_at.getTime()).toBeGreaterThan(Date.parse('2026-01-01'));
     await expect(
       withActor(t.app, { userId: authorId }, (tx) =>
         sql`insert into tema.consents (user_id, purpose, granted, text_version, locale, channel, given_at)
-            values (${authorId}::uuid, 'ai_processing', true, 'v1', 'en', 'web', '1999-01-01')`.execute(tx),
+            values (${authorId}::uuid, 'ai_processing', true, ${ACCESS_DEFAULTS.consentTextVersion}, 'en', 'web',
+                    '1999-01-01')`.execute(tx),
       ),
     ).rejects.toMatchObject({ code: '42501' });
-    // Even the owner cannot record a withdrawal before the consent was given.
+    // Without an actor (even as the owner) a withdrawal is refused; a back-dated one cannot be written.
     await expect(
       sql`update tema.consents set withdrawn_at = given_at - interval '1 day' where id = ${consent.id}::uuid`.execute(
         t.owner,
       ),
-    ).rejects.toMatchObject({ code: '23514' });
+    ).rejects.toMatchObject({ code: 'TC005' });
+    // The person withdraws with a back-dated value: the database writes its own time instead.
+    const withdrawnAt = await withActor(t.app, { userId: authorId }, async (tx) => {
+      await sql`update tema.consents set withdrawn_at = '1999-01-01' where id = ${consent.id}::uuid`.execute(
+        tx,
+      );
+      const { rows } = await sql<{ now: Date }>`select now() as now`.execute(tx);
+      return rows[0]?.now;
+    });
+    const row = await t.owner
+      .selectFrom('tema.consents')
+      .select('withdrawn_at')
+      .where('id', '=', consent.id)
+      .executeTakeFirstOrThrow();
+    expect(row.withdrawn_at?.getTime()).toBe(withdrawnAt?.getTime());
+    // Re-opening is refused.
+    await expect(
+      withActor(t.app, { userId: authorId }, (tx) =>
+        sql`update tema.consents set withdrawn_at = null where id = ${consent.id}::uuid`.execute(tx),
+      ),
+    ).rejects.toMatchObject({ code: 'TC004' });
   });
 });
 

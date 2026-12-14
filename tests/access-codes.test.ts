@@ -11,6 +11,7 @@ import {
   normalizeAccessCode,
 } from '../src/modules/access/code-format';
 import { issueAccessCode, listAccessCodes, revokeAccessCode } from '../src/modules/access/codes';
+import { withdrawConsent } from '../src/modules/access/consent';
 import { ForbiddenError } from '../src/modules/access/policy';
 import {
   JoinValidationError,
@@ -645,13 +646,8 @@ describe('redeeming a code', () => {
     expect(await getOwnConsents(t.app, author)).toEqual({ personalData: true, aiProcessing: false });
     // Nobody else's record leaks in: the office member has no consents of their own.
     expect(await getOwnConsents(t.app, office)).toEqual({ personalData: null, aiProcessing: null });
-    // A later withdrawal reads as not given.
-    await t.owner
-      .updateTable('tema.consents')
-      .set({ withdrawn_at: new Date() })
-      .where('user_id', '=', joined.userId)
-      .where('purpose', '=', 'personal_data')
-      .execute();
+    // A later withdrawal (only the person withdraws, slice 1.2) reads as not given.
+    await withdrawConsent(t.app, author, { purpose: 'personal_data' });
     expect((await getOwnConsents(t.app, author)).personalData).toBe(false);
   });
 

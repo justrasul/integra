@@ -1,0 +1,194 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AUDIT_ACTIONS,
+  AUDIT_BODY_SPECS,
+  type AuditAction,
+  type AuditBody,
+  assertNoPersonalData,
+  type BodiedAction,
+  consentRecordedBody,
+  consentWithdrawnBody,
+  dsrClosedBody,
+  dsrReceivedBody,
+} from '../src/modules/audit';
+import { buildEntryBody } from '../src/modules/audit/append';
+import { READ_VIEWS } from '../src/modules/audit/read-views';
+
+// Audit bodies of the actions Stage 1 adds or now writes from the application (docs/plans/stage-1.md
+// §F.0.1, §F.0.2; unit, runs here). Every builder's body goes through assertNoPersonalData and through
+// the checks appendAudit applies (buildEntryBody), and its key sets equal AUDIT_BODY_SPECS. An action
+// added to the registry after Stage 0 without a builder (decision lane) or a view (read lane) fails.
+// The real audit.append of each action, with the verifier over the chain, is in tests/consent-v3.test.ts.
+
+/** The registry as Stage 0 closed it (commit 97e12a4); written out so that a new action cannot hide. */
+const STAGE_0_ACTIONS = [
+  'auth.signed_in',
+  'auth.sign_in_failed',
+  'auth.signed_out',
+  'auth.two_factor_enabled',
+  'auth.two_factor_disabled',
+  'auth.passkey_added',
+  'auth.passkey_removed',
+  'auth.password_changed',
+  'auth.session_ended',
+  'auth.backup_codes_changed',
+  'auth.passkey_renamed',
+  'access_code.issued',
+  'access_code.redeemed',
+  'access_code.revoked',
+  'access_code.locked',
+  'access_code.attempt_failed',
+  'user.created',
+  'user.locale_changed',
+  'user.blocked',
+  'membership.granted',
+  'membership.ended',
+  'consent.recorded',
+  'consent.withdrawn',
+  'dictionary.created',
+  'dictionary.updated',
+  'dictionary.deactivated',
+  'dictionary.reactivated',
+  'config.proposed',
+  'config.approved',
+  'audit.chain_verified',
+  'audit.checkpoint_created',
+  'audit.log_viewed',
+  'system.seeded',
+];
+
+const ID = '01938a6e-7a1b-7c2d-8e3f-405162738495';
+const USER = '01938a6e-7a1b-7c2d-8e3f-4051627384aa';
+const COMPANY = '01938a6e-7a1b-7c2d-8e3f-4051627384bb';
+const AT = new Date('2026-12-14T09:30:00.000Z');
+
+/** One body per builder and per variant the builder can produce. */
+const BODIES: AuditBody[] = [
+  ...(['personal_data', 'ai_processing', 'cross_border_transfer'] as const).flatMap((purpose) =>
+    [true, false].map((granted) =>
+      consentRecordedBody({
+        consentId: ID,
+        userId: USER,
+        purpose,
+        granted,
+        textVersion: 'draft-2026-12-14.3',
+        channel: 'web',
+      }),
+    ),
+  ),
+  consentWithdrawnBody({
+    consentId: ID,
+    userId: USER,
+    purpose: 'ai_processing',
+    textVersion: 'draft-2026-12-14.3',
+    withdrawnAt: AT,
+  }),
+  ...(['withdrawal', 'access', 'objection', 'explanation'] as const).flatMap((kind) => [
+    dsrReceivedBody({ requestId: ID, kind, dueAt: null }),
+    dsrReceivedBody({ requestId: ID, kind, dueAt: AT }),
+    dsrClosedBody({ requestId: ID, kind, outcome: 'answered', before: 'open', dueAt: AT }),
+    dsrClosedBody({ requestId: ID, kind, outcome: 'refused', before: 'open', dueAt: null }),
+  ]),
+];
+
+describe('audit bodies (§F.0.1)', () => {
+  it('has a builder for every decision action added after Stage 0, and a view for every read action', () => {
+    const added = (Object.keys(AUDIT_ACTIONS) as AuditAction[]).filter((a) => !STAGE_0_ACTIONS.includes(a));
+    expect(added.length).toBeGreaterThan(0);
+    for (const action of added) {
+      if (AUDIT_ACTIONS[action].lane === 'decision')
+        expect(Object.keys(AUDIT_BODY_SPECS), action).toContain(action);
+      else expect(Object.keys(READ_VIEWS), action).toContain(action);
+    }
+    for (const action of Object.keys(AUDIT_BODY_SPECS)) {
+      expect(AUDIT_ACTIONS[action as AuditAction]?.lane, action).toBe('decision');
+    }
+    for (const action of Object.keys(READ_VIEWS)) {
+      expect(AUDIT_ACTIONS[action as AuditAction]?.lane, action).toBe('read');
+    }
+  });
+
+  it('builds a body for every action with a spec', () => {
+    const built = new Set(BODIES.map((b) => b.action));
+    expect([...built].sort()).toEqual(Object.keys(AUDIT_BODY_SPECS).sort());
+  });
+
+  it.each(BODIES.map((b, i) => [`${b.action} #${i}`, b] as const))(
+    '%s: keys equal the spec',
+    (_name, body) => {
+      const spec = AUDIT_BODY_SPECS[body.action as BodiedAction];
+      expect(body.subject.type).toBe(spec.subjectType);
+      expect(Object.keys(body.after).sort()).toEqual([...spec.after].sort());
+      if (spec.before.length === 0) expect(body.before).toBeNull();
+      else expect(Object.keys(body.before ?? {}).sort()).toEqual([...spec.before].sort());
+    },
+  );
+
+  it.each(BODIES.map((b, i) => [`${b.action} #${i}`, b] as const))(
+    '%s: passes the personal-data guard and the appendAudit checks',
+    (_name, body) => {
+      expect(() => assertNoPersonalData(body.before, 'before')).not.toThrow();
+      expect(() => assertNoPersonalData(body.after, 'after')).not.toThrow();
+      for (const role of [null, 'protocol_office'] as const) {
+        const text = buildEntryBody({
+          companyId: COMPANY,
+          actor: { id: USER, role },
+          requestId: 'req-audit-bodies',
+          ...body,
+        });
+        const parsed = JSON.parse(text) as Record<string, unknown>;
+        // The entry format does not change: exactly the ten body keys (§F.0.1).
+        expect(Object.keys(parsed).sort()).toEqual(
+          [
+            'action',
+            'actor_id',
+            'actor_role',
+            'after',
+            'before',
+            'company_id',
+            'request_id',
+            'subject_id',
+            'subject_type',
+            'v',
+          ].sort(),
+        );
+        expect(parsed.v).toBe(AUDIT_ACTIONS[body.action].version);
+      }
+      // The system actor (the withdrawal request answered at once) passes too.
+      expect(() =>
+        buildEntryBody({ companyId: COMPANY, actor: { id: null, role: 'system' }, ...body }),
+      ).not.toThrow();
+    },
+  );
+
+  it('carries values, never text: IDs, enum codes, booleans and timestamps', () => {
+    for (const body of BODIES) {
+      for (const value of [...Object.values(body.after), ...Object.values(body.before ?? {})]) {
+        const ok =
+          value === null ||
+          typeof value === 'boolean' ||
+          (typeof value === 'string' && /^[a-z0-9_.:-]+$|^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/i.test(value));
+        expect(ok, `${body.action}: ${String(value)}`).toBe(true);
+      }
+    }
+    expect(
+      dsrReceivedBody({ requestId: ID, kind: 'access', dueAt: '2026-12-24T09:30:00+05:00' }).after.due_at,
+    ).toBe('2026-12-24T04:30:00.000Z');
+  });
+
+  it('records a received request as open and a closed one as the outcome, from open', () => {
+    expect(dsrReceivedBody({ requestId: ID, kind: 'withdrawal', dueAt: null }).after.status).toBe('open');
+    const refused = dsrClosedBody({
+      requestId: ID,
+      kind: 'access',
+      outcome: 'refused',
+      before: 'open',
+      dueAt: null,
+    });
+    expect(refused).toMatchObject({
+      action: 'dsr.refused',
+      before: { status: 'open' },
+      after: { status: 'refused' },
+    });
+  });
+});

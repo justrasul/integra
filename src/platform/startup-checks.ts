@@ -25,8 +25,10 @@ import { holdsFictionalDataOnly } from './deployment';
 //   - the office suite the sandbox converts with is below OFFICE_SUITE_FLOOR, or its version is unknown
 //     (in development, test and demo this is a logged warning: the build container has an older suite
 //     and converts only generated fictional fixtures);
-//   - the consent text is a draft (it still carries the placeholder for the lawyers' wording);
-//   - the consent or AI-notice text of an offered locale is not marked human-reviewed;
+//   - the consent text is a draft: it still holds a placeholder in square brackets for the lawyers;
+//   - the lawyers have not approved the English consent and AI-notice wording;
+//   - the consent or AI-notice text of an offered locale is not marked human_reviewed (slice 1.2: the
+//     review records of the consent version file);
 //   - retention.audioDays or dataSubjectRequests.responseDays is not set;
 //   - the foreign path is on while a task routed to a foreign provider has no accepted eval report for
 //     this build (§G.5);
@@ -45,8 +47,10 @@ export type StartupProcess = 'web' | 'worker';
 /** Facts read by the composition root for a start outside development, test and demo. */
 export interface PilotFacts {
   consentTextVersion: string;
-  /** The consent text still carries the placeholder that waits for the lawyers' wording. */
+  /** The consent text still holds a placeholder that waits for the lawyers' wording. */
   consentTextIsDraft: boolean;
+  /** The lawyers approved the English consent and AI-notice wording (the version file's legal review). */
+  consentWordingApproved: boolean;
   /** Offered locales whose consent and AI-notice text is not marked human-reviewed. */
   unreviewedConsentLocales: readonly string[];
   retentionAudioDays: number | null;
@@ -76,6 +80,7 @@ export type StartupCode =
   | 'office_suite_below_floor'
   | 'office_suite_unknown'
   | 'consent_text_draft'
+  | 'consent_wording_unapproved'
   | 'consent_text_unreviewed'
   | 'retention_audio_days_unset'
   | 'dsr_response_days_unset'
@@ -160,7 +165,13 @@ export function evaluateStartup(input: StartupInput): StartupResult {
       if (p.consentTextIsDraft) {
         refuse(
           'consent_text_draft',
-          `consent text ${p.consentTextVersion} is a draft: it still waits for the lawyers' wording`,
+          `consent text ${p.consentTextVersion} is a draft: it still holds placeholders for the lawyers' wording`,
+        );
+      }
+      if (!p.consentWordingApproved) {
+        refuse(
+          'consent_wording_unapproved',
+          `the lawyers have not approved the wording of consent text ${p.consentTextVersion}`,
         );
       }
       if (p.unreviewedConsentLocales.length > 0) {

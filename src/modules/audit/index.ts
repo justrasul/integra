@@ -2,6 +2,16 @@
 
 export { AUDIT_ACTIONS, type AuditAction, type AuditActionSpec, isAuditAction } from './actions';
 export { type AppendAuditInput, type AppendedEntry, type AuditActorRole, appendAudit } from './append';
+export {
+  AUDIT_BODY_SPECS,
+  type AuditBody,
+  type AuditBodySpec,
+  type BodiedAction,
+  consentRecordedBody,
+  consentWithdrawnBody,
+  dsrClosedBody,
+  dsrReceivedBody,
+} from './bodies';
 export { CanonicalJsonError, canonicalize, type JsonValue } from './canonical';
 export {
   type Checkpoint,
@@ -12,6 +22,14 @@ export {
 export { AuditInputError, assertNoPersonalData } from './guard';
 export { SHORT_CODE_BITS, shortCode } from './hashing';
 export { type AuditEntrySummary, type ListEntriesOptions, listEntries } from './queries';
+export {
+  READ_VIEWS,
+  type ReadReach,
+  type ReadSubject,
+  type ReadView,
+  type ReadViewSpec,
+  recordView,
+} from './read-views';
 export { type RecordReadInput, recordRead, type SealedReadBatch, sealPendingReadBatches } from './reads';
 export { type VerifyNowOptions, type VerifyNowResult, verifyNow } from './verify';
 export {

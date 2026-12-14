@@ -38,6 +38,14 @@ export const AUDIT_ACTIONS = {
   'membership.ended': { version: 1, lane: 'decision' },
   'consent.recorded': { version: 1, lane: 'decision' },
   'consent.withdrawn': { version: 1, lane: 'decision' },
+  // Data-subject requests (subject: data_subject_request; body fields in bodies.ts, plan §F.0.1). The
+  // two read-lane labels name views in read-views.ts (§F.0.2); the read events themselves carry
+  // subject_type and scope, not the label.
+  'dsr.received': { version: 1, lane: 'decision' },
+  'dsr.answered': { version: 1, lane: 'decision' },
+  'dsr.refused': { version: 1, lane: 'decision' },
+  'dsr.register_viewed': { version: 1, lane: 'read' },
+  'dsr.viewed': { version: 1, lane: 'read' },
 
   // Dictionaries (subject_type = dictionary kind: company, business_line, department, stage, sla,
   // rejection_reason)

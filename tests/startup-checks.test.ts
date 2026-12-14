@@ -1,4 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { consentDraftNotices, consentReviewState } from '../src/modules/access/consent-review';
+import {
+  consentTextVersion,
+  parseConsentTextVersion,
+  reviewStateOf,
+} from '../src/modules/access/consent-text';
+import { ACCESS_DEFAULTS } from '../src/modules/access/settings';
 import { resetEnvForTests } from '../src/platform/env';
 import { logger } from '../src/platform/logger';
 import {
@@ -30,6 +37,7 @@ const REAL_ADAPTERS = {
 const READY: PilotFacts = {
   consentTextVersion: 'v3',
   consentTextIsDraft: false,
+  consentWordingApproved: true,
   unreviewedConsentLocales: [],
   retentionAudioDays: 30,
   dsrResponseDays: 10,
@@ -100,9 +108,92 @@ describe('production start-up', () => {
     expect(codes(production({ process: 'web', officeSuiteVersion: undefined }))).toEqual([]);
   });
 
-  it('refuses a draft consent text and unreviewed locales', () => {
+  it('refuses a draft consent text, unapproved wording and unreviewed locales', () => {
     expect(codes(production({}, { consentTextIsDraft: true }))).toEqual(['consent_text_draft']);
+    expect(codes(production({}, { consentWordingApproved: false }))).toEqual(['consent_wording_unapproved']);
     expect(codes(production({}, { unreviewedConsentLocales: ['kk'] }))).toEqual(['consent_text_unreviewed']);
+  });
+
+  it('refuses production with a machine_draft locale or unapproved wording in the version file (slice 1.2)', () => {
+    const entry = consentTextVersion('test-1', {
+      en: { 'consent.v3.title': 'Consent' },
+      ru: { 'consent.v3.title': 'Согласие' },
+    });
+    const reviewed = {
+      status: 'human_reviewed' as const,
+      reviewerRole: 'native-speaker reviewer',
+      date: '2026-12-14',
+    };
+    const facts = (e: typeof entry): Partial<PilotFacts> => {
+      const state = reviewStateOf(e, ['en', 'ru']);
+      return {
+        consentTextIsDraft: state.placeholders.length > 0,
+        consentWordingApproved: state.wordingApproved,
+        unreviewedConsentLocales: state.unreviewedLocales,
+      };
+    };
+    // A fresh file: every locale machine_draft, legal review pending.
+    expect(codes(production({}, facts(entry)))).toEqual([
+      'consent_wording_unapproved',
+      'consent_text_unreviewed',
+    ]);
+    // Approved wording, Russian still machine_draft.
+    const partly = parseConsentTextVersion({
+      ...entry,
+      review: {
+        legal: { status: 'approved', reviewerRole: 'holding lawyer', date: '2026-12-14' },
+        locales: {
+          en: { consent: reviewed, aiNotice: reviewed },
+          ru: { consent: reviewed, aiNotice: { status: 'machine_draft', reviewerRole: null, date: null } },
+        },
+      },
+    });
+    expect(codes(production({}, facts(partly)))).toEqual(['consent_text_unreviewed']);
+    expect(reviewStateOf(partly, ['en', 'ru']).unreviewedLocales).toEqual(['ru']);
+    // Everything reviewed and approved: passes.
+    const done = parseConsentTextVersion({
+      ...partly,
+      review: {
+        ...partly.review,
+        locales: {
+          en: { consent: reviewed, aiNotice: reviewed },
+          ru: { consent: reviewed, aiNotice: reviewed },
+        },
+      },
+    });
+    expect(codes(production({}, facts(done)))).toEqual([]);
+    // A file without review records (versions before 3) counts as unreviewed and unapproved.
+    const { review: _review, ...old } = done;
+    expect(reviewStateOf(old, ['en']).wordingApproved).toBe(false);
+    expect(reviewStateOf(old, ['en']).unreviewedLocales).toEqual(['en']);
+    // A human_reviewed record must name the role and the date.
+    expect(() =>
+      parseConsentTextVersion({
+        ...done,
+        review: { ...done.review, legal: { status: 'approved', reviewerRole: null, date: null } },
+      }),
+    ).toThrow();
+  });
+
+  it('development, test and demo pass and expose the draft state for the banners instead', () => {
+    for (const deployment of ['development', 'test', 'demo'] as const) {
+      const input = {
+        process: 'web' as const,
+        deployment,
+        env: {},
+        pilot: { ...READY, consentWordingApproved: false },
+      };
+      expect(codes(input)).toEqual([]);
+    }
+    // The build's own version file: draft wording everywhere, draft translation in Russian and Kazakh.
+    expect(consentDraftNotices('en')).toEqual(['consent.draftWording']);
+    expect(consentDraftNotices('ru')).toEqual(['consent.draftWording', 'consent.draftTranslation']);
+    expect(consentDraftNotices('kk')).toEqual(['consent.draftWording', 'consent.draftTranslation']);
+    expect(consentDraftNotices('en-XA')).toEqual(['consent.draftWording', 'consent.draftTranslation']);
+    const state = consentReviewState();
+    expect(state.version).toBe(ACCESS_DEFAULTS.consentTextVersion);
+    expect(state.wordingApproved).toBe(false);
+    expect(state.placeholders.length).toBeGreaterThan(0);
   });
 
   it('refuses unset retention.audioDays and dataSubjectRequests.responseDays', () => {
@@ -220,7 +311,8 @@ describe('with the database (runs here)', () => {
   it('reads the pilot facts of a fresh database: every Stage 1 blocker is still open', async () => {
     const facts = await readPilotFacts(t.app);
     expect(facts.consentTextIsDraft).toBe(true);
-    expect(facts.unreviewedConsentLocales.length).toBeGreaterThan(0);
+    expect(facts.consentWordingApproved).toBe(false);
+    expect(facts.unreviewedConsentLocales).toEqual(['en', 'kk', 'ru']);
     expect(facts.retentionAudioDays).toBeNull();
     expect(facts.dsrResponseDays).toBeNull();
     expect(facts.foreignPathEnabled).toBe(false);
@@ -241,6 +333,7 @@ describe('with the database (runs here)', () => {
       checks: [
         'office_suite_unknown',
         'consent_text_draft',
+        'consent_wording_unapproved',
         'consent_text_unreviewed',
         'retention_audio_days_unset',
         'dsr_response_days_unset',

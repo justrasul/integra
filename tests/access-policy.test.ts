@@ -73,6 +73,8 @@ const EXPECTED: Record<Action, readonly RoleCode[]> = {
   'user.read': ['top_executive', 'curator', 'protocol_office', 'auditor'],
   'membership.grant': ['protocol_office'],
   'membership.end': ['protocol_office'],
+  'dsr.read': ['protocol_office', 'auditor'],
+  'dsr.handle': ['protocol_office'],
 };
 
 /** Curators act only on records they created for these actions. */

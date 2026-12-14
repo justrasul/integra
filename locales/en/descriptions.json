@@ -36,5 +36,19 @@
   "office.retention.keptUntilSet": "Value of a retention row when the lawyers have not set a period: nothing is deleted yet.",
   "office.calendar.weekday": "ISO weekday number to its name: 1 is Monday, 7 is Sunday. Used in a comma-separated list.",
   "office.calendar.sourceFictional": "The demo and test calendars use made-up dates. Must say clearly that this is not the official calendar.",
-  "office.calendar.sourceOfficial": "{date} is the date someone last checked the official source."
+  "office.calendar.sourceOfficial": "{date} is the date someone last checked the official source.",
+  "auth.consent.v3.title": "LEGAL PLACEHOLDER. Heading of the consent text (wording v3). Final wording comes from the holding's lawyers.",
+  "auth.consent.v3.personalData": "LEGAL PLACEHOLDER. Consent to personal-data processing: purpose, data categories (voice recordings included), storage in Kazakhstan, the operator. Text in [square brackets] is a placeholder the lawyers fill in; keep the brackets in translations.",
+  "auth.consent.v3.voice": "LEGAL PLACEHOLDER. How voice recordings are handled: encrypted, stored separately, used only for speech-to-text, no voice identification. The meaning must stay exact.",
+  "auth.consent.v3.retention": "LEGAL PLACEHOLDER. Retention periods. The periods in [square brackets] are not set yet (legal input pending); keep the brackets in translations.",
+  "auth.consent.v3.withdrawal": "LEGAL PLACEHOLDER. How to withdraw the consent or turn AI review off, and the other rights (copy, objection, explanation). Cabinet → Privacy is the menu path. The sentence in [square brackets] is a placeholder.",
+  "auth.consent.v3.crossBorder": "LEGAL PLACEHOLDER. Cross-border transfer consent, shown only when the foreign model path is on (never in Stage 1 so far). Provider, country and purpose in [square brackets] are placeholders.",
+  "auth.ai.notice.title": "LEGAL PLACEHOLDER. Heading of the AI notice on the consent screen.",
+  "auth.ai.notice.body": "LEGAL PLACEHOLDER. Notice that AI is used. Must keep: the score is advisory, a person decides, AI assesses the proposal and never the person.",
+  "auth.ai.notice.rights": "LEGAL PLACEHOLDER. The right to an explanation of the AI assessment and to object to it. Cabinet → Privacy is the menu path.",
+  "auth.ai.choice.withAi": "LEGAL PLACEHOLDER. One of two radio options, neither preselected: the person consents to AI reading the topic first. Only this option is recorded as a granted AI consent; the meaning must stay exact.",
+  "auth.ai.choice.noAi": "LEGAL PLACEHOLDER. The other radio option: review without AI (the right to refuse AI processing). The meaning must stay exact.",
+  "auth.ai.choice.noAiNote": "LEGAL PLACEHOLDER. What \"without AI\" means: no model task at all, speech recognition included, so the person types; staff read the files. The meaning must stay exact.",
+  "auth.consent.draftWording": "Banner under the consent text and the AI notice while the lawyers have not approved the wording (every deployment except production, which refuses to start).",
+  "auth.consent.draftTranslation": "Banner under the consent text and the AI notice in a locale whose legal texts no native reviewer has signed off yet."
 }

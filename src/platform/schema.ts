@@ -96,16 +96,49 @@ export interface MembershipsTable {
   created_at: CreatedAt;
 }
 
+export type ConsentPurpose = 'personal_data' | 'ai_processing' | 'cross_border_transfer';
+
 export interface ConsentsTable {
   id: Generated<string>;
   user_id: string;
-  purpose: 'personal_data' | 'ai_processing';
+  purpose: ConsentPurpose;
   granted: boolean;
+  /** Must be tema.current_consent_text_version() on insert (tema.consents_guard). */
   text_version: string;
   locale: string;
   channel: 'web' | 'whatsapp' | 'email' | 'telegram';
+  /** The database's time: tema.consents_guard overwrites any value. */
   given_at: Defaulted<Timestamp>;
+  /** Set once by the person (tema.consents_withdraw_only); the trigger writes now(). */
   withdrawn_at: Timestamp | null;
+}
+
+/** Insert-only register of consent wordings (20261214100000_consent_v3.sql). */
+export interface ConsentTextVersionsTable {
+  version: string;
+  ordinal: number;
+  sha256: string;
+  registered_at: Defaulted<Timestamp>;
+}
+
+export type DsrKind = 'withdrawal' | 'access' | 'objection' | 'explanation';
+export type DsrStatus = 'open' | 'answered' | 'refused';
+
+/** Register of data-subject requests (20261214110000_data_subject_requests.sql). */
+export interface DataSubjectRequestsTable {
+  id: Generated<string>;
+  user_id: string;
+  /** Set by the insert trigger (tema.self_chain_company); never written by the application. */
+  company_id: ColumnType<string, never, never>;
+  kind: DsrKind;
+  /** For kind withdrawal only. */
+  consent_id: string | null;
+  /** Insert: set by the trigger. Update: open -> answered | refused only. */
+  status: ColumnType<DsrStatus, never, 'answered' | 'refused'>;
+  received_at: ColumnType<Date, never, never>;
+  due_at: ColumnType<Date | null, never, never>;
+  answered_at: ColumnType<Date | null, never, never>;
+  answered_by: ColumnType<string | null, never, never>;
 }
 
 export interface AccessCodesTable {
@@ -283,6 +316,8 @@ export interface Database {
   'tema.departments': DepartmentsTable;
   'tema.memberships': MembershipsTable;
   'tema.consents': ConsentsTable;
+  'tema.consent_text_versions': ConsentTextVersionsTable;
+  'tema.data_subject_requests': DataSubjectRequestsTable;
   'tema.access_codes': AccessCodesTable;
   'tema.access_code_redemptions': AccessCodeRedemptionsTable;
   'tema.config_versions': ConfigVersionsTable;

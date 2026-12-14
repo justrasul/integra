@@ -41,6 +41,8 @@ export const ROLE_ACTIONS = [
   'user.read',
   'membership.grant',
   'membership.end',
+  'dsr.read',
+  'dsr.handle',
 ] as const;
 
 export type RoleAction = (typeof ROLE_ACTIONS)[number];
@@ -90,6 +92,11 @@ const MATRIX: Readonly<Record<RoleAction, readonly RoleCode[]>> = deepFreeze({
   'user.read': ['protocol_office', 'auditor', 'top_executive', 'curator'],
   'membership.grant': ['protocol_office'],
   'membership.end': ['protocol_office'],
+  // The register of data-subject requests (§C.2; slice 1.2): read by the protocol office and the
+  // auditor, answered or refused by the protocol office, in their company scope. RLS twin:
+  // data_subject_requests_app_read and _app_update (20261214110000_data_subject_requests.sql).
+  'dsr.read': ['protocol_office', 'auditor'],
+  'dsr.handle': ['protocol_office'],
 });
 
 /** Actions where a curator may act only on records they created (resource.ownerId). */

@@ -83,6 +83,8 @@ const SQLSTATE_ERRORS: Record<string, string> = {
   TA005: 'errors.access.code_locked',
   TA006: 'errors.access.email_unavailable',
   TA007: 'errors.access.consent_required',
+  // tema.consents_guard: the build's consent version is not the one the database has as current.
+  TC001: 'errors.consent.version_outdated',
 };
 
 const email = z.email().max(320);

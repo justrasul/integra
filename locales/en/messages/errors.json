@@ -52,5 +52,17 @@
     "own_membership": "You cannot grant or end your own roles. Ask another member of the protocol office.",
     "membership_already_ended": "This role has already ended.",
     "membership_exists": "This person already has this role here. End the current one first if it needs to change."
+  },
+  "consent": {
+    "reacceptance_incomplete": "The consent wording has changed. Give your consent to the processing of personal data and choose review with or without AI.",
+    "personal_data_required": "First give your consent to the processing of your personal data.",
+    "withdraw_instead": "AI review is on. To turn it off, withdraw your AI consent in Privacy.",
+    "cross_border_unavailable": "Transfer abroad is not offered: nothing is sent abroad.",
+    "version_outdated": "The consent wording has changed. Reload the page and read the current text.",
+    "nothing_to_withdraw": "There is no consent to withdraw."
+  },
+  "dsr": {
+    "already_closed": "This request has already been answered or refused.",
+    "own_request": "You cannot answer your own request. Another member of the protocol office answers it."
   }
 }

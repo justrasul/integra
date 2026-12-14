@@ -18,7 +18,12 @@ afterAll(async () => {
 });
 
 /** Table-level privileges of tema_worker in every schema but the catalogs. */
-const EXPECTED_TABLE_PRIVILEGES = ['tema.companies SELECT', 'tema.stages SELECT'];
+const EXPECTED_TABLE_PRIVILEGES = [
+  'tema.companies SELECT',
+  // Slice 1.2 (migration 20261214100000): the registry of consent text versions, no person in it.
+  'tema.consent_text_versions SELECT',
+  'tema.stages SELECT',
+];
 /** The reference columns without person IDs (default_curator_id, head_user_id; migration 20261213180000). */
 const REFERENCE_COLUMNS = [
   'active',
@@ -45,12 +50,15 @@ const EXPECTED_FUNCTIONS = [
   'tema.actor_id',
   'tema.ai_switches',
   'tema.ai_task_codes',
+  // Slice 1.2 (migration 20261214100000, §E.1): the live consent state of a person, for every model task.
+  'tema.current_consent_text_version',
   'tema.effective_settings',
   'tema.foreign_path_gate_open',
   'tema.holding_id',
   'tema.is_i18n_name',
   'tema.job_payload_valid',
   'tema.job_singleton_key_valid',
+  'tema.live_consents',
   'tema.setting',
   'tema.setting_keys',
 ];
@@ -161,6 +169,7 @@ describe('tema_worker', () => {
     expect(policies.rows.map((r) => r.p)).toEqual([
       'business_lines business_lines_worker_read SELECT',
       'companies companies_worker_read SELECT',
+      'consent_text_versions consent_text_versions_worker_read SELECT',
       'departments departments_worker_read SELECT',
       'job_outbox job_outbox_worker_insert INSERT',
       'stages stages_worker_read SELECT',
@@ -176,6 +185,7 @@ describe('tema_worker', () => {
       'tema.memberships',
       'tema.roles',
       'tema.consents',
+      'tema.data_subject_requests',
       'tema.access_codes',
       'tema.access_code_redemptions',
       'tema.auth_accounts',

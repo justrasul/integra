@@ -15,6 +15,11 @@
 //   - issueAccessCode / listAccessCodes / revokeAccessCode, grantMembership / endMembership,
 //     setUserLocale: each authorises, writes and logs in one transaction.
 //   - getOwnConsents: the signed-in person's recorded consent choices (own rows only).
+//   - Consent v3 (slice 1.2): liveConsents / needsReacceptance (the re-acceptance gate before the
+//     submission form), grantConsent / withdrawConsent (Cabinet → Privacy, the re-acceptance screen),
+//     consentDraftNotices(locale) for the draft banners, consentReviewState() for start-up.
+//   - Rights register (slice 1.2): createDsr / listOwnDsr (the person), listDsrRegister / getDsr /
+//     answerDsr / refuseDsr (protocol office; the auditor reads), dsrRegisterCompanies(actor).
 
 export {
   AccessDeniedError,
@@ -61,6 +66,44 @@ export {
   listAccessCodes,
   revokeAccessCode,
 } from './codes';
+export {
+  type AiProcessingState,
+  type GrantConsentInput,
+  grantConsent,
+  type LiveConsents,
+  liveConsents,
+  needsReacceptance,
+  type WithdrawConsentResult,
+  withdrawConsent,
+} from './consent';
+export {
+  type ConsentDraftNotice,
+  consentDraftNotices,
+  consentReviewState,
+  currentConsentText,
+} from './consent-review';
+export {
+  CONSENT_TEXT_CONDITIONS,
+  CONSENT_TEXT_KEYS,
+  type ConsentReviewState,
+  type ConsentTextKey,
+  consentTextGroup,
+} from './consent-text';
+export {
+  answerDsr,
+  closeDsr,
+  createDsr,
+  DSR_LIST_MAX_LIMIT,
+  type DsrSummary,
+  dsrRegisterCompanies,
+  FILED_DSR_KINDS,
+  type FiledDsrKind,
+  getDsr,
+  type ListDsrRegisterOptions,
+  listDsrRegister,
+  listOwnDsr,
+  refuseDsr,
+} from './dsr';
 export { endMembership, type GrantMembershipInput, grantMembership } from './memberships';
 export {
   ACTIONS,

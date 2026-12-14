@@ -183,7 +183,7 @@ enforces today is in §7, "Database invariants enforced in Stage 0".
 - Retention: how long are audio, files and personal data of rejected topics kept? Needs legal input.
 - Reporting currency for cross-company analytics (KZT or USD)? Draft: KZT with USD toggle.
 
-## 7. Physical schema (as migrated: Stage 0 and slice 1.1)
+## 7. Physical schema (as migrated: Stage 0, slices 1.1 and 1.2)
 
 Source of truth: `db/migrations/` (dbmate, forward-only; a down section fails on purpose). This section
 is checked against the migrated database by `tests/data-model-doc.test.ts`: every table in the `tema`
@@ -203,7 +203,7 @@ and `audit` schemas must be named here, and every one of them has row-level secu
 | `tema_app` | Web application; the worker's application handle (the audit jobs) | Reads and writes business tables under row-level security; appends to the audit log only through functions, and without an actor only its registered audit-job actions (`audit.writer_actions`); reads the migration versions (health route); enqueues jobs in `tema.job_outbox` (insert only). Nothing in schema `pgboss` |
 | `tema_auth` | The authentication library | Its own `auth_*` tables and `tema.users`; nothing else |
 | `tema_auditor` | Verifier, auditor screens | Reads `audit.*`, the dictionaries and their history, configuration, memberships, access codes (without `code_hash`) and redemptions; writes nothing |
-| `tema_worker` | The worker's pipeline handle (`DATABASE_WORKER_URL`): every pipeline handler, never the audit jobs | Reads the reference data (companies, stages, and business lines and departments without `default_curator_id` and `head_user_id`); enqueues jobs in `tema.job_outbox` (insert only); reads settings only through `tema.effective_settings`, `tema.setting` and `tema.ai_switches`; appends to the log only through `audit.append`, only as the system and only actions registered for it in `audit.writer_actions`. Nothing in schema `pgboss`, no people, sign-in data, consents or settings tables. Later slices add one policy per table they create (`docs/plans/stage-1.md` §E.1) |
+| `tema_worker` | The worker's pipeline handle (`DATABASE_WORKER_URL`): every pipeline handler, never the audit jobs | Reads the reference data (companies, stages, and business lines and departments without `default_curator_id` and `head_user_id`) and the consent text versions; reads a person's live consent state only through `tema.live_consents` (slice 1.2); enqueues jobs in `tema.job_outbox` (insert only); reads settings only through `tema.effective_settings`, `tema.setting` and `tema.ai_switches`; appends to the log only through `audit.append`, only as the system and only actions registered for it in `audit.writer_actions`. Nothing in schema `pgboss`, no people, sign-in data, consents or settings tables. Later slices add one policy per table they create (`docs/plans/stage-1.md` §E.1) |
 | `tema_queue` | The worker's queue handle (`DATABASE_QUEUE_URL`): pg-boss and the outbox dispatcher, nothing else | Owns what pg-boss creates in schema `pgboss` (`USAGE`, `CREATE`); reads `tema.job_outbox` and sets `dispatched_at`. No business table, no people, no settings, no audit function. The web process holds no credential for it |
 
 All six roles are created by `db/bootstrap.sql` (`pnpm db:bootstrap`) as `NOSUPERUSER NOBYPASSRLS`; only
@@ -233,6 +233,8 @@ start without their URLs. The migrations that build the schema, in order:
 | `20261213160000_queue_role` | The sixth role `tema_queue`; schema `pgboss` dropped and created again for it; outbox read and dispatch moved from `tema_app` to `tema_queue` |
 | `20261213170000_foreign_path_gate` | `tema.foreign_path_gate_open()` (false until slice 1.7); `tema.ai_switches()` reports the foreign path on only when that gate is open |
 | `20261213180000_worker_reference_columns` | `tema_worker` reads business lines and departments by column, without `default_curator_id` and `head_user_id` |
+| `20261214100000_consent_v3` | Slice 1.2: purpose `cross_border_transfer`; `tema.consent_text_versions` with the three archived wordings; `consents_guard` (current version only, cross-border only while the foreign path is on, the database's times); `consents_withdraw_only` (the person withdraws once, through the application); `tema.live_consents`, `tema.consent_is_current`, `tema.current_consent_text_version`, `tema.self_chain_company` |
+| `20261214110000_data_subject_requests` | Slice 1.2: `tema.data_subject_requests`, the rights register, with its insert and forward-only triggers and policies |
 
 **Row-level security is enabled, not forced**, on every table below. Forcing would also bind the table
 owner; it is not needed because the owner role is used only by migrations, and the `SECURITY DEFINER`
@@ -241,10 +243,12 @@ functions owned by `tema_owner` (audit append, access-code redemption, scope hel
 arguments and the acting user (`tema.actor_id()`, set per transaction by the application) before it writes.
 
 `audit.entries`, `audit.read_events`, `audit.read_batches`, `audit.anchors`, `tema.dictionary_revisions`,
-`tema.config_versions`, `tema.config_approvals` and `tema.access_code_redemptions` are insert-only: UPDATE,
+`tema.config_versions`, `tema.config_approvals`, `tema.access_code_redemptions` and `tema.consent_text_versions` are insert-only: UPDATE,
 DELETE and TRUNCATE are revoked and also refused by triggers that fire in replica mode too (`ENABLE ALWAYS`).
 `audit.chain_heads` may only move forward. `tema.job_outbox` is insert-only too, except that `dispatched_at`
-is set once (the database writes the time).
+is set once (the database writes the time). In `tema.consents` only `withdrawn_at` changes, once, by the
+person; in `tema.data_subject_requests` only `status` changes, once, from `open`. Neither table can be
+truncated, and neither row is ever deleted.
 
 ### Tables
 
@@ -256,7 +260,9 @@ is set once (the database writes the time).
 | `tema.roles` | Role | Fixed codes; `code` is the key (no UUID) |
 | `tema.users` | User | Also the authentication library's user row (`email`, `email_verified`, `image`, `two_factor_enabled`); `sponsor_id` = issuer of the access code that created the account; staff see only users who hold a membership in their scope |
 | `tema.memberships` | Membership | `role_code` instead of `role_id`; only `valid_to` may change (ending); one open membership per user, role and scope (`memberships_one_open`) |
-| `tema.consents` | Consent | Adds `granted`; the application may only insert, and `given_at` is the database's time. Withdrawal is not built yet (it will be a logged action); `withdrawn_at >= given_at` is checked |
+| `tema.consents` | Consent | Adds `granted`; purposes `personal_data`, `ai_processing` (granted: "with AI", refused: "without AI") and `cross_border_transfer` (slice 1.2). A row names the current text version (`consents_guard`); `given_at` and `withdrawn_at` are the database's time. Only the person withdraws, once, by setting `withdrawn_at` (`consents_withdraw_only`; logged as `consent.withdrawn`, with a withdrawal request in `tema.data_subject_requests`); `withdrawn_at >= given_at` is checked. A row is never updated otherwise or deleted; a new choice is a new row |
+| `tema.consent_text_versions` | — | Slice 1.2. Registry of consent wordings: `version` (key), `ordinal` (the newest is current), `sha256` of the archived wording (`src/modules/access/consent-versions/<version>.json`), `registered_at`. Insert-only; a new row must have the highest ordinal. No person in it |
+| `tema.data_subject_requests` | — (rights register) | Slice 1.2. `user_id`, `company_id` (the chain of the person's own actions, §B.1 of the Stage 1 plan, set by the database), `kind` (`withdrawal`, `access`, `objection`, `explanation`), `consent_id` (withdrawal only, unique), `status` (`open`, `answered`, `refused`), `received_at`, `due_at` (from `dataSubjectRequests.responseDays`, calendar days; null while the setting is null: legal input pending), `answered_at`, `answered_by`. A withdrawal request enters answered, by the system, with its withdrawal. The topic and response-text columns arrive in slice 1.3 |
 | `tema.access_codes` | EntryLink (Stage 0 form) | Join codes for authors (ADR 0010): only an HMAC of the code (`code_hash`, hidden from `tema_app` and `tema_auditor`) and a short `code_hint`; use count, lock-out counter and lock time |
 | `tema.access_code_redemptions` | — | Insert-only record of who joined with which code |
 | `tema.stages` | Stage | Holding-wide; `revision` instead of `config_version` |
@@ -292,7 +298,9 @@ to columns:
 | `tema.slas` | insert; update `duration_value`, `duration_unit`, `escalate_to_role`, `active`, `revision` | `stage_id`, `company_id`; no delete |
 | `tema.rejection_reasons` | insert; update name, `sort_order`, `visible_to_author`, `active`, `revision` | `code`, `company_id`; no delete |
 | `tema.dictionary_revisions`, `tema.config_versions`, `tema.config_approvals` | insert, without time columns | everything else (insert-only) |
-| `tema.consents` | insert `user_id`, `purpose`, `granted`, `text_version`, `locale`, `channel` | `given_at`, `withdrawn_at`; no update (the `consents_app_update` policy is left without a grant) |
+| `tema.consents` | insert `user_id`, `purpose`, `granted`, `text_version`, `locale`, `channel`; update `withdrawn_at` (slice 1.2; the trigger writes the time) | `given_at`; every other column after insert; no delete |
+| `tema.consent_text_versions` | read | any write (rows come from migrations) |
+| `tema.data_subject_requests` | read; insert `user_id`, `kind`, `consent_id`; update `status` | `company_id`, `received_at`, `due_at`, `answered_at`, `answered_by` (set by triggers); no delete |
 | `tema.memberships` | insert; update `valid_to` | every other column |
 | `tema.users` | update `display_name`, `locale`, `time_zone`, `kind`, `level`, `status`, `sponsor_id` (narrowed further by `tema.users_guard`) | insert, delete |
 | `tema.access_codes` | insert; read every column except `code_hash`; update `revoked_at`, `revoked_by` | counters and lock (changed only by the redemption functions) |
@@ -303,12 +311,14 @@ to columns:
 `tema_auth` may read and write `tema.users` and the `tema.auth_*` tables only, under `tema.users_guard`.
 `tema_auditor` has `SELECT` only. `TRUNCATE` is granted to nobody.
 
-`tema_worker` has `SELECT` on `tema.companies` and `tema.stages`, `SELECT (id, company_id, code, name_i18n,
+`tema_worker` has `SELECT` on `tema.companies`, `tema.consent_text_versions` and `tema.stages`, `SELECT (id, company_id, code, name_i18n,
 active, revision, created_at, updated_at)` on `tema.business_lines` and `tema.departments`,
 `INSERT (queue, singleton_key, payload, start_after)` on `tema.job_outbox`, `USAGE` on schemas `tema` and
 `audit` (not `pgboss`), and `EXECUTE` on `audit.append`, `tema.effective_settings`, `tema.holding_id`,
 `tema.setting`, `tema.setting_keys`, `tema.ai_switches`, `tema.ai_task_codes`, `tema.foreign_path_gate_open`,
-`tema.job_payload_valid` and `tema.job_singleton_key_valid`.
+`tema.job_payload_valid`, `tema.job_singleton_key_valid`, and since slice 1.2 `tema.current_consent_text_version`
+and `tema.live_consents` (§E.1 of the Stage 1 plan). It has no grant on `tema.consents` or
+`tema.data_subject_requests`.
 
 `tema_queue` has `USAGE` and `CREATE` on schema `pgboss`, `USAGE` on schema `tema`, `SELECT` and
 `UPDATE (dispatched_at)` on `tema.job_outbox`, and `EXECUTE` on `tema.job_payload_valid` and
@@ -334,7 +344,9 @@ blocked or anonymised has no scope.
 | `tema.roles` | everyone | nobody |
 | `tema.users` | oneself and users with a membership in the actor's staff scope | oneself, or the protocol office for users in its scope |
 | `tema.memberships` | one's own and those in the actor's role scope | protocol office of the company; never to oneself, never above one's own level; an update may only end a membership |
-| `tema.consents` | one's own and those of users in the actor's staff scope | one's own consents only |
+| `tema.consents` | one's own and those of users in the actor's staff scope | one's own consents only: insert, and the one withdrawal |
+| `tema.consent_text_versions` | everyone | nobody |
+| `tema.data_subject_requests` | one's own; the protocol office and the auditor of the request's company (with its subtree) | insert one's own; the protocol office of the request's company closes it (`status`), never its own request (trigger) |
 | `tema.access_codes` | protocol office and auditor of the company; a curator sees the codes they issued | protocol office or curator of the company issues, at most at their own level; revocation by the issuer or the protocol office |
 | `tema.access_code_redemptions` | one's own; protocol office and auditor of the company; the code's issuer | nobody (written by `tema.consume_access_code`) |
 | `audit.entries`, `audit.read_batches` | auditor, protocol office and top executive of the company | nobody |
@@ -344,12 +356,14 @@ blocked or anonymised has no scope.
 | `tema.job_outbox` | nobody (no grant since `20261213160000`) | any transaction inserts an undispatched row |
 
 `tema_worker` has its own policies: it reads every row of `tema.companies`, `tema.business_lines`,
-`tema.departments` and `tema.stages` (reference data, no personal data), and inserts undispatched rows
+`tema.departments`, `tema.stages` and `tema.consent_text_versions` (reference data, no personal data), and inserts undispatched rows
 into `tema.job_outbox`. It has no other policy, so it sees nothing else even where a grant exists.
 `tema_queue` has two: it reads every row of `tema.job_outbox` and updates an undispatched one.
 
-Every table except `tema.users`, `tema.consents`, the `tema.auth_*` tables and `tema.job_outbox` also has a
-policy that lets `tema_auditor` read all rows. The dictionaries keep
+Every table except `tema.users`, `tema.consents`, `tema.data_subject_requests`, the `tema.auth_*` tables and
+`tema.job_outbox` also has a policy that lets `tema_auditor` read all rows. The auditor reads the rights
+register through the application, in the auditor role's scope, and each read is logged (`dsr.register_viewed`,
+`dsr.viewed`). The dictionaries keep
 membership-based read policies on purpose; the application narrows them by the `dictionary.read`
 permission.
 
@@ -375,6 +389,10 @@ arguments and the acting user before they read or write past the policies.
 | `tema.job_payload_valid(queue, payload)` | invoker | app, worker, queue | The payload CHECK of `tema.job_outbox`: the exact keys of the queue, lower-case UUIDs, hex SHA-256, revisions of at most nine digits, a trigger code from a fixed list |
 | `tema.job_singleton_key_valid(queue, payload, key)` | invoker | app, worker, queue | The singleton-key CHECK of `tema.job_outbox`: the key §E.2 derives from the payload, with a version or sweep slot of a fixed pattern where the payload does not hold it; `src/platform/jobs.ts` `singletonKeyValid` is the same rule |
 | `tema.foreign_path_gate_open()` | invoker | app, worker, auditor | Whether an accepted evaluation report allows the foreign path; false until slice 1.7 |
+| `tema.current_consent_text_version()` | invoker | app, worker, auditor | The consent wording in force: the row of `tema.consent_text_versions` with the highest ordinal (slice 1.2) |
+| `tema.live_consents(user)` | definer | app, worker | The person's consent state at the current text version, read at every model call: `personal_data`, `ai_processing` (`granted`, `refused`, `none`, `withdrawn`), `cross_border_transfer`, `text_version`, `accepted_version` (the version of the latest personal-data consent of any version). The latest row per purpose wins; a row at an older version does not count. The application must have an actor who can see the person (oneself or staff scope); without an actor only `tema_worker` may call it. Raises 42501 otherwise |
+| `tema.consent_is_current(consent, user)` | definer | app | True only for the person's own given, unwithdrawn personal-data consent at the current version; for the submissions guard of slice 1.3 |
+| `tema.self_chain_company(user)` | definer | app | The chain of a person's own actions (§B.1): the earliest open author membership, else the earliest open membership, else the holding. The application may ask only for its own actor |
 | `tema.consume_rate_limit(key, window, max)` | invoker | auth | Fixed-window counter in `tema.auth_rate_limits`, one statement per check |
 | `tema.access_code_status(code)`, `tema.access_code_hint_locked(hint)`, `tema.assert_redemption_args(...)` | definer / invoker | owner | Helpers of the two functions below |
 | `tema.check_access_code(...)` | definer | app | Checks a code by its HMAC and hint and returns its status; counts a failure, locks after the threshold, logs `access_code.attempt_failed` |
@@ -404,9 +422,14 @@ arguments and the acting user before they read or write past the policies.
 | `job_outbox_dispatch_only`, `job_outbox_no_delete`, `job_outbox_no_truncate` (`ENABLE ALWAYS`) | `tema.job_outbox` | Only `dispatched_at` changes, once, to the database's clock at the update (never before `created_at`); no delete or truncate |
 | `writer_actions_no_change`, `writer_actions_no_truncate` (`ENABLE ALWAYS`) | `audit.writer_actions` | Insert-only: a registered action is never changed or withdrawn in place |
 | `job_outbox_notify` | `tema.job_outbox` | `NOTIFY tema_job_outbox` with the queue name, delivered at commit; wakes the dispatcher |
+| `consent_text_versions_order`, `consent_text_versions_insert_only`, `consent_text_versions_no_truncate` (`ENABLE ALWAYS`) | `tema.consent_text_versions` | A new version has the highest ordinal and the database's time; no update, delete or truncate |
+| `consents_guard` | `tema.consents` | Insert only at the current text version (`TC001`); a cross-border row only while `tema.ai_switches()` reports the foreign path on (`TC002`) and only granted (`TC003`); `given_at` is the database's time, `withdrawn_at` starts null |
+| `consents_withdraw_only`, `consents_no_truncate` (`ENABLE ALWAYS` for truncate) | `tema.consents` | No delete; an update only sets `withdrawn_at` once, on a granted row, to the database's time (`TC004`), and only by the person (`TC005`) |
+| `data_subject_requests_insert` | `tema.data_subject_requests` | Sets `company_id` (`tema.self_chain_company`), `received_at` and `due_at`; a withdrawal request needs a consent of the same person withdrawn in the same transaction (`TD001`) and enters answered by the system |
+| `data_subject_requests_forward_only`, `data_subject_requests_no_truncate` (`ENABLE ALWAYS` for truncate) | `tema.data_subject_requests` | No delete; only `status`, once, from `open` to `answered` or `refused` (`TD002`); never by the requester or without an actor (`TD003`); sets `answered_at` and `answered_by` |
 | `config_versions_holding_only` (`ENABLE ALWAYS`) | `tema.config_versions` | Every switch of a settings version has the right type; a company-level version cannot switch on `ai.enabled`, `ai.foreignPath.enabled`, `ai.evals.liveEnabled` or `languages.machineTranslation.enabled` |
 
-### Database invariants enforced in Stage 0 and slice 1.1
+### Database invariants enforced in Stage 0, slices 1.1 and 1.2
 
 Section 5 lists the invariants of the whole model. So far the database enforces:
 
@@ -428,7 +451,8 @@ Section 5 lists the invariants of the whole model. So far the database enforces:
 8. **Access codes**: only an HMAC is stored, terms never change, use count never exceeds `max_uses` and
    never decreases, a revoked code stays revoked, a code is locked after repeated failures.
 9. **Consents**: inserted by the person themselves, time set by the database, withdrawal never before
-   the grant.
+   the grant. Since slice 1.2: a consent counts only at the current text version; a cross-border consent is
+   possible only while the foreign path is on; only the person withdraws, once; nothing is deleted.
 10. **Labels** are objects with an English value (`tema.is_i18n_name`); codes match fixed patterns.
 11. **A job payload is never free text** (slice 1.1): `tema.job_outbox` admits the queue's exact keys with
     IDs, hashes, integer revisions and trigger codes only; a rolled-back state change takes its jobs with it.
@@ -443,6 +467,9 @@ Section 5 lists the invariants of the whole model. So far the database enforces:
     sign-in actions (`audit.writer_actions`).
 15. **A job's key is derived from its payload** and a job starts at most 24 hours after it is enqueued;
     only `tema_queue` reads and dispatches the outbox and uses schema `pgboss`.
+16. **The rights register moves forward only** (slice 1.2): a request lands on the chain of the person's own
+    actions, its status changes once from `open`, never by the requester, and a withdrawal is entered with its
+    withdrawal. The due date is null until the lawyers set `dataSubjectRequests.responseDays`.
 
 ### Not built yet
 
