@@ -172,6 +172,33 @@ refuse more.
   the application role is trusted to bind the actor. It stays on the list for the security fix round after
   Stage 1.
 
+**Amendment (Stage 1, slice 1.3): topics and submissions on the log** (2026-12-14; plan §F.0.1 and §F.0.2;
+`20261214190000_audit_topic_indexes.sql`; review of slice 1.3, defects 7, 15 and 19). The ten body keys,
+the hash formula, every stored row and the independent verifier are unchanged.
+
+- *Author actions on the submission company's chain*: the author's intake steps (`submission.*`, `card.*`,
+  `clarification.*`) and `topic.registered` go on the chain of the submission's company, role `author`;
+  `topic.assessed` goes on the topic's current company, role `system`.
+- *Finding a topic's entries without a format change*: `topic_id` and `submission_id` travel inside `after`
+  (or `before`), and two partial expression indexes on `after ->> 'topic_id'` and `after ->> 'submission_id'`
+  find them. An index changes no row, hash or body key. Built in the migration's transaction, not
+  concurrently, because before the pilot the table holds demo and test rows only (the migration says why).
+- *The worker's first action*: `audit.writer_actions` registers `topic.assessed` (version 1, subject type
+  `topic`) for `tema_worker`. The scoring job of slice 1.3 records "Not AI-assessed" with it.
+- *New actions* (review of slice 1.3, defect 7): `submission.processing_started` and
+  `submission.clarification_requested` record the two state changes that had no entry.
+- *New entry versions* (defect 15): `card.edited` version 2 carries `before` (the previous draft's ID,
+  revision, language, its source and structured values) next to `after`; `dsr.refused` version 2 carries
+  `refusal_reason_id` in `after`. Version 1 entries stay as written and still verify.
+- Procedure (skill `audit-log`), 2026-12-14: a scratch build of the development database at the
+  migrations before `20261214190000` (seed run as far as it goes without the worker's registration: 125
+  entries, 6 chains) got a witnessed checkpoint; after `20261214190000` to `20261214230000` were applied,
+  `pnpm audit:verify --witness-dir` reported VERIFIED (6 chains, 125 entries, 1 checkpoint, 1 witness
+  file). `tests/audit-writer-rules.test.ts` applies every later migration after its own witnessed checkpoint
+  and stays green. **The second reviewer the skill asks for has not reviewed `20261214190000`**, as for
+  `20261213110000` and `20261213150000`; who that person is waits for the owner (OWNER_DECISIONS §L
+  item 35).
+
 ## Consequences
 
 - The promise we make to the owner and auditors is precise: *nobody can change history without it

@@ -5,10 +5,11 @@ People are referred to by role. Real company names are kept out of the repositor
 git-ignored `docs/private/` folder and, at runtime, in the deployment's dictionaries.
 "Delegated" means the owner asked the team to propose a default that can be changed quickly.
 
-## 2026-12-14 — open questions of the Stage 1 plan (§L items 1 to 34)
+## 2026-12-14 — open questions of the Stage 1 plan (§L items 1 to 35)
 
-No answers yet. The Stage 1 plan (`docs/plans/stage-1.md` §L) lists 34 questions; this table mirrors all of
-them as open. Items 32 to 34 were added by the review of slice 1.2 the same day. Items 20 to 31 were raised
+No answers yet. The Stage 1 plan (`docs/plans/stage-1.md` §L) lists 35 questions; this table mirrors all of
+them as open. Item 35 was added by the review of slice 1.3 and items 32 to 34 by the review of slice 1.2,
+both the same day. Items 20 to 31 were raised
 by the plan's own defaults (recorded here first, 2026-12-14);
 items 1 to 19 were added in the close-out of slice 1.1 the same day. Three of them were already asked
 below on 2026-12-12 and are only numbered here, not repeated: item 8 (track-record weight), item 20
@@ -55,6 +56,7 @@ test and demo, so they block a pilot; items 1 and 23 decide whether the foreign 
 | 32 | Does the transfer to the companies that process the data for the operator (hosting, speech and model vendors, the messaging provider) need its own consent tick? Added 2026-12-14 by the review of slice 1.2. | Lawyers | No separate tick. The consent wording `draft-2026-12-14.4` names these companies by category, as a placeholder for the lawyers; the consent screens show "Draft wording — awaiting legal review". A deployment other than development, test or demo refuses to start while a placeholder remains. | Placeholder in `src/modules/access/consent-versions/draft-2026-12-14.4.json`; start-up check `consent_text_draft`; the draft banner on the consent screens (now) |
 | 33 | The consent's validity term, the operator's name, BIN and address, and the categories of processors. Added 2026-12-14 by the review of slice 1.2. | Lawyers; the owner names the legal entity | Placeholders in the wording v4; same refusal and banner as item 32. | As item 32 |
 | 34 | Is "names and contact details are removed before sending; some details may remain" enough for the consent to a transfer abroad, or must the remaining details be listed? Added 2026-12-14 by the review of slice 1.2. | Lawyers | The sentence as written in wording v4. It is shown only while the foreign path is on, which it is not before slice 1.7. | Catalog key `consent.v3.crossBorder`; `tema.ai_switches()` (now) |
+| 35 | Who is the second reviewer for a migration that touches the audit log? Three wait: `20261213110000`, `20261213150000` and `20261214190000`. Added 2026-12-14 by the review of slice 1.3. | Owner names a person | Each passed the other steps of the procedure: additive only, a note in ADR 0007, and the verifier green against a checkpoint taken before it. ADR 0007 records that no second person has reviewed them. | ADR 0007 amendments; the security fix round after Stage 1 |
 
 ## 2026-12-13 — Stage 1 first, then the security fix round
 

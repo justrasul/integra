@@ -803,3 +803,77 @@ check now allows the level radios and still refuses a tick.
   `tests/web-intake.test.ts` pins the language names because such a mistake was found by reading, not by a test.
 - Installing the form as an app: no service worker was built (slice 1.15 note), and no browser's install
   prompt was tried.
+
+## Slice 1.3 — review fixes (2026-12-14)
+
+The review of slice 1.3 found 19 defects (the plan lists the changes under "Review of slice 1.3"). Each was
+reproduced before it was fixed: a failing test, or a probe whose output showed it. Four forward-only
+migrations (`20261214200000` to `20261214230000`) and changes in the intake, content, audit, worker and screen
+code. No model is called.
+
+### Checked at the source (read 2026-12-14)
+
+- RFC 5646 (BCP 47), section 2.2.4, rule 3: https://www.rfc-editor.org/rfc/rfc5646.html — "The region
+  subtags 'AA', 'QM'-'QZ', 'XA'-'XZ', and 'ZZ' are reserved for private use in language tags." The pseudo-locales
+  `en-XA` and `ar-XB` use such a region; `isStorableLocale` (`src/modules/content/locale.ts`) refuses exactly
+  these regions for stored text.
+- PostgreSQL 18, CREATE DATABASE, Notes: https://www.postgresql.org/docs/18/sql-createdatabase.html — "The
+  encoding and locale settings must match those of the template database, except when `template0` is used as
+  template." `createDatabase` therefore names `template0` with `ENCODING 'UTF8'`, and refuses a template that is
+  not UTF-8 itself.
+- PostgreSQL 18, Character Set Support: https://www.postgresql.org/docs/18/multibyte.html — with `SQL_ASCII`,
+  "byte values 128–255 are taken as uninterpreted characters", and "if you are working with any non-ASCII data,
+  it is unwise to use the `SQL_ASCII` setting because PostgreSQL will be unable to help you by converting or
+  validating non-ASCII characters."
+- PostgreSQL 18, System Columns: https://www.postgresql.org/docs/18/ddl-system-columns.html — `xmin` is "The
+  identity (transaction ID) of the inserting transaction for this row version." Card versions are insert-only,
+  so `TX007` compares a version's `xmin` with `pg_current_xact_id()` to tell the registering transaction.
+
+### Checked here (build container, PostgreSQL 18.7 cluster with default encoding SQL_ASCII, Node.js v26.15.0)
+
+| Fact | How it was checked | Result |
+|---|---|---|
+| A database created from `template1` on this cluster is SQL_ASCII and counts bytes | `create database` without options, then `length('Қазақстан')` | `SQL_ASCII`; `length` 18 for 9 letters (18 bytes). In the UTF-8 development database after `pnpm db:reset`: 9 |
+| The migration refuses a database that is not UTF-8 | `dbmate up` on that SQL_ASCII database | Stops at `20261214200000` with `TE001`; the scratch database was dropped |
+| `pnpm db:reset` creates UTF-8 on this cluster | `pnpm db:reset`, then `pg_database.encoding` | `UTF8`; every migration to `20261214230000`; 6 chains, 170 entries verified |
+| The audit migration `20261214190000` keeps the log verifiable | A scratch build at the migrations before it, a witnessed checkpoint (`pnpm audit:checkpoint`), then `pnpm db:migrate` and `pnpm audit:verify --witness-dir` | VERIFIED: 6 chains, 125 entries, 1 checkpoint, 1 witness file (ADR 0007 amendment of slice 1.3) |
+| The office offers only refusal reasons that `TD004` accepts | `companyChain` cases in `tests/web-intake.test.ts`: the company and every parent up to the holding but no sibling; a missing parent; a loop | file: 20 of 20 passed |
+| Each defect's reproduction now passes | The failing tests written first (for example a reply stored under `en-XA`, a consent withdrawn between steps, a second answer to a question, a past date in the prefill) | `pnpm test`: 92 files, 2338 passed, 3 skipped |
+
+### End-to-end run (here, 2026-12-14)
+
+`pnpm e2e` (production build, development server and worker): 26 passed, 1 skipped (the logo-permission test
+skips itself as root), 1.8 minutes. New: the segment viewer step of `e2e/submit-text.spec.ts` (the Sources
+disclosure opens, the first typed source carries `lang="ru"`, and one read event with subject type
+`submission` and scope `segments:own` is added) and the withdrawal case (a confirmation from a tab opened before
+the consent was withdrawn in Cabinet → Privacy is refused, the URL stays and no topic exists). The first run of
+the withdrawal case failed because it reused the access code the consent spec spends; it now joins with a third
+code of its own.
+
+CI on GitHub (2026-12-14): run 49314569912 on commit `e02c2c1`, all four jobs green. Unit and database tests: 90
+files, 2,310 passed, 4 skipped; the sandbox job: 2 files, 29 passed; end-to-end: 27 passed, none skipped (CI runs
+as an ordinary user, so the logo-permission test runs there).
+
+### Not verified
+
+- Whether Next.js hands `params` to `generateMetadata` percent-decoded. `topicIdFromParam` decodes once inside a
+  `try` and then matches the topic ID pattern, so the title shows a valid ID or the catalog's "Card" either
+  way; neither case was observed in a running server.
+- The Kazakh case endings added to the prefill (теңгеге, долларға, миллиардқа …) were written by the team, like the
+  vocabulary of part A2 ("To verify" above); a native reviewer checks them before the pilot.
+- The display-text scan's single-word rule was tuned on this repository: a capitalised English code word that is
+  not an identifier (for example a word with a hyphen) is flagged and needs an exception with a reason.
+
+## Research track (2026-12-14)
+
+The four spikes of the research track are recorded in `13-stage-1-research-track.md` (commit `3ef0711` "Add
+research 13: Stage 1 speech and document spikes", which adds that file only, 777 lines; checked with
+`git show --stat 3ef0711`). Their answers, applied as dated notes in the plan:
+
+1. **Speech source:** FLEURS works at run time (`google/fleurs` revision `70bb2e84…`, CC BY 4.0; keep transcripts out of tracked files, parse its float WAV headers); offline text-to-speech (Piper, espeak-ng, GPL-3.0-or-later) is usable for Russian, not for Kazakh quality (37.8–54.1% WER, smoke tests only).
+2. **Speech bench:** faster-whisper turbo int8 gave RTF 0.46, 2,024 MiB peak, WER kk/ru/en 13.6/4.1/6.4% (indicative); small misidentifies Kazakh as Azerbaijani.
+3. **Docling:** lite by default (no headings or tables); torch found 9/9 headings and 3/3 tables at about 1.2 GB more; keep lite unless tables are needed.
+4. **Scanned pages:** Tesseract `kaz+rus+eng` 0.7–1.3 s per page (fast data, 300 dpi), CER at most 0.6%; `tessdata_best` keeps more Kazakh letters; draft `documents.ocrMinCharsPerPage` = 50 (draft — to be approved; plan default 1).
+
+The draft rule-6 record for the FLEURS clips is in research 13 §7, not yet in `docs/DEPENDENCIES.md`; slice 1.11
+copies it there after re-checking the source.

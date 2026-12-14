@@ -95,10 +95,16 @@ calendar year. The worker then records "Not AI-assessed", because AI is off in t
 sees the topic in a read-only routing queue, and can now refuse a rights request with a reason from the
 dictionary and a reply the person reads in Privacy. Checked by `e2e/submit-text.spec.ts` (360 px, the C3
 refusal, the `en-XA` pseudo-locale) and `e2e/stage1-demo.spec.ts`. All four CI jobs were green in run
-49272947017 (commit `b3a8f31`), with 26 end-to-end tests passed and none skipped. Open from it: the Kazakh words of
-the prefill and the language proposal and the list of removed invisible characters, which no reviewer has checked
-yet; detection accuracy on real short texts (research 12, "Slice 1.3, part A2"); a refusal reason of a parent
-company (slice 1.4); the optional service worker (slice 1.15).
+49272947017 (commit `b3a8f31`), with 26 end-to-end tests passed and none skipped. Its review found 19 defects;
+all are fixed, each reproduced first (`docs/plans/stage-1.md` slice 1.3, "Review" and "Done"). The database now
+checks live consent at every intake step, builds the topic from the confirmed draft only and refuses a database
+that is not UTF-8; the topic page shows the author's own text as a logged read; the author always reads the
+reason a rights request was refused, a parent company's reason included. All four CI jobs were green in run
+49314569912 (commit `e02c2c1`). Open from it: the Kazakh words of the prefill and the language proposal and the
+list of removed invisible characters, which no reviewer has checked yet; detection accuracy on real short texts
+(research 12, "Slice 1.3, part A2"); the second reviewer of three migrations that touch the audit log
+(`docs/plans/stage-1.md` §L item 35); the Sources disclosure on the card review and resubmission (slice 1.4);
+the optional service worker (slice 1.15).
 
 Acceptance criteria:
 - Web form (PWA): consent, in-browser audio recording, file upload, text input.
