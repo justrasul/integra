@@ -1888,6 +1888,18 @@ All run here; none is CI only.
 - **Test files.** Besides the names of §K, `tests/intake-db.test.ts` (consent guard, levels, forward-only submissions, segments, drafts, submission RLS) and `tests/topics-db.test.ts` (registration, transitions, the scoring job, topic RLS, system stages, audit in the same transaction) hold the DB cases; `tests/topic-fixtures.ts` is their shared fictional world. `tests/content-texts-db.test.ts` holds the content texts and the rights-request refusal with its `dsr.refused` append.
 - **Left for part A2 and part B of this slice** (unchanged from the text above): the intake module and prefill, `content/detect.ts`, the read events of the author's topic page, the segment viewer and the queue, `tests/no-display-text.test.ts`, the content-canary log test, the screens, the seed, the e2e tests, the "Refuse" button with its form, and `subject_topic_id` in `createDsr`.
 
+**Notes from building slice 1.3, part A2 (2026-12-14).** The intake domain: `src/modules/intake/`, the rule prefill, `content/detect.ts`, the read-lane loaders, the display-text scan and their tests. No migration. Where it differs from the text above, or decides what the text leaves open:
+- **Files.** Besides the files named above: `intake/shared.ts` (the submission lock, the SQLSTATE-to-code map `mapIntakeError`, `tema.intake_choices()`), `intake/segment-viewer.ts` (the segment viewer, `getTopicSources`; the intake module owns the segments), `intake/prefill/tokens.ts` (the shared tokenizer), `content/detect-vocabulary.json`, and `pipeline/read.ts` (the author's topic page `getOwnTopic`, `listOwnTopics`, the routing queue `listRoutingQueue` and `routingQueueCompanies`). `src/modules/intake/index.ts` lists the exported API and the error codes for part B.
+- **The rule draft is synchronous.** `submitTypedText` stores the segments, writes the rule draft and asks the questions in the author's transaction; there is no `intake.draft_card` job in this slice (slice 1.12 owns it, note there).
+- **Clarifying questions** are the rules of `CLARIFY_RULES`, in the order ask, amount, timeline date, proposed company, for the fields the rule draft left empty, up to `intake.maxClarifyingQuestions` of the settings in force for the submission company. A question is a catalog key `intake.clarify.<field>`, never text. An answer is a clarification segment; when the prefill reads a value from it, the next rule draft carries the value with the answer's segment as its source. An answer the prefill cannot read is kept and fills nothing. The author may go on without answering (`markReadyForConfirmation`).
+- **Levels.** C1 is the default. C2 needs `intake.acceptHigherLevelsManualOnly` of the submission company's settings and an author whose own level allows it, and the AI route then reads `manual_only` for every task. C3 is refused before any write (`errors.intake.level_c3`). The level cannot change once text is added (`errors.intake.level_fixed`).
+- **The AI route** is decided once, when the submission is created (`decideAiRoute` for every task of `AI_TASKS`, slice 1.2), and stored in `submissions.ai_route`; with AI off in the settings every task reads `off` / `settings_off`.
+- **Language of the original.** The proposal is made over `languages.contentLocales` of the settings in force. A stored v1 settings row has no content locales: the proposal is null and confirmation is refused with `errors.field.required` (field `language`) until the author picks one. `editCard` stores `language_source = 'author'` only when the author's language differs from the stored one; passing the proposed language back unchanged keeps `detected`.
+- **Field sources.** An edited field loses its source; an unchanged field keeps it.
+- **The display-text scan** (`src/modules/i18n/tooling/display-text.ts`, run by `pnpm i18n:lint` and `tests/no-display-text.test.ts`) lists its exceptions by file and line with a reason, as planned, and also excludes three paths with a reason: the i18n tooling itself (its messages are developer output), `src/modules/demo/` (fictional seed content is data), and the throwaway `src/worker/spike-skeleton.ts`.
+- **Audit subject labels.** The audit screen (`src/app/_lib/audit-labels.ts`) has no label for the subject types `submission` and `routing_queue`; it shows the code. Part B adds `audit.subjects.submission` and `audit.subjects.routing_queue` with the screens.
+- **Test files.** `tests/intake-flow-db.test.ts` (the demo path, levels, consent, the AI-route snapshot, questions, card edits, audit in the same transaction for every intake action), `tests/content-canary.test.ts`, `tests/intake-prefill.test.ts`, `tests/language-detect.test.ts`, `tests/no-display-text.test.ts`; `tests/clarifying-limit.test.ts` and `tests/read-events.test.ts` gain the module's cases.
+
 **Size.** L.
 
 ### Slice 1.4 — Human funnel: routing, conflict declaration, decisions, escalation, author result (L)
@@ -2010,6 +2022,12 @@ All of these run here; none is CI only.
 - **`tema.stage_transitions.decision_id`** has no foreign key yet; add it with `tema.decisions`.
 - **Moving a topic.** `tema_app` has no UPDATE on `tema.topics`, and `stage_transitions_app_insert` allows the author's `register` row only. Routing, decisions and escalation need a path: column grants with a narrowed policy, or `SECURITY DEFINER` functions. `tema.topics_update_guard` already demands the next revision, and `topics_revision_has_transition` the transition at commit.
 - **`tema.content_texts`.** `tema.content_texts_guard` refuses the owner types `decision` and `conflict_note` (`TX002`); replace it (`CREATE OR REPLACE`) with their owners and writers. Canonical English rows for title and summary need CHECK `content_texts_originals_only` dropped in the same migration.
+
+**Notes from slice 1.3, part A2 (2026-12-14).**
+- **Two `topic.viewed` views.** `READ_VIEWS` in `src/modules/audit/read-views.ts` maps one registry label to one subject type and view; slice 1.3 registered `topic.viewed` as the author's `own_card`. The staff topic view (`card`, §F.0.2) needs a second entry (a registry key of its own, or a view chosen by the caller); keep the label `topic.viewed` in the audit screen.
+- **Staff reads of a topic and its sources.** `getOwnTopic` (`src/modules/pipeline/read.ts`) serves the author only, and `getTopicSources` (`src/modules/intake/segment-viewer.ts`) the author and the protocol office (`topicReadAccess`). Curators, department members, top executives and the auditor role reach them with `tema.topic_visible_to_actor` (note above); widen `topicReadAccess` with it.
+- **Business lines in the prefill.** `matchDictionary` (`src/modules/intake/prefill/dictionary-match.ts`) already takes `business_line` entries with names and keywords per locale, but slice 1.3 passes companies only: the card has no business-line field and `tema.intake_choices()` returns no business lines. The routing proposals of this slice can reuse it with `business_lines.keywords_i18n`.
+- **The routing queue is read-only.** `listRoutingQueue` groups topics under `unassigned` (topics of the holding) and the company IDs, in that order; its read event is `routing.queue_viewed` (`list`, reach `subtree` or `company`). The routing actions of this slice go beside it.
 
 **Size.** L.
 
@@ -2162,6 +2180,11 @@ All of these run here with the fake and replay providers. Nothing in this slice 
 **Notes from slice 1.2 (2026-12-14).** `decideAiRoute` exists in `src/modules/llm/route.ts`, exported from `src/modules/llm/index.ts` with `switchesFor(task, row)` and `consentsFrom(row)`, which turn a `tema.ai_switches()` row and a `tema.live_consents` row into its inputs (an unknown task switch reads off, an unknown consent state reads `none`). The gateway reads both rows in the call's own transaction and passes the deployment from `src/platform/deployment.ts` (staging included). `tests/ai-route.test.ts` covers the function; the gateway's own tests cover the reads.
 
 **Notes from slice 1.3 (2026-12-14).** `tema.card_drafts_insert` refuses origin `ai` (`TS009`) and `tema.content_texts_guard` refuses engines `machine` and `sample` (`TX002`), because `tema.llm_calls` does not exist yet. Replace both functions in this slice's migration (`card_drafts.llm_call_id` and `content_texts.llm_call_id` then get their foreign keys), and drop CHECK `content_texts_originals_only` if 1.4 has not. The worker's policies and grants for those rows exist already (`card_drafts_worker_insert`, `content_texts_worker_insert`). `scoring.score` (`src/worker/jobs/scoring-score.ts`) records "Not AI-assessed" with `settings_off` through `assessManual`; the scoring path replaces its body, and its failure path ends the same way with `ai_unavailable`. `clarifying_questions_worker_insert` already lets the worker ask questions; the limit trigger counts them with the author's.
+
+**Notes from slice 1.3, part A2 (2026-12-14).**
+- **Questions today are chosen by rule** in the author's transaction (`src/modules/intake/clarify.ts`, `CLARIFY_RULES`, `chosen_by = 'rules'`), right after the rule draft. Model-chosen questions (`chosen_by = 'ai'`) come from a job, so the two can race for the same fields: decide which path asks when the route allows AI (for example, the rules ask nothing and the job falls back to `CLARIFY_RULES` on failure). `UNIQUE (submission_id, field)` and the limit trigger refuse a duplicate field or a question over the limit whichever path is second; the job must treat `TS010` and the unique violation as "already asked", not as a failure.
+- **`mintSourceSegment`** still has no importer: `src/modules/intake/segments.ts` is where this slice adds the one that turns non-hidden segments into model input (comment in that file). Segments flagged `invisible_chars_removed` were cleaned before storing.
+- **The AI route is stored on the submission** (`submissions.ai_route`, decided at creation with `decideAiRoute`); the gateway still reads the live switches and consent in the call's own transaction (note above), so a withdrawal after submission wins.
 
 **Size.** M/L. Ends with `security-review`.
 
@@ -2459,6 +2482,8 @@ Versions and licences: research 11 §5 and §9. They are the plan's reading on 2
 
 **Notes from slice 1.3 (2026-12-14).** `tema.content_segments_insert` refuses source kind `document` (`TS008`) until the source tables exist. Replace it in this slice's migration so that a document segment names an attachment of the same submission (slice 1.8) and its extraction; `tema.is_locator` already accepts `pdf_page` (with `ocr`), `slide`, `docx_page_rendered`, `sheet_range` and `image`.
 
+**Notes from slice 1.3, part A2 (2026-12-14).** The segment viewer (`getTopicSources`, `src/modules/intake/segment-viewer.ts`) returns the typed and answer segments of a submission under one read event, `topic.sources_viewed` with subject type `submission` and the submission ID. `READ_VIEWS` (`src/modules/audit/read-views.ts`) maps the label to that one subject type; the document sources of this slice need the `attachment` subject type (one event per opened attachment, §F.0.2) as a second entry, and the audit screen needs `audit.subjects.attachment`.
+
 **Size.** L. Ends with `security-review`.
 
 ### Slice 1.10 — XLSX, images and OCR, hidden content, retention sweep (M)
@@ -2664,6 +2689,11 @@ Versions and licences: research 11 §7.
 
 **Risks and mitigations.**
 - A replay miss for live input → rule card, honestly labelled (§J).
+
+**Notes from slice 1.3, part A2 (2026-12-14).**
+- **The rule draft is synchronous today.** `submitTypedText` (`src/modules/intake/submissions.ts`) writes the rule draft (`card.drafted`, origin `rules`) in the author's transaction; there is no `intake.draft_card` job yet. This slice adds the job and decides whether typed text keeps the synchronous rule draft while the job runs.
+- **Sources.** The rule prefill (`src/modules/intake/prefill/`) already writes `field_sources` with the segment of each prefilled field, and an answer's segment for a value read from an answer. Its matchers work on any text, so the rule path over transcript and document segments can call `prefill.prefillAmount`, `prefill.prefillDate` and `prefill.matchDictionary` per segment. The planned `intake/sources.ts` sits beside `intake/segment-viewer.ts` (the segment viewer of slice 1.3, `getTopicSources`).
+- **An edited field loses its source** (`editCard`); keep that rule for read-back confirmations.
 
 **Size.** M.
 

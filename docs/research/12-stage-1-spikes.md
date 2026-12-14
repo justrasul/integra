@@ -706,3 +706,47 @@ official documentation on the date above.
   migration that indexes `audit.entries` after real traffic uses `CONCURRENTLY`.
 - The clarifying-question limit under many concurrent requests beyond the test's handful: the row lock
   serialises them by construction; no load test was run.
+
+## Slice 1.3, part A2 — intake domain (2026-12-14)
+
+Part A2 adds the intake module, the rule prefill, the language proposal, the read-lane loaders and the
+display-text scan. No model is called and no external service is reached at run time. One external fact
+is used by code: the number of minor digits of a currency, which turns "15 млн тенге" into minor units.
+
+### Checked here (build container, Node.js v26.15.0, ICU 78.3, Unicode 17.0, CLDR 48.0, PostgreSQL 18.7)
+
+| Fact | How it was checked | Result |
+|---|---|---|
+| The runtime's currency data gives the ISO 4217 minor digits of the four currencies the prefill reads | `new Intl.NumberFormat('en', {style: 'currency', currency}).resolvedOptions().maximumFractionDigits` for KZT, USD, EUR, RUB (and JPY, KWD as controls) | KZT 2, USD 2, EUR 2, RUB 2 (JPY 0, KWD 3), the same as ISO 4217 list one below. `prefill/amounts.ts` reads the digits from `Intl`, so the code holds no currency table; `tests/intake-prefill.test.ts` pins the four values, so a runtime whose data differs fails the test |
+| The ISO 4217 list one says the same | The XML of list one (published 2026-09-17) downloaded from the maintenance agency's site; `CcyMnrUnts` read for each currency | KZT 2 (KAZAKHSTAN), USD 2, EUR 2, RUB 2 |
+| The clarifying-question limit of the database and the intake module agree | `tests/clarifying-limit.test.ts`: the holding's v2 limit 1, a company's stored v1 row with limit 2, a v1 row without the key (0) | The module asks no more questions than the trigger accepts in each case; the v1 row without the key asks none |
+| Typed text never reaches a log line, an audit body, a read event, the job outbox, a job payload or an error | `tests/content-canary.test.ts`: a random canary in the text, an answer and a title edit, through every intake step, the scoring job, the four loaders and five refusals, with the application logger's own options and stdout/stderr captured | The canary is in `content_segments` and `content_texts` (positive control) and nowhere else |
+
+### Sources (read 2026-12-14)
+
+- ISO 4217 maintenance agency, list one (current currency and funds code list):
+  https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml
+  — "Pblshd" 2026-09-17; `CcyMnrUnts` 2 for KZT, USD, EUR and RUB.
+
+### To verify (2026-12-14)
+
+- **Kazakh vocabulary of the prefill and the detector** (`prefill/amounts.ts`, `prefill/dates.ts`,
+  `content/detect-vocabulary.json`): scale words (мың, миллион, миллиард), currency words (теңге), month
+  names (қаңтар … желтоқсан), quarter and half-year words (тоқсан, жартыжылдық) and the function words were
+  written by the team, not taken from a reviewed source. A native reviewer checks them before the pilot.
+  Known ambiguities: "қазан" is also a common noun and a city, "тоқсан" also means "ninety"; both need a
+  year next to them to count as a date, which limits false dates but does not rule them out.
+- **Detection accuracy on real short texts.** The tests use fictional samples. Kazakh against Kyrgyz,
+  Russian text full of Kazakh names, and one-line texts are not measured; the result stays a proposal the
+  author confirms (`i18n-workflow` skill).
+- **The list of invisible characters removed from typed text** (`intake/segments.ts`) was written from
+  memory of the Unicode categories (C0 and C1 controls, zero-width and bidirectional marks, tag
+  characters, variation selectors). It was not compared with the Unicode `Default_Ignorable_Code_Point`
+  property and the bidirectional control list of Unicode 17.0 at the source.
+- **Unicode normalisation of typed text.** The text is stored in NFC. Whether browsers and the messenger
+  send Kazakh letters precomposed is not checked; NFC makes the stored form the same either way.
+
+### Not verified
+
+- The prefill on real proposals: no cleared real text exists. The phrases of `tests/intake-prefill.test.ts`
+  (76 test cases in three languages, with negatives) are fictional.
