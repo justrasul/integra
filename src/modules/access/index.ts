@@ -140,6 +140,7 @@ export {
   type Resource,
   ROLE_ACTIONS,
   type RoleAction,
+  returnedOnly,
   rolesFor,
   routedOnly,
   type Scope,

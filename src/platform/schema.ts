@@ -64,6 +64,8 @@ export interface BusinessLinesTable {
   code: string;
   name_i18n: Json<I18nName>;
   default_curator_id: string | null;
+  /** Routing keywords per locale (tema.is_i18n_keywords); slice 1.4. */
+  keywords_i18n: Defaulted<Json<Record<string, string[]>>>;
   active: Generated<boolean>;
   revision: Generated<number>;
   created_at: CreatedAt;
@@ -420,6 +422,8 @@ export interface TopicsTable {
   card_version_id: string;
   revision: ColumnType<number, never, number>;
   routed_at: ColumnType<Date | null, never, never>;
+  /** The open escalation (tema.escalations); kept in step by tema.decide_topic; slice 1.4. */
+  open_escalation_id: ColumnType<string | null, never, never>;
   deadline_at: ColumnType<Date | null, never, never>;
   created_at: ColumnType<Date, never, never>;
   updated_at: ColumnType<Date, never, never>;
@@ -462,6 +466,96 @@ export interface StageTransitionsTable {
   actor_role: RoleCode | 'system';
   decision_id: ColumnType<string | null, never, never>;
   created_at: ColumnType<Date, never, never>;
+}
+
+// Slice 1.4 (20261214231000_routing.sql, 20261214231100_decisions.sql). Routing events, decisions,
+// escalations and their resolutions are written only by tema.route_topic and tema.decide_topic, so
+// their rows are read-only here.
+type ReadOnly<T> = ColumnType<T, never, never>;
+
+/** A routing explanation: matched rule IDs and other codes, never text (tema.is_routing_explanation). */
+export type RoutingExplanation = { rule_ids: string[] } & Record<string, unknown>;
+
+export interface RoutingProposalsTable {
+  id: Generated<string>;
+  topic_id: string;
+  topic_revision: number;
+  proposed_company_id: string;
+  proposed_business_line_id: string | null;
+  proposed_department_id: string | null;
+  proposed_curator_id: string | null;
+  settings_version_id: string | null;
+  explanation: Json<RoutingExplanation>;
+  created_at: ReadOnly<Date>;
+}
+
+export interface RoutingEventsTable {
+  id: ReadOnly<string>;
+  topic_id: ReadOnly<string>;
+  topic_revision: ReadOnly<number>;
+  proposal_id: ReadOnly<string | null>;
+  company_id: ReadOnly<string>;
+  business_line_id: ReadOnly<string | null>;
+  department_id: ReadOnly<string | null>;
+  curator_id: ReadOnly<string | null>;
+  decided_by: ReadOnly<string>;
+  followed_proposal: ReadOnly<boolean>;
+  created_at: ReadOnly<Date>;
+}
+
+export type ConflictRelation = 'none' | 'financial' | 'family' | 'employment' | 'other';
+
+export interface ConflictDeclarationsTable {
+  id: Generated<string>;
+  topic_id: string;
+  topic_revision: number;
+  /** Must be the bound actor (tema.conflict_declarations_guard, TK001). */
+  user_id: string;
+  has_conflict: boolean;
+  relation: ConflictRelation;
+  note_text_id: string | null;
+  created_at: ReadOnly<Date>;
+}
+
+export type DecisionKind = 'take' | 'rework' | 'reject' | 'escalate';
+export type DeciderRole = 'curator' | 'top_executive';
+
+/** What the decision form showed (tema.is_assessment_seen). */
+export interface AssessmentSeen {
+  score_id: string | null;
+  band: string | null;
+  flags: string[];
+  mode: 'ai' | 'not_ai_assessed';
+}
+
+export interface DecisionsTable {
+  id: ReadOnly<string>;
+  topic_id: ReadOnly<string>;
+  topic_revision: ReadOnly<number>;
+  declaration_id: ReadOnly<string>;
+  decided_by: ReadOnly<string>;
+  actor_role: ReadOnly<DeciderRole>;
+  kind: ReadOnly<DecisionKind>;
+  rejection_reason_id: ReadOnly<string | null>;
+  comment_text_id: ReadOnly<string | null>;
+  assessment_seen: ReadOnly<AssessmentSeen>;
+  created_at: ReadOnly<Date>;
+}
+
+export interface EscalationsTable {
+  id: ReadOnly<string>;
+  topic_id: ReadOnly<string>;
+  raised_by_decision_id: ReadOnly<string>;
+  to_role: ReadOnly<'top_executive'>;
+  due_at: ReadOnly<Date | null>;
+  created_at: ReadOnly<Date>;
+}
+
+export interface EscalationResolutionsTable {
+  id: ReadOnly<string>;
+  escalation_id: ReadOnly<string>;
+  decision_id: ReadOnly<string>;
+  created_at: ReadOnly<Date>;
 }
 
 export type ContentOwnerType = 'card' | 'decision' | 'conflict_note' | 'dsr_response' | 'segment';
@@ -521,6 +615,12 @@ export interface Database {
   'tema.topic_card_versions': TopicCardVersionsTable;
   'tema.stage_transitions': StageTransitionsTable;
   'tema.content_texts': ContentTextsTable;
+  'tema.routing_proposals': RoutingProposalsTable;
+  'tema.routing_events': RoutingEventsTable;
+  'tema.conflict_declarations': ConflictDeclarationsTable;
+  'tema.decisions': DecisionsTable;
+  'tema.escalations': EscalationsTable;
+  'tema.escalation_resolutions': EscalationResolutionsTable;
   'audit.entries': AuditEntriesTable;
   'audit.read_events': AuditReadEventsTable;
   'audit.read_batches': AuditReadBatchesTable;

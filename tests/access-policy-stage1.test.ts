@@ -21,6 +21,7 @@ import {
   type Resource,
   ROLE_ACTIONS,
   type RoleAction,
+  returnedOnly,
   rolesFor,
   routedOnly,
   SELF_ACTIONS,
@@ -29,9 +30,10 @@ import type { Actor, ActorRole } from '../src/modules/access/types';
 import type { RoleCode } from '../src/platform/schema';
 
 // The Stage 1 mechanism of the policy (docs/plans/stage-1.md §C.1; unit, runs here): resource
-// attributes, relation predicates and self actions. Slice 1.3 puts the first relations in force (the
-// protocol office's level on topic.read and attachment.read); the rest of the mechanism is tested
-// through policyWith() with a stand-in table that encodes the §C.2 rules for deciding on a topic. Every predicate fails closed: an attribute a rule needs and
+// attributes, relation predicates and self actions. Slice 1.3 put the first relations in force (the
+// protocol office's level on topic.read and attachment.read); slice 1.4 the topic actions of §C.2, whose
+// SQL twin tests/access-rls-parity.test.ts compares. The mechanism itself is also tested through
+// policyWith() with a stand-in table that encodes the §C.2 rules for deciding on a topic. Every predicate fails closed: an attribute a rule needs and
 // that was not looked up (undefined) gives "no". All IDs are fictional.
 
 const H = '00000000-0000-7000-8000-000000000001';
@@ -95,6 +97,13 @@ describe('relation predicates', () => {
       expect(check(p, curator, { [attr]: false })).toBe(false);
       expect(check(p, curator, {})).toBe(false);
     }
+  });
+
+  it('returnedOnly: only the state code returned counts (slice 1.4, the author resubmitting)', () => {
+    const author = role('author', A);
+    expect(check(returnedOnly, author, { state: 'returned' })).toBe(true);
+    for (const state of ['active', 'rejected', 'withdrawn', 'Returned', '', undefined])
+      expect(check(returnedOnly, author, { state }), String(state)).toBe(false);
   });
 
   it('inLineScope: a role for every line covers any record whose line was looked up', () => {
@@ -221,18 +230,92 @@ describe('grants with relations', () => {
     }
   });
 
-  it('has only the relations of slice 1.3 in force, so other actions still answer by the matrix alone', () => {
-    // Slice 1.3: the protocol office reads a topic and its sources up to its level (topics_app_read).
-    expect(RELATIONS).toEqual({
-      'topic.read': { protocol_office: [levelAllowed] },
-      'attachment.read': { protocol_office: [levelAllowed] },
-    });
+  it('has the relations of slices 1.3 and 1.4 in force (§C.2), and other actions answer by the matrix alone', () => {
+    expect(Object.keys(RELATIONS).sort()).toEqual(
+      [
+        'attachment.read',
+        'topic.decide',
+        'topic.declare_conflict',
+        'topic.escalate',
+        'topic.read',
+        'topic.read_author_identity',
+        'topic.read_log',
+        'topic.read_parties_for_conflict',
+        'topic.resubmit',
+        'topic.route',
+        'topic.write_canonical',
+      ].sort(),
+    );
+    // The protocol office: its level on every topic action it holds (route and canonical text included,
+    // a dated deviation of slice 1.4: fail closed).
     const office = actor([role('protocol_office', H, { level: 1 })]);
-    for (const action of ['topic.read', 'attachment.read'] as const) {
-      expect(can(office, action, { companyId: A, confidentiality: 1 })).toBe(true);
-      expect(can(office, action, { companyId: A, confidentiality: 2 })).toBe(false);
-      expect(can(office, action, { companyId: A })).toBe(false);
+    for (const action of [
+      'topic.read',
+      'attachment.read',
+      'topic.read_author_identity',
+      'topic.read_log',
+      'topic.route',
+      'topic.write_canonical',
+    ] as const) {
+      expect(can(office, action, { companyId: A, confidentiality: 1 }), action).toBe(true);
+      expect(can(office, action, { companyId: A, confidentiality: 2 }), action).toBe(false);
+      expect(can(office, action, { companyId: A }), action).toBe(false);
     }
+    // The curator decides as the stand-in table says, and reads what they may decide on.
+    const curator = actor([role('curator', A, { level: 2, line: LINE_1 })]);
+    for (const action of [
+      'topic.read',
+      'topic.decide',
+      'topic.declare_conflict',
+      'topic.read_parties_for_conflict',
+      'topic.escalate',
+    ] as const) {
+      expect(can(curator, action, RECORD), action).toBe(true);
+      expect(can(curator, action, { ...RECORD, routed: false }), action).toBe(false);
+      expect(can(curator, action, { ...RECORD, businessLineId: LINE_2 }), action).toBe(false);
+      expect(can(curator, action, { ...RECORD, businessLineId: LINE_2, curatorId: ME }), action).toBe(true);
+      expect(can(curator, action, { ...RECORD, confidentiality: 3 }), action).toBe(false);
+    }
+    for (const action of ['topic.route', 'topic.read_log', 'topic.read_author_identity'] as const)
+      expect(can(curator, action, RECORD), action).toBe(false);
+    // The top executive reads any topic up to its level and decides only an escalated one; never escalates.
+    const topExec = actor([role('top_executive', H, { level: 2 })]);
+    expect(can(topExec, 'topic.read', { ...RECORD, escalated: false })).toBe(true);
+    expect(can(topExec, 'topic.read_log', { ...RECORD, escalated: false })).toBe(true);
+    for (const action of [
+      'topic.decide',
+      'topic.declare_conflict',
+      'topic.read_parties_for_conflict',
+    ] as const) {
+      expect(can(topExec, action, RECORD), action).toBe(true);
+      expect(can(topExec, action, { ...RECORD, escalated: false }), action).toBe(false);
+      expect(can(topExec, action, { ...RECORD, confidentiality: 3 }), action).toBe(false);
+    }
+    expect(can(topExec, 'topic.escalate', RECORD)).toBe(false);
+    // The department member reads routed topics of their line and department, and decides nothing.
+    const member = actor([role('department_member', A, { level: 2, line: LINE_1, department: DEPT_1 })]);
+    expect(can(member, 'topic.read', RECORD)).toBe(true);
+    expect(can(member, 'topic.read', { ...RECORD, departmentId: DEPT_2 })).toBe(false);
+    expect(can(member, 'topic.read', { ...RECORD, routed: false })).toBe(false);
+    expect(can(member, 'topic.read', { ...RECORD, businessLineId: LINE_2 })).toBe(false);
+    expect(can(member, 'topic.decide', RECORD)).toBe(false);
+    // The auditor reads, sees the author and the log, and decides nothing; the finance confirmer reads no topic.
+    const auditor = actor([role('auditor', H, { level: 3 })]);
+    for (const action of ['topic.read', 'topic.read_author_identity', 'topic.read_log'] as const)
+      expect(can(auditor, action, RECORD), action).toBe(true);
+    expect(can(auditor, 'topic.decide', RECORD)).toBe(false);
+    expect(can(actor([role('finance_confirmer', H, { level: 3 })]), 'topic.read', RECORD)).toBe(false);
+    // The author: their own topic only; resubmits only while it is returned; never decides.
+    const author = actor([role('author', A)], { twoFactorEnabled: false });
+    const own = { companyId: A, ownerId: ME };
+    expect(can(author, 'topic.resubmit', { ...own, state: 'returned' })).toBe(true);
+    for (const state of ['active', 'rejected', undefined])
+      expect(can(author, 'topic.resubmit', { ...own, state }), String(state)).toBe(false);
+    expect(can(author, 'topic.resubmit', { ...own, ownerId: SOMEONE_ELSE, state: 'returned' })).toBe(false);
+    expect(can(author, 'topic.write_canonical', own)).toBe(true);
+    expect(can(author, 'topic.write_canonical', { ...own, ownerId: SOMEONE_ELSE })).toBe(false);
+    expect(can(author, 'topic.decide', { ...RECORD, ownerId: ME })).toBe(false);
+    // Actions without relations still answer by the matrix alone.
     const curatorElsewhere = actor([role('curator', A, { line: LINE_2 })]);
     expect(can(curatorElsewhere, ACTION, { ...RECORD, routed: false, escalated: false })).toBe(true);
   });
@@ -299,7 +382,11 @@ describe('attributes that were not looked up fail closed', () => {
         expect(policy.can(who, action, resource)).toBe(false);
         expect(() => authorize(who, action, resource)).toThrow(ForbiddenError);
       }
-      expect(can(who, action, { companyId: A, ownerId: ME, confidentiality: 1 })).toBe(true);
+      // With every attribute looked up and every relation holding, the same role is allowed.
+      const full = actor([role(code, H, { level: 3, department: DEPT_1 })]);
+      expect(can(full, action, { ...RECORD, ownerId: ME, state: 'returned' }), `${code} ${action}`).toBe(
+        true,
+      );
     }
   });
 
@@ -339,7 +426,7 @@ describe('attributes that were not looked up fail closed', () => {
     expect(() => {
       (RELATIONS as Record<string, unknown>)['user.read'] = { curator: [] };
     }).toThrow(TypeError);
-    expect(Object.keys(RELATIONS).sort()).toEqual(['attachment.read', 'topic.read']);
+    expect(Object.keys(RELATIONS)).toContain('topic.decide');
     const officeRules = RELATIONS['topic.read']?.protocol_office as Predicate[];
     expect(() => officeRules.push(() => true)).toThrow(TypeError);
     expect(() => (rolesFor('dictionary.write') as RoleCode[]).push('author')).toThrow(TypeError);

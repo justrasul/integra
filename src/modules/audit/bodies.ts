@@ -78,6 +78,12 @@ export const AUDIT_BODY_SPECS = {
     before: ['mode', 'reason'],
     after: ['topic_id', 'submission_id', 'mode', 'reason', 'score_id', 'to_stage', 'revision'],
   },
+  // Slice 1.4: the routing rules' proposal (tema.routing_proposals); rule IDs are codes.
+  'routing.proposed': {
+    subjectType: 'topic',
+    before: [],
+    after: ['topic_id', 'submission_id', 'proposal_id', 'rule_ids', 'settings_version_id'],
+  },
   'submission.created': {
     subjectType: 'submission',
     before: [],
@@ -279,6 +285,32 @@ export function topicAssessedBody(input: {
       score_id: input.scoreId,
       to_stage: input.toStage,
       revision: input.revision,
+    },
+  };
+}
+
+/**
+ * The routing rules proposed a target for a scored topic (slice 1.4; a tema.routing_proposals row). The
+ * worker writes it: the proposal and settings version are IDs, the rules that fired are their code IDs
+ * (`^[a-z0-9_.:-]{1,64}$`), never a keyword or a label.
+ */
+export function routingProposedBody(input: {
+  topicId: string;
+  submissionId: string;
+  proposalId: string;
+  ruleIds: readonly string[];
+  settingsVersionId: string | null;
+}): AuditBody<'routing.proposed'> {
+  return {
+    action: 'routing.proposed',
+    subject: { type: 'topic', id: input.topicId },
+    before: null,
+    after: {
+      topic_id: input.topicId,
+      submission_id: input.submissionId,
+      proposal_id: input.proposalId,
+      rule_ids: [...input.ruleIds],
+      settings_version_id: input.settingsVersionId,
     },
   };
 }

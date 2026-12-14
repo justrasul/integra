@@ -14,6 +14,7 @@ import {
   consentWithdrawnBody,
   dsrClosedBody,
   dsrReceivedBody,
+  routingProposedBody,
   submissionClarificationRequestedBody,
   submissionCreatedBody,
   submissionProcessingStartedBody,
@@ -120,6 +121,13 @@ const BODIES: AuditBody[] = [
       revision: 1,
     }),
   ),
+  routingProposedBody({
+    topicId: ID,
+    submissionId: USER,
+    proposalId: COMPANY,
+    ruleIds: ['line-keyword:construction', 'default-curator'],
+    settingsVersionId: null,
+  }),
   topicAssessedBody({
     topicId: ID,
     submissionId: USER,
@@ -280,7 +288,8 @@ describe('audit bodies (§F.0.1)', () => {
 
   it('carries values, never text: IDs, enum codes, booleans, integers and timestamps', () => {
     for (const body of BODIES) {
-      for (const value of [...Object.values(body.after), ...Object.values(body.before ?? {})]) {
+      // An array holds codes too (routing.proposed: rule_ids).
+      for (const value of [...Object.values(body.after), ...Object.values(body.before ?? {})].flat()) {
         const ok =
           value === null ||
           typeof value === 'boolean' ||

@@ -53,6 +53,9 @@ export const AUDIT_ACTIONS = {
   // company's chain, registered for tema_worker in audit.writer_actions (20261214190000).
   'topic.registered': { version: 1, lane: 'decision' },
   'topic.assessed': { version: 1, lane: 'decision' },
+  // Slice 1.4: the system's routing proposal for a scored topic, on the topic company's chain,
+  // registered for tema_worker in audit.writer_actions (20261214231000_routing.sql).
+  'routing.proposed': { version: 1, lane: 'decision' },
 
   // Intake (subject: submission; body fields in bodies.ts, plan §F.0.1): the author's steps before a
   // topic exists, on the submission company's chain, role `author`. Never the typed text: counts, IDs,

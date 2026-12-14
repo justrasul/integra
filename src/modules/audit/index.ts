@@ -16,6 +16,7 @@ export {
   consentWithdrawnBody,
   dsrClosedBody,
   dsrReceivedBody,
+  routingProposedBody,
   submissionClarificationRequestedBody,
   submissionCreatedBody,
   submissionProcessingStartedBody,

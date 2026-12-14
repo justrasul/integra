@@ -61,6 +61,7 @@
   "errors.dictionary.system_stage": "Shown when the protocol office tries to deactivate one of the nine stages the topic state machine uses, or to change its code or its Final stage setting. Names and order stay editable.",
   "audit.actions.topic.registered": "Audit log label: an author confirmed a proposal and it became a topic with its topic ID.",
   "audit.actions.topic.assessed": "Audit log label: the system ended the topic's pending assessment, with a score or as Not AI-assessed with a reason. Not a decision about the topic.",
+  "audit.actions.routing.proposed": "Audit log label: the routing rules proposed a company, business line and curator for a scored topic. Advice only: a person routes the topic.",
   "errors.intake.level_c3": "Shown when an author chooses C3 (strictly confidential) on the submission form. ADR 0004: C3 is processed only on the self-hosted path inside Kazakhstan, which does not exist yet, so the form accepts C1 (and C2 only while the protocol office allows it). Say why; do not promise a date.",
   "errors.intake.level_not_accepted": "Shown when an author chooses C2 while the setting intake.acceptHigherLevelsManualOnly is off.",
   "errors.intake.wrong_state": "Shown when a submission step no longer fits the submission's state, for example a second confirmation in another tab.",

@@ -6,7 +6,9 @@ import { createTestDatabase, type TestDatabase } from './helpers/test-db';
 // checks every grant of slice 1.1, and the refusals: the role sees reference data without person IDs and
 // may enqueue jobs and append registered system audit entries, nothing else. Later slices add their lines
 // to EXPECTED_* in the migration that grants them: slice 1.3 the intake and topic tables of §E.1
-// (migrations 20261214160000, 20261214170000, 20261214180000). The queue role tema_queue (review of slice 1.1,
+// (migrations 20261214160000, 20261214170000, 20261214180000); slice 1.4 the routing proposals, the
+// keywords of a line and tema.routing_candidates (migration 20261214231000), and the refusals of the
+// decision tables (20261214231100). The queue role tema_queue (review of slice 1.1,
 // migration 20261213160000) is checked the same way. All data is fictional.
 
 let t: TestDatabase;
@@ -28,6 +30,8 @@ const EXPECTED_TABLE_PRIVILEGES = [
   'tema.consent_text_versions SELECT',
   'tema.content_segments SELECT',
   'tema.content_texts SELECT',
+  // Slice 1.4 (§E.1): the routing rules' proposals, read and written by the pipeline.
+  'tema.routing_proposals SELECT',
   'tema.stage_transitions SELECT',
   'tema.stages SELECT',
   'tema.submissions SELECT',
@@ -47,7 +51,8 @@ const REFERENCE_COLUMNS = [
 ];
 /** Column-level privileges where there is no table-level one. */
 const EXPECTED_COLUMN_PRIVILEGES = [
-  ...REFERENCE_COLUMNS.map((c) => `tema.business_lines.${c} SELECT`),
+  // Slice 1.4: a line's routing keywords, reference data without a person.
+  ...[...REFERENCE_COLUMNS, 'keywords_i18n'].sort().map((c) => `tema.business_lines.${c} SELECT`),
   // Slice 1.3: drafts of origin rules or ai (the policy), never created_by.
   ...[
     'field_sources',
@@ -94,6 +99,18 @@ const EXPECTED_COLUMN_PRIVILEGES = [
   'tema.job_outbox.queue INSERT',
   'tema.job_outbox.singleton_key INSERT',
   'tema.job_outbox.start_after INSERT',
+  // Slice 1.4: a proposal names its target and rules; the guard sets created_at.
+  ...[
+    'explanation',
+    'id',
+    'proposed_business_line_id',
+    'proposed_company_id',
+    'proposed_curator_id',
+    'proposed_department_id',
+    'settings_version_id',
+    'topic_id',
+    'topic_revision',
+  ].map((c) => `tema.routing_proposals.${c} INSERT`),
   // assess and reassess as the system (the policy and the guard), never actor_id.
   ...['action', 'actor_role', 'revision', 'topic_id'].map((c) => `tema.stage_transitions.${c} INSERT`),
   'tema.submissions.state UPDATE',
@@ -117,9 +134,14 @@ const EXPECTED_FUNCTIONS = [
   'tema.is_field_sources',
   'tema.is_i18n_name',
   'tema.is_locator',
+  // Slice 1.4: the value checks of the proposal's explanation.
+  'tema.is_routing_code_value',
+  'tema.is_routing_explanation',
   'tema.job_payload_valid',
   'tema.job_singleton_key_valid',
   'tema.live_consents',
+  // Slice 1.4 (§E.1): curator candidates for a proposal, membership and user IDs only.
+  'tema.routing_candidates',
   'tema.setting',
   'tema.setting_keys',
 ];
@@ -147,7 +169,7 @@ describe('tema_worker', () => {
     });
   });
 
-  it('has exactly the table, column and function privileges of slices 1.1 to 1.3', async () => {
+  it('has exactly the table, column and function privileges of slices 1.1 to 1.4', async () => {
     const tables = await sql<{ p: string }>`
       select c.oid::regclass::text || ' ' || p.privilege_type as p
         from pg_class c join pg_namespace n on n.oid = c.relnamespace,
@@ -241,6 +263,8 @@ describe('tema_worker', () => {
       'content_texts content_texts_worker_read SELECT',
       'departments departments_worker_read SELECT',
       'job_outbox job_outbox_worker_insert INSERT',
+      'routing_proposals routing_proposals_worker_insert INSERT',
+      'routing_proposals routing_proposals_worker_read SELECT',
       'stage_transitions stage_transitions_worker_insert INSERT',
       'stage_transitions stage_transitions_worker_read SELECT',
       'stages stages_worker_read SELECT',
@@ -278,6 +302,12 @@ describe('tema_worker', () => {
       'tema.job_outbox',
       // Slice 1.3: the topic counter is written only by tema.next_topic_number at registration.
       'tema.topic_counters',
+      // Slice 1.4 (§E.1): who routed, declared, decided or escalated; the worker sees none of it.
+      'tema.routing_events',
+      'tema.conflict_declarations',
+      'tema.decisions',
+      'tema.escalations',
+      'tema.escalation_resolutions',
       'audit.entries',
       'audit.chain_heads',
       'audit.anchors',
@@ -318,6 +348,21 @@ describe('tema_worker', () => {
       sql`update tema.topics set company_id = company_id, curator_id = null`,
       sql`update tema.submissions set proposed_company_id = null`,
       sql`select subject_topic_id, refusal_reason_id, response_text_id from tema.data_subject_requests`,
+      // Slice 1.4: routing, deciding, resubmitting and the person-facing reads are a person's, never the
+      // worker's (20261214231100, 20261214231200).
+      sql`select * from tema.route_topic(gen_random_uuid(), 2, gen_random_uuid(), null, null, null, null)`,
+      sql`select * from tema.decide_topic(gen_random_uuid(), 3, gen_random_uuid(), gen_random_uuid(), 'take',
+                                          'curator', null, null, '{}', null)`,
+      sql`select * from tema.resubmit_topic(gen_random_uuid(), 4, gen_random_uuid())`,
+      sql`select * from tema.author_topic_decisions(gen_random_uuid())`,
+      sql`select * from tema.topic_author_ref(gen_random_uuid())`,
+      sql`select * from tema.conflict_parties(gen_random_uuid())`,
+      sql`select * from tema.topic_rights(gen_random_uuid())`,
+      sql`select tema.topic_visible_to_actor(t) from tema.topics t limit 1`,
+      sql`select * from audit.topic_extract(gen_random_uuid())`,
+      sql`insert into tema.conflict_declarations (topic_id, topic_revision, user_id, has_conflict, relation)
+          values (gen_random_uuid(), 3, gen_random_uuid(), false, 'none')`,
+      sql`update tema.business_lines set keywords_i18n = '{}'`,
     ]) {
       await expect(call.execute(t.worker)).rejects.toMatchObject({ code: '42501' });
     }

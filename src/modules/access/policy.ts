@@ -22,8 +22,9 @@ import type { Actor, ActorRole } from './types';
 //   2. relation predicates per action and role (RELATIONS): grants() needs the matrix role, the company
 //      scope, the owner-only rule and every predicate listed for the action and that role;
 //   3. self actions (SELF_ACTIONS) that any signed-in person may take on their own record only.
-// The mechanism lands before any action uses it: RELATIONS is empty until the slices that add topic
-// actions fill it, each with its SQL twin in the RLS policies.
+// The mechanism landed before any action used it; the slices that add topic actions fill RELATIONS,
+// each with its SQL twin (slice 1.3: the topic policies; slice 1.4: tema.actor_topic_grants, which the
+// topic policy, tema.topic_rights and the topic-moving functions use).
 
 /** Actions decided by the role matrix. */
 export const ROLE_ACTIONS = [
@@ -49,6 +50,15 @@ export const ROLE_ACTIONS = [
   'submission.confirm',
   'topic.read',
   'attachment.read',
+  'topic.read_author_identity',
+  'topic.read_parties_for_conflict',
+  'topic.read_log',
+  'topic.route',
+  'topic.write_canonical',
+  'topic.declare_conflict',
+  'topic.decide',
+  'topic.escalate',
+  'topic.resubmit',
 ] as const;
 
 export type RoleAction = (typeof ROLE_ACTIONS)[number];
@@ -113,8 +123,31 @@ const MATRIX: Readonly<Record<RoleAction, readonly RoleCode[]>> = deepFreeze({
   'submission.read': ['author'],
   'submission.edit': ['author'],
   'submission.confirm': ['author'],
-  'topic.read': ['author', 'protocol_office'],
-  'attachment.read': ['author', 'protocol_office'],
+  // Slice 1.4 (§C.2, §B.4): every staff role but the finance confirmer reads a topic, with the relations
+  // below. RLS twin: topics_app_read through tema.topic_visible_to_actor, and tema.actor_topic_grants for
+  // every other action (20261214231100_decisions.sql); tests/access-rls-parity.test.ts compares the two.
+  'topic.read': ['author', 'protocol_office', 'top_executive', 'auditor', 'curator', 'department_member'],
+  'attachment.read': [
+    'author',
+    'protocol_office',
+    'top_executive',
+    'auditor',
+    'curator',
+    'department_member',
+  ],
+  // Who the author is (users row, display name): the protocol office and the auditor, a logged read.
+  'topic.read_author_identity': ['protocol_office', 'auditor'],
+  // The parties at the conflict step (tema.conflict_parties): exactly the topics the actor may decide on.
+  'topic.read_parties_for_conflict': ['curator', 'top_executive'],
+  // Actor IDs in the topic log extract (audit.topic_extract); everyone else sees role codes only.
+  'topic.read_log': ['auditor', 'protocol_office', 'top_executive'],
+  'topic.route': ['protocol_office'],
+  // The human canonical English title and summary: the protocol office, or the author on their own topic.
+  'topic.write_canonical': ['protocol_office', 'author'],
+  'topic.declare_conflict': ['curator', 'top_executive'],
+  'topic.decide': ['curator', 'top_executive'],
+  'topic.escalate': ['curator'],
+  'topic.resubmit': ['author'],
 });
 
 /** Actions where a role may act only on records it owns (resource.ownerId): a curator's codes, an author's proposals. */
@@ -127,6 +160,8 @@ const OWNER_ONLY_FOR: Readonly<Partial<Record<RoleAction, readonly RoleCode[]>>>
   'submission.confirm': ['author'],
   'topic.read': ['author'],
   'attachment.read': ['author'],
+  'topic.write_canonical': ['author'],
+  'topic.resubmit': ['author'],
 });
 
 export interface Resource {
@@ -153,6 +188,8 @@ export interface Resource {
   routed?: boolean;
   /** The record is escalated to the top executive. */
   escalated?: boolean;
+  /** The topic's state code (tema.topics.state: active, returned, rejected, ...); slice 1.4. */
+  state?: string;
 }
 
 /**
@@ -188,6 +225,9 @@ export const assignedCurator: Predicate = (actor, _role, resource) =>
 /** The record is escalated (the top executive deciding). */
 export const escalatedOnly: Predicate = (_actor, _role, resource) => resource.escalated === true;
 
+/** The topic is returned for rework (the author resubmitting); only that state code counts. */
+export const returnedOnly: Predicate = (_actor, _role, resource) => resource.state === 'returned';
+
 /** At least one of the predicates holds (for example a curator's `assignedCurator` or `inLineScope`). */
 export function anyOf(...predicates: readonly Predicate[]): Predicate {
   return (actor, role, resource) => predicates.some((p) => p(actor, role, resource));
@@ -211,12 +251,43 @@ function deepFreeze<T>(value: T): T {
  * The relations in force. Each slice that adds a topic action lists its predicates here (§C.2), with
  * the SQL twin in its RLS policies and a row in tests/access-policy-stage1.test.ts. Frozen to the last
  * array: no code can add, drop or swap a rule after start (review of slice 1.1).
- * - Slice 1.3: the protocol office reads a topic and its sources only up to its level (topics_app_read:
- *   `confidentiality <= tema.actor_role_max_level(company_id, ARRAY['protocol_office'])`).
+ * - Slice 1.3: the protocol office reads a topic and its sources only up to its level.
+ * - Slice 1.4 (§C.2, §B.4): the other staff readers, routing, the canonical text, the conflict step,
+ *   decisions, escalation, the log extract and resubmission. SQL twin: tema.actor_topic_grants
+ *   (20261214231100_decisions.sql), the membership's level against the topic's at the topic's company
+ *   or an ancestor. Two dated deviations from the §C.2 table (plan, slice 1.4 notes of 2026-12-14): a
+ *   curator also reads the topics they are the assigned curator of (reading covers deciding), and
+ *   topic.route and topic.write_canonical need levelAllowed (fail closed).
  */
+const CURATOR_ON_TOPIC: readonly Predicate[] = [
+  levelAllowed,
+  routedOnly,
+  anyOf(assignedCurator, inLineScope),
+];
+const TOP_EXECUTIVE_ON_ESCALATED: readonly Predicate[] = [levelAllowed, escalatedOnly];
+const STAFF_READ = {
+  protocol_office: [levelAllowed],
+  top_executive: [levelAllowed],
+  auditor: [levelAllowed],
+  curator: CURATOR_ON_TOPIC,
+  department_member: [levelAllowed, routedOnly, inLineScope, inDepartmentScope],
+};
 export const RELATIONS: RelationTable = deepFreeze({
-  'topic.read': { protocol_office: [levelAllowed] },
-  'attachment.read': { protocol_office: [levelAllowed] },
+  'topic.read': STAFF_READ,
+  'attachment.read': STAFF_READ,
+  'topic.read_author_identity': { protocol_office: [levelAllowed], auditor: [levelAllowed] },
+  'topic.read_log': {
+    auditor: [levelAllowed],
+    protocol_office: [levelAllowed],
+    top_executive: [levelAllowed],
+  },
+  'topic.route': { protocol_office: [levelAllowed] },
+  'topic.write_canonical': { protocol_office: [levelAllowed] },
+  'topic.decide': { curator: CURATOR_ON_TOPIC, top_executive: TOP_EXECUTIVE_ON_ESCALATED },
+  'topic.declare_conflict': { curator: CURATOR_ON_TOPIC, top_executive: TOP_EXECUTIVE_ON_ESCALATED },
+  'topic.read_parties_for_conflict': { curator: CURATOR_ON_TOPIC, top_executive: TOP_EXECUTIVE_ON_ESCALATED },
+  'topic.escalate': { curator: CURATOR_ON_TOPIC },
+  'topic.resubmit': { author: [returnedOnly] },
 });
 
 export function rolesFor(action: RoleAction): readonly RoleCode[] {

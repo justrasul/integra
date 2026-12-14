@@ -159,22 +159,25 @@ describe('card originals', () => {
           .execute(),
       );
     await expect(insert({ owner_type: 'segment' })).rejects.toMatchObject({ code: 'TX001' });
+    // Slice 1.4 opens decision comments and conflict notes (20261214231100_decisions.sql): an original of
+    // the right field passes the guard but is refused at commit unless its decision or declaration names
+    // it in the same transaction (TX011); a field the owner type does not have is refused at once.
     await expect(insert({ owner_type: 'decision', field: 'comment' })).rejects.toMatchObject({
-      code: 'TX002',
+      code: 'TX011',
     });
     await expect(insert({ owner_type: 'conflict_note', field: 'comment' })).rejects.toMatchObject({
-      code: 'TX002',
+      code: 'TX003',
     });
     await expect(insert({ engine: 'machine', is_original: false })).rejects.toMatchObject({ code: 'TX002' });
-    // A translation: the application's policy writes originals only, and the CHECK of this slice refuses
-    // every non-original row, the owner's included.
-    await expect(insert({ engine: 'human', is_original: false })).rejects.toMatchObject({ code: '42501' });
+    // A human non-original is accepted only as the canonical English title or summary of a card (slice
+    // 1.4, tests/routing-db.test.ts); any other is refused by the guard, the owner's included.
+    await expect(insert({ engine: 'human', is_original: false })).rejects.toMatchObject({ code: 'TX002' });
     await expect(
       sql`insert into tema.content_texts (owner_type, owner_id, field, locale, text, source_sha256, engine, is_original)
           values ('card', ${topic.cardVersionId}::uuid, 'title', 'ru', 'Перевод', ${'a'.repeat(64)}, 'human', false)`.execute(
         t.owner,
       ),
-    ).rejects.toMatchObject({ code: '23514' });
+    ).rejects.toMatchObject({ code: 'TX002' });
     // The worker may insert machine and sample rows only, and the guard refuses those until slice 1.6.
     await expect(
       t.worker

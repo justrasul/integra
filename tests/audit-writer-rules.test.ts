@@ -222,6 +222,8 @@ describe('audit.append writer rules (migration 20261213150000)', () => {
       { writer: 'tema_auth', action: 'auth.sign_in_failed', entry_version: 1, subject_type: 'user' },
       { writer: 'tema_auth', action: 'auth.signed_in', entry_version: 1, subject_type: 'user' },
       { writer: 'tema_auth', action: 'auth.signed_out', entry_version: 1, subject_type: 'user' },
+      // Slice 1.4 (migration 20261214231000): the routing rules' proposal for a scored topic.
+      { writer: 'tema_worker', action: 'routing.proposed', entry_version: 1, subject_type: 'topic' },
       // Slice 1.3 (migration 20261214190000): the worker's first action, the manual-only assessment.
       { writer: 'tema_worker', action: 'topic.assessed', entry_version: 1, subject_type: 'topic' },
     ]);
