@@ -115,10 +115,10 @@ line's default), with its explanation, and the protocol office decides. The cura
 a company; the parties are shown only at the conflict step, and that view is logged. A rejection needs an active
 reason the author may see and a comment, both shown to the author; the top executive resolves escalations from the
 decision queue; the author resubmits a returned topic, and a changed company sends it back to routing. Checked by
-`e2e/human-funnel.spec.ts` (360 px and the `en-XA` pseudo-locale) and `e2e/stage1-demo.spec.ts`. Open from it: the
-review of the slice, the Russian and Kazakh strings awaiting the holding's review, a keyword field in Office →
-Dictionaries (slice 1.5), escalation due times once a work calendar is approved, and scores in the decision form
-(slice 1.7).
+`e2e/human-funnel.spec.ts` (360 px and the `en-XA` pseudo-locale) and `e2e/stage1-demo.spec.ts`; CI passed on
+part B (run 49351134869, all four jobs). Open from it: the review of the slice, the Russian and Kazakh strings
+awaiting the holding's review, a keyword field in Office → Dictionaries (slice 1.5), escalation due times once a
+work calendar is approved, and scores in the decision form (slice 1.7).
 
 Acceptance criteria:
 - Web form (PWA): consent, in-browser audio recording, file upload, text input.
