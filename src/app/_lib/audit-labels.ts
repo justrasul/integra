@@ -19,6 +19,10 @@ export const AUDIT_SUBJECT_TYPES = [
   'rejection_reason',
   'stage',
   'sla',
+  'data_subject_request',
+  'dsr_register',
+  'submission',
+  'routing_queue',
 ] as const;
 
 /** Joins the non-empty parts of a cell with a middle dot. */

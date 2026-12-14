@@ -1,0 +1,15 @@
+{
+  "field": {
+    "title": "Атауы",
+    "summary": "Қысқаша",
+    "counterparty": "Серіктес тарап",
+    "ask": "Не сұрайсыз",
+    "timeline_text": "Мерзімдер",
+    "author_brings": "Сіз не әкелесіз",
+    "proposed_company_id": "Холдинг компаниясы",
+    "amount_minor": "Сома",
+    "currency": "Валютасы",
+    "timeline_date": "Күні",
+    "confidentiality": "Құпиялылық"
+  }
+}

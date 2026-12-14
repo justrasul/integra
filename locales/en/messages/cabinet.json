@@ -1,0 +1,33 @@
+{
+  "title": "My topics",
+  "subtitle": "Your topics and their stages. Each change of stage appears here.",
+  "empty": "No topics yet. Submit one and it appears here with its stage.",
+  "untitled": "Untitled",
+  "topic": {
+    "registered": "Your topic is registered: {id}.",
+    "id": "Topic ID",
+    "stage": "Stage",
+    "company": "Company",
+    "level": "Confidentiality",
+    "language": "Language of the original",
+    "submitted": "Submitted",
+    "card": "Card",
+    "history": "History",
+    "system": "System",
+    "logged": "Opening this page is recorded in the audit log.",
+    "back": "Back to my topics"
+  },
+  "assessment": {
+    "pending": "Waiting for assessment",
+    "not_ai_assessed": "Not AI-assessed",
+    "ai": "AI-assessed"
+  },
+  "reason": {
+    "author_choice": "You chose review without AI.",
+    "no_ai_consent": "No consent to review with AI.",
+    "consent_withdrawn": "You withdrew the consent to review with AI.",
+    "level": "Confidential topic: only people read it.",
+    "settings_off": "AI is switched off in the holding’s settings.",
+    "ai_unavailable": "AI was unavailable."
+  }
+}

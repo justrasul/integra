@@ -5,12 +5,88 @@
     "aiOnNote": "‏‮AI‬‏ ‏‮drafts‬‏ ‏‮a‬‏ ‏‮card‬‏ ‏‮and‬‏ ‏‮gives‬‏ ‏‮an‬‏ ‏‮advisory‬‏ ‏‮score;‬‏ ‏‮a‬‏ ‏‮person‬‏ ‏‮decides.‬‏",
     "aiOffNote": "‏‮No‬‏ ‏‮AI‬‏ ‏‮task‬‏ ‏‮runs‬‏ ‏‮on‬‏ ‏‮your‬‏ ‏‮topic:‬‏ ‏‮a‬‏ ‏‮staff‬‏ ‏‮member‬‏ ‏‮reads‬‏ ‏‮it‬‏ ‏‮and‬‏ ‏‮fills‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮card.‬‏ ‏‮This‬‏ ‏‮takes‬‏ ‏‮longer.‬‏",
     "change": "‏‮Change‬‏ ‏‮in‬‏ ‏‮Cabinet‬‏ ‏‮←‬‏ ‏‮Privacy‬‏",
-    "formNext": "‏‮The‬‏ ‏‮submission‬‏ ‏‮form‬‏ ‏‮opens‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮next‬‏ ‏‮release.‬‏ ‏‮Your‬‏ ‏‮consent‬‏ ‏‮and‬‏ ‏‮your‬‏ ‏‮AI‬‏ ‏‮choice‬‏ ‏‮are‬‏ ‏‮already‬‏ ‏‮saved.‬‏"
+    "open": "‏‮Unfinished‬‏ ‏‮submissions‬‏",
+    "openStarted": "‏‮Started‬‏ {date}",
+    "continue": "‏‮Continue‬‏",
+    "state": {
+      "draft": "‏‮No‬‏ ‏‮text‬‏ ‏‮yet‬‏",
+      "processing": "‏‮Being‬‏ ‏‮processed‬‏",
+      "awaiting_clarification": "‏‮Questions‬‏ ‏‮to‬‏ ‏‮answer‬‏",
+      "awaiting_confirmation": "‏‮Ready‬‏ ‏‮to‬‏ ‏‮confirm‬‏"
+    }
   },
   "clarify": {
     "ask": "‏‮What‬‏ ‏‮exactly‬‏ ‏‮do‬‏ ‏‮you‬‏ ‏‮ask‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮to‬‏ ‏‮do‬‏ ‏‮or‬‏ ‏‮decide?‬‏",
     "amount_minor": "‏‮What‬‏ ‏‮amount‬‏ ‏‮is‬‏ ‏‮involved,‬‏ ‏‮and‬‏ ‏‮in‬‏ ‏‮which‬‏ ‏‮currency?‬‏",
     "timeline_date": "‏‮By‬‏ ‏‮when‬‏ ‏‮should‬‏ ‏‮this‬‏ ‏‮happen?‬‏",
     "proposed_company_id": "‏‮Which‬‏ ‏‮company‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮is‬‏ ‏‮this‬‏ ‏‮proposal‬‏ ‏‮for?‬‏"
+  },
+  "steps": {
+    "label": "‏‮Steps‬‏",
+    "level": "‏‮Level‬‏",
+    "text": "‏‮Text‬‏",
+    "card": "‏‮Card‬‏",
+    "confirm": "‏‮Confirm‬‏"
+  },
+  "level": {
+    "title": "‏‮Start‬‏ ‏‮a‬‏ ‏‮submission‬‏",
+    "company": "‏‮You‬‏ ‏‮submit‬‏ ‏‮from‬‏",
+    "companyHint": "‏‮Your‬‏ ‏‮company‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮holding.‬‏ ‏‮The‬‏ ‏‮topic‬‏ ‏‮is‬‏ ‏‮registered‬‏ ‏‮there.‬‏",
+    "legend": "‏‮Confidentiality‬‏ ‏‮level‬‏",
+    "c1Hint": "‏‮Ordinary‬‏ ‏‮business‬‏ ‏‮information.‬‏ ‏‮Choose‬‏ ‏‮it‬‏ ‏‮unless‬‏ ‏‮the‬‏ ‏‮proposal‬‏ ‏‮is‬‏ ‏‮confidential.‬‏",
+    "c2Hint": "‏‮Confidential.‬‏ ‏‮Only‬‏ ‏‮people‬‏ ‏‮read‬‏ ‏‮it:‬‏ ‏‮no‬‏ ‏‮AI‬‏ ‏‮task‬‏ ‏‮runs‬‏ ‏‮on‬‏ ‏‮this‬‏ ‏‮topic.‬‏",
+    "c3Hint": "‏‮Strictly‬‏ ‏‮confidential‬‏ ‏‮proposals‬‏ ‏‮are‬‏ ‏‮not‬‏ ‏‮accepted‬‏ ‏‮here.‬‏ ‏‮Bring‬‏ ‏‮them‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮in‬‏ ‏‮person.‬‏",
+    "start": "‏‮Start‬‏",
+    "starting": "‏‮Starting…‬‏"
+  },
+  "text": {
+    "title": "‏‮Describe‬‏ ‏‮your‬‏ ‏‮proposal‬‏",
+    "label": "‏‮Your‬‏ ‏‮proposal‬‏",
+    "hint": "‏‮What‬‏ ‏‮you‬‏ ‏‮propose,‬‏ ‏‮what‬‏ ‏‮you‬‏ ‏‮ask‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮to‬‏ ‏‮do,‬‏ ‏‮and‬‏ ‏‮the‬‏ ‏‮amount‬‏ ‏‮and‬‏ ‏‮dates‬‏ ‏‮if‬‏ ‏‮you‬‏ ‏‮know‬‏ ‏‮them.‬‏ ‏‮Separate‬‏ ‏‮parts‬‏ ‏‮with‬‏ ‏‮a‬‏ ‏‮blank‬‏ ‏‮line.‬‏",
+    "minimise": "‏‮Write‬‏ ‏‮only‬‏ ‏‮what‬‏ ‏‮the‬‏ ‏‮proposal‬‏ ‏‮needs.‬‏ ‏‮Leave‬‏ ‏‮out‬‏ ‏‮other‬‏ ‏‮people’s‬‏ ‏‮personal‬‏ ‏‮data,‬‏ ‏‮ID‬‏ ‏‮numbers‬‏ ‏‮and‬‏ ‏‮bank‬‏ ‏‮details.‬‏",
+    "rulesOnly": "‏‮Fixed‬‏ ‏‮rules‬‏ ‏‮fill‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮card‬‏ ‏‮from‬‏ ‏‮your‬‏ ‏‮text.‬‏ ‏‮No‬‏ ‏‮AI‬‏ ‏‮is‬‏ ‏‮used‬‏ ‏‮at‬‏ ‏‮this‬‏ ‏‮step.‬‏",
+    "submit": "‏‮Make‬‏ ‏‮the‬‏ ‏‮card‬‏",
+    "submitting": "‏‮Making‬‏ ‏‮the‬‏ ‏‮card…‬‏"
+  },
+  "manualOnly": "‏‮C2:‬‏ ‏‮only‬‏ ‏‮people‬‏ ‏‮read‬‏ ‏‮this‬‏ ‏‮topic.‬‏ ‏‮No‬‏ ‏‮AI‬‏ ‏‮task‬‏ ‏‮runs‬‏ ‏‮on‬‏ ‏‮it.‬‏",
+  "card": {
+    "title": "‏‮Check‬‏ ‏‮the‬‏ ‏‮card‬‏",
+    "intro": "‏‮Fixed‬‏ ‏‮rules‬‏ ‏‮filled‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮card‬‏ ‏‮from‬‏ ‏‮your‬‏ ‏‮text.‬‏ ‏‮Correct‬‏ ‏‮anything‬‏ ‏‮that‬‏ ‏‮is‬‏ ‏‮wrong.‬‏",
+    "empty": "‏‮Not‬‏ ‏‮filled‬‏ ‏‮in‬‏",
+    "fromText": "‏‮From‬‏ ‏‮your‬‏ ‏‮text‬‏",
+    "edit": "‏‮Edit‬‏ ‏‮the‬‏ ‏‮card‬‏",
+    "save": "‏‮Save‬‏ ‏‮the‬‏ ‏‮card‬‏",
+    "saving": "‏‮Saving…‬‏",
+    "saved": "‏‮The‬‏ ‏‮card‬‏ ‏‮is‬‏ ‏‮saved.‬‏",
+    "amountHint": "‏‮In‬‏ ‏‮units‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮currency,‬‏ ‏‮for‬‏ ‏‮example‬‏ ‏‮15000000‬‏ ‏‮or‬‏ ‏‮15000000.50.‬‏",
+    "companyNone": "‏‮Not‬‏ ‏‮chosen‬‏",
+    "currencyNone": "‏‮No‬‏ ‏‮currency‬‏"
+  },
+  "language": {
+    "chip": "‏‮Detected‬‏ ‏‮language:‬‏ {language} ‏‮—‬‏ ‏‮change‬‏ ‏‮it‬‏ ‏‮if‬‏ ‏‮wrong‬‏",
+    "author": "‏‮Language:‬‏ {language} ‏‮(your‬‏ ‏‮choice)‬‏",
+    "missing": "‏‮The‬‏ ‏‮language‬‏ ‏‮was‬‏ ‏‮not‬‏ ‏‮detected.‬‏ ‏‮Choose‬‏ ‏‮the‬‏ ‏‮language‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮text.‬‏",
+    "label": "‏‮Language‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮text‬‏",
+    "change": "‏‮Change‬‏ ‏‮the‬‏ ‏‮language‬‏",
+    "save": "‏‮Save‬‏ ‏‮the‬‏ ‏‮language‬‏",
+    "saved": "‏‮The‬‏ ‏‮language‬‏ ‏‮is‬‏ ‏‮saved.‬‏"
+  },
+  "questions": {
+    "title": "‏‮Questions‬‏",
+    "intro": "{count,plural,zero{# ‏‮questions‬‏} one{# ‏‮question‬‏} two{# ‏‮questions‬‏} few{# ‏‮questions‬‏} many{# ‏‮questions‬‏} other{# ‏‮questions‬‏}} ‏‮to‬‏ ‏‮complete‬‏ ‏‮the‬‏ ‏‮card.‬‏ ‏‮You‬‏ ‏‮may‬‏ ‏‮go‬‏ ‏‮on‬‏ ‏‮without‬‏ ‏‮answering.‬‏",
+    "answerLabel": "‏‮Your‬‏ ‏‮answer‬‏",
+    "answer": "‏‮Answer‬‏",
+    "answering": "‏‮Saving…‬‏",
+    "answered": "‏‮Answered‬‏",
+    "saved": "‏‮The‬‏ ‏‮answer‬‏ ‏‮is‬‏ ‏‮saved.‬‏",
+    "skip": "‏‮Go‬‏ ‏‮on‬‏ ‏‮without‬‏ ‏‮answering‬‏",
+    "skipping": "‏‮Going‬‏ ‏‮on…‬‏"
+  },
+  "confirm": {
+    "title": "‏‮Confirm‬‏",
+    "intro": "‏‮After‬‏ ‏‮confirmation‬‏ ‏‮the‬‏ ‏‮card‬‏ ‏‮is‬‏ ‏‮fixed‬‏ ‏‮and‬‏ ‏‮you‬‏ ‏‮get‬‏ ‏‮a‬‏ ‏‮topic‬‏ ‏‮ID.‬‏ ‏‮Staff‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮read‬‏ ‏‮the‬‏ ‏‮topic‬‏ ‏‮from‬‏ ‏‮there.‬‏",
+    "answerFirst": "‏‮Answer‬‏ ‏‮the‬‏ ‏‮questions‬‏ ‏‮or‬‏ ‏‮go‬‏ ‏‮on‬‏ ‏‮without‬‏ ‏‮answering,‬‏ ‏‮then‬‏ ‏‮confirm.‬‏",
+    "submit": "‏‮Confirm‬‏ ‏‮and‬‏ ‏‮send‬‏",
+    "submitting": "‏‮Sending…‬‏"
   }
 }

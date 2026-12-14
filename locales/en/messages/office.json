@@ -200,6 +200,12 @@
     "refused": "The request is refused.",
     "ownRequest": "This is your own request. Another member of the protocol office answers it.",
     "readOnly": "You can read the requests; the protocol office answers them.",
-    "closedNote": "This request is closed."
+    "closedNote": "This request is closed.",
+    "reason": "Reason",
+    "reasonHint": "From the rejection reasons dictionary. The person sees it.",
+    "reasonNone": "Choose a reason",
+    "reply": "Reply to the person",
+    "replyHint": "The person reads it in Privacy.",
+    "noReasons": "No rejection reason can be used for this company. Add one in Dictionaries first."
   }
 }

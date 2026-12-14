@@ -1,0 +1,12 @@
+{
+  "title": "Routing queue",
+  "subtitle": "Topics that wait for routing. The list is read-only: routing comes in the next release.",
+  "scope": "Queue of {company}",
+  "queue": {
+    "unassigned": "Unassigned"
+  },
+  "empty": "No topics wait for routing.",
+  "count": "{count, plural, one {# topic} other {# topics}}",
+  "received": "Received {date}",
+  "logged": "Opening this queue is recorded in the audit log."
+}

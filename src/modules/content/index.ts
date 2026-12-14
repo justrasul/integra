@@ -22,6 +22,7 @@ export {
   type ContentText,
   type OriginalOwnerType,
   readContentText,
+  readDsrResponses,
   readOriginals,
   readOriginalsOf,
   toTextSegment,

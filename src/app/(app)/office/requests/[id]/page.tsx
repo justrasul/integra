@@ -12,6 +12,7 @@ import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
 import { type Actor, can, canInAnyCompany, type DsrSummary, ForbiddenError, getDsr } from '@/modules/access';
 import { dictionaries } from '@/modules/config';
+import { readDsrResponses } from '@/modules/content';
 import { loadMessages } from '@/modules/i18n';
 import { db } from '@/platform/db';
 import { isDomainError } from '@/platform/errors';
@@ -46,8 +47,26 @@ export default async function RequestPage({ params }: { params: Params }) {
   const t = await getTranslations('office.requests');
   const td = await getTranslations('dsr');
   const fmt = await requestFormat();
-  const companies = await dictionaries.list(db(), actor, 'company', { includeInactive: true });
+  const [companies, allReasons, replies] = await Promise.all([
+    dictionaries.list(db(), actor, 'company', { includeInactive: true }),
+    dictionaries.list(db(), actor, 'rejection_reason', { includeInactive: true }),
+    readDsrResponses(db(), actor, request.responseTextId ? [request.id] : []),
+  ]);
   const company = companies.find((c) => c.id === request.companyId);
+  // The reasons a refusal may use (the database checks the same, TD004): active, visible to the person,
+  // holding-wide or of the request's company or one of its parents.
+  const lineage = new Set<string>();
+  for (let at: string | null | undefined = request.companyId; at && !lineage.has(at); ) {
+    lineage.add(at);
+    at = companies.find((c) => c.id === at)?.parentId;
+  }
+  const reasons = allReasons
+    .filter((r) => r.active && r.visibleToAuthor && (r.companyId === null || lineage.has(r.companyId)))
+    .map((r) => ({ id: r.id, name: localizedName(r.name, fmt.locale) }));
+  const refusalReason = request.refusalReasonId
+    ? allReasons.find((r) => r.id === request.refusalReasonId)
+    : undefined;
+  const reply = replies.get(request.id) ?? null;
   const own = request.userId === actor.userId;
   const open = request.status === 'open';
   const mayHandle = can(actor, 'dsr.handle', { companyId: request.companyId });
@@ -97,6 +116,22 @@ export default async function RequestPage({ params }: { params: Params }) {
                 <dd className="mono">{request.answeredBy ? shortId(request.answeredBy) : t('system')}</dd>
               </>
             ) : null}
+            {refusalReason ? (
+              <>
+                <dt className="text-muted">{t('reason')}</dt>
+                <dd data-testid="dsr-reason">
+                  <bdi>{localizedName(refusalReason.name, fmt.locale)}</bdi>
+                </dd>
+              </>
+            ) : null}
+            {reply !== null ? (
+              <>
+                <dt className="text-muted">{t('reply')}</dt>
+                <dd className="whitespace-pre-line" data-testid="dsr-reply">
+                  <bdi data-user-content="">{reply}</bdi>
+                </dd>
+              </>
+            ) : null}
           </dl>
           <p className="hint mt-3">
             {own
@@ -113,7 +148,7 @@ export default async function RequestPage({ params }: { params: Params }) {
           ) : own ? (
             <p data-testid="dsr-own">{t('ownRequest')}</p>
           ) : (
-            <CloseRequestButtons id={request.id} />
+            <CloseRequestButtons id={request.id} reasons={reasons} />
           )}
         </section>
 

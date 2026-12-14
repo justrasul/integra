@@ -16,6 +16,20 @@ export function localizedName(name: LocalizedName | null | undefined, locale: st
 }
 
 /**
+ * A dictionary name as a module returns it (names per locale, not typed as having English): the
+ * reader's language, else English, else any name.
+ */
+export function nameIn(names: Readonly<Record<string, string>> | null | undefined, locale: string): string {
+  if (!names) return '';
+  const base = locale.split('-')[0] ?? locale;
+  for (const tag of [locale, base, 'en']) {
+    const own = names[tag];
+    if (typeof own === 'string' && own.trim().length > 0) return own;
+  }
+  return Object.values(names).find((n) => typeof n === 'string' && n.trim().length > 0) ?? '';
+}
+
+/**
  * The last characters of an id, for tables (the full value goes in a title). UUIDv7 ids start with a
  * timestamp, so their first characters repeat across records made at the same time.
  */

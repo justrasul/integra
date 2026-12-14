@@ -41,6 +41,7 @@ export {
   type StageEntry,
 } from './dictionary-kinds';
 export { DURATION_UNITS, type DurationUnit, NAME_MAX_LENGTH } from './fields';
+export { rejectionReasonNames } from './reason-names';
 export {
   type AiSwitches,
   approveSettings,

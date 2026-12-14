@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { aiReviewValue, reacceptPath } from '@/app/_lib/consent-view';
-import { hasAuthorRole, type NavItem, type NavKey, navItems } from '@/app/_lib/nav';
+import { type NavItem, type NavKey, navItems, navPerson } from '@/app/_lib/nav';
 import { requirePageActor } from '@/app/_lib/session';
 import { PageHeader } from '@/components/PageHeader';
 import { type Actor, canInAnyCompany, isStaff, liveConsents, needsReacceptance } from '@/modules/access';
@@ -16,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 async function StaffHome({ actor }: { actor: Actor }) {
   const t = await getTranslations('common.home');
   const tn = await getTranslations('nav');
-  const cards = navItems((action) => canInAnyCompany(actor, action), { author: hasAuthorRole(actor) }).filter(
+  const cards = navItems((action) => canInAnyCompany(actor, action), navPerson(actor)).filter(
     (item): item is NavItem & { key: Exclude<NavKey, 'home'> } => item.key !== 'home',
   );
   return (
@@ -48,6 +48,7 @@ async function StaffHome({ actor }: { actor: Actor }) {
  */
 async function AuthorHome({ actor }: { actor: Actor }) {
   const t = await getTranslations('common.home');
+  const tn = await getTranslations('nav');
   const ta = await getTranslations('auth.ai.notice');
   const live = await liveConsents(db(), actor);
   const ai = aiReviewValue(live);
@@ -66,6 +67,14 @@ async function AuthorHome({ actor }: { actor: Actor }) {
             <li>{t('nextStep3')}</li>
           </ol>
           <p className="notice notice-info mt-4">{t('intakeNextAuthor')}</p>
+          <p className="mt-4 flex flex-wrap gap-2">
+            <Link href="/submit" className="btn btn-primary" data-testid="author-submit-link">
+              {tn('submit')}
+            </Link>
+            <Link href="/cabinet" className="btn btn-secondary" data-testid="author-cabinet-link">
+              {tn('cabinet')}
+            </Link>
+          </p>
         </section>
         <section className="card" aria-labelledby="consent-title" data-testid="author-consent">
           <h2 id="consent-title" className="text-lg font-bold">

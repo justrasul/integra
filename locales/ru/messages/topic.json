@@ -1,0 +1,18 @@
+{
+  "stage": {
+    "new": "Новая",
+    "scored": "Оценена",
+    "with_curator": "У куратора",
+    "department_review": "Проверка в департаменте",
+    "decision": "Решение",
+    "in_progress": "В работе",
+    "deal": "Сделка",
+    "money_received": "Деньги получены",
+    "closed": "Закрыта"
+  },
+  "state": {
+    "active": "Активна",
+    "returned": "Возвращена на доработку",
+    "rejected": "Отклонена"
+  }
+}

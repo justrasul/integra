@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { NextIntlClientProvider } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { aiReviewValue, crossBorderTickVisible, dsrDue, reacceptPath } from '@/app/_lib/consent-view';
+import { nameIn } from '@/app/_lib/names';
 import { requestFormat } from '@/app/_lib/request-format';
 import { requirePageActor } from '@/app/_lib/session';
 import { PageHeader } from '@/components/PageHeader';
@@ -15,7 +16,8 @@ import {
   liveConsents,
   needsReacceptance,
 } from '@/modules/access';
-import { getAiSwitches } from '@/modules/config';
+import { getAiSwitches, rejectionReasonNames } from '@/modules/config';
+import { readDsrResponses } from '@/modules/content';
 import { loadMessages } from '@/modules/i18n';
 import { db } from '@/platform/db';
 import { ConsentButton } from './ConsentButton';
@@ -50,6 +52,19 @@ export default async function PrivacyPage() {
     getOwnConsents(db(), actor),
     listOwnDsr(db(), actor),
     getAiSwitches(db()),
+  ]);
+  // A refused request shows its reason (rejection-reasons dictionary) and the reply (slice 1.3).
+  const [reasonNames, replies] = await Promise.all([
+    rejectionReasonNames(
+      db(),
+      actor,
+      requests.flatMap((r) => (r.refusalReasonId ? [r.refusalReasonId] : [])),
+    ),
+    readDsrResponses(
+      db(),
+      actor,
+      requests.filter((r) => r.responseTextId !== null).map((r) => r.id),
+    ),
   ]);
   const reaccept = needsReacceptance(live);
   const ai = aiReviewValue(live);
@@ -200,6 +215,21 @@ export default async function PrivacyPage() {
                                 ? td('closedOn', { date: fmt.date(due.at) })
                                 : null}
                       </p>
+                      {r.refusalReasonId && reasonNames.has(r.refusalReasonId) ? (
+                        <p className="mt-2" data-testid="own-request-reason">
+                          {t('requests.reason', {
+                            reason: nameIn(reasonNames.get(r.refusalReasonId), fmt.locale),
+                          })}
+                        </p>
+                      ) : null}
+                      {replies.has(r.id) ? (
+                        <div className="mt-2 rounded-[12px] bg-canvas p-3" data-testid="own-request-reply">
+                          <p className="font-semibold">{t('requests.reply')}</p>
+                          <p className="mt-1 whitespace-pre-line">
+                            <bdi data-user-content="">{replies.get(r.id)}</bdi>
+                          </p>
+                        </div>
+                      ) : null}
                     </li>
                   );
                 })}

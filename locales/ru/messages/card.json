@@ -1,0 +1,15 @@
+{
+  "field": {
+    "title": "Название",
+    "summary": "Кратко",
+    "counterparty": "Контрагент",
+    "ask": "Что вы просите",
+    "timeline_text": "Сроки",
+    "author_brings": "Что вы привносите",
+    "proposed_company_id": "Компания холдинга",
+    "amount_minor": "Сумма",
+    "currency": "Валюта",
+    "timeline_date": "Дата",
+    "confidentiality": "Конфиденциальность"
+  }
+}

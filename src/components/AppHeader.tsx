@@ -1,5 +1,5 @@
 import { getTranslations } from 'next-intl/server';
-import { hasAuthorRole, navItems } from '@/app/_lib/nav';
+import { navItems, navPerson } from '@/app/_lib/nav';
 import { type Actor, canInAnyCompany } from '@/modules/access';
 import { CoBrandLockup } from './CoBrandLockup';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -16,7 +16,7 @@ import { UserMenu } from './UserMenu';
 export async function AppHeader({ actor, showNav = true }: { actor: Actor; showNav?: boolean }) {
   const t = await getTranslations('nav');
   const items = showNav
-    ? navItems((action) => canInAnyCompany(actor, action), { author: hasAuthorRole(actor) }).map((item) => ({
+    ? navItems((action) => canInAnyCompany(actor, action), navPerson(actor)).map((item) => ({
         ...item,
         label: t(item.key),
       }))

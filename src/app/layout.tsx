@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import '@/modules/i18n/fonts.css';
 import './globals.css';
+import { manifestPath } from '@/app/_lib/manifest';
 import { DemoBanner } from '@/components/DemoBanner';
 import { isDemo } from '@/modules/demo';
 import { dir, loadMessages } from '@/modules/i18n';
@@ -14,10 +15,13 @@ export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('common');
+  const locale = await getLocale();
   return {
     title: { default: t('appName'), template: `%s · ${t('appName')}` },
     description: t('appTagline'),
     robots: { index: false, follow: false },
+    // The manifest of the request's locale (slice 1.3).
+    manifest: manifestPath(locale),
   };
 }
 

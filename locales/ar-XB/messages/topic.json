@@ -1,0 +1,18 @@
+{
+  "stage": {
+    "new": "‏‮New‬‏",
+    "scored": "‏‮Scored‬‏",
+    "with_curator": "‏‮With‬‏ ‏‮the‬‏ ‏‮curator‬‏",
+    "department_review": "‏‮Department‬‏ ‏‮review‬‏",
+    "decision": "‏‮Decision‬‏",
+    "in_progress": "‏‮In‬‏ ‏‮progress‬‏",
+    "deal": "‏‮Deal‬‏",
+    "money_received": "‏‮Money‬‏ ‏‮received‬‏",
+    "closed": "‏‮Closed‬‏"
+  },
+  "state": {
+    "active": "‏‮Active‬‏",
+    "returned": "‏‮Returned‬‏ ‏‮for‬‏ ‏‮rework‬‏",
+    "rejected": "‏‮Rejected‬‏"
+  }
+}

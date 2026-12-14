@@ -2,10 +2,14 @@
 // Static imports keep every catalog inside the build output; see tooling/import-map.ts.
 
 import ar_XB__locale from '../../../locales/ar-XB/locale.json';
+import ar_XB__attachment from '../../../locales/ar-XB/messages/attachment.json';
 import ar_XB__audit from '../../../locales/ar-XB/messages/audit.json';
 import ar_XB__auth from '../../../locales/ar-XB/messages/auth.json';
+import ar_XB__cabinet from '../../../locales/ar-XB/messages/cabinet.json';
+import ar_XB__card from '../../../locales/ar-XB/messages/card.json';
 import ar_XB__codes from '../../../locales/ar-XB/messages/codes.json';
 import ar_XB__common from '../../../locales/ar-XB/messages/common.json';
+import ar_XB__content from '../../../locales/ar-XB/messages/content.json';
 import ar_XB__demo from '../../../locales/ar-XB/messages/demo.json';
 import ar_XB__dsr from '../../../locales/ar-XB/messages/dsr.json';
 import ar_XB__errors from '../../../locales/ar-XB/messages/errors.json';
@@ -13,12 +17,19 @@ import ar_XB__intake from '../../../locales/ar-XB/messages/intake.json';
 import ar_XB__nav from '../../../locales/ar-XB/messages/nav.json';
 import ar_XB__office from '../../../locales/ar-XB/messages/office.json';
 import ar_XB__privacy from '../../../locales/ar-XB/messages/privacy.json';
+import ar_XB__pwa from '../../../locales/ar-XB/messages/pwa.json';
+import ar_XB__routing from '../../../locales/ar-XB/messages/routing.json';
 import ar_XB__settings from '../../../locales/ar-XB/messages/settings.json';
+import ar_XB__topic from '../../../locales/ar-XB/messages/topic.json';
 import en__locale from '../../../locales/en/locale.json';
+import en__attachment from '../../../locales/en/messages/attachment.json';
 import en__audit from '../../../locales/en/messages/audit.json';
 import en__auth from '../../../locales/en/messages/auth.json';
+import en__cabinet from '../../../locales/en/messages/cabinet.json';
+import en__card from '../../../locales/en/messages/card.json';
 import en__codes from '../../../locales/en/messages/codes.json';
 import en__common from '../../../locales/en/messages/common.json';
+import en__content from '../../../locales/en/messages/content.json';
 import en__demo from '../../../locales/en/messages/demo.json';
 import en__dsr from '../../../locales/en/messages/dsr.json';
 import en__errors from '../../../locales/en/messages/errors.json';
@@ -26,12 +37,19 @@ import en__intake from '../../../locales/en/messages/intake.json';
 import en__nav from '../../../locales/en/messages/nav.json';
 import en__office from '../../../locales/en/messages/office.json';
 import en__privacy from '../../../locales/en/messages/privacy.json';
+import en__pwa from '../../../locales/en/messages/pwa.json';
+import en__routing from '../../../locales/en/messages/routing.json';
 import en__settings from '../../../locales/en/messages/settings.json';
+import en__topic from '../../../locales/en/messages/topic.json';
 import en_XA__locale from '../../../locales/en-XA/locale.json';
+import en_XA__attachment from '../../../locales/en-XA/messages/attachment.json';
 import en_XA__audit from '../../../locales/en-XA/messages/audit.json';
 import en_XA__auth from '../../../locales/en-XA/messages/auth.json';
+import en_XA__cabinet from '../../../locales/en-XA/messages/cabinet.json';
+import en_XA__card from '../../../locales/en-XA/messages/card.json';
 import en_XA__codes from '../../../locales/en-XA/messages/codes.json';
 import en_XA__common from '../../../locales/en-XA/messages/common.json';
+import en_XA__content from '../../../locales/en-XA/messages/content.json';
 import en_XA__demo from '../../../locales/en-XA/messages/demo.json';
 import en_XA__dsr from '../../../locales/en-XA/messages/dsr.json';
 import en_XA__errors from '../../../locales/en-XA/messages/errors.json';
@@ -39,12 +57,19 @@ import en_XA__intake from '../../../locales/en-XA/messages/intake.json';
 import en_XA__nav from '../../../locales/en-XA/messages/nav.json';
 import en_XA__office from '../../../locales/en-XA/messages/office.json';
 import en_XA__privacy from '../../../locales/en-XA/messages/privacy.json';
+import en_XA__pwa from '../../../locales/en-XA/messages/pwa.json';
+import en_XA__routing from '../../../locales/en-XA/messages/routing.json';
 import en_XA__settings from '../../../locales/en-XA/messages/settings.json';
+import en_XA__topic from '../../../locales/en-XA/messages/topic.json';
 import kk__locale from '../../../locales/kk/locale.json';
+import kk__attachment from '../../../locales/kk/messages/attachment.json';
 import kk__audit from '../../../locales/kk/messages/audit.json';
 import kk__auth from '../../../locales/kk/messages/auth.json';
+import kk__cabinet from '../../../locales/kk/messages/cabinet.json';
+import kk__card from '../../../locales/kk/messages/card.json';
 import kk__codes from '../../../locales/kk/messages/codes.json';
 import kk__common from '../../../locales/kk/messages/common.json';
+import kk__content from '../../../locales/kk/messages/content.json';
 import kk__demo from '../../../locales/kk/messages/demo.json';
 import kk__dsr from '../../../locales/kk/messages/dsr.json';
 import kk__errors from '../../../locales/kk/messages/errors.json';
@@ -52,12 +77,19 @@ import kk__intake from '../../../locales/kk/messages/intake.json';
 import kk__nav from '../../../locales/kk/messages/nav.json';
 import kk__office from '../../../locales/kk/messages/office.json';
 import kk__privacy from '../../../locales/kk/messages/privacy.json';
+import kk__pwa from '../../../locales/kk/messages/pwa.json';
+import kk__routing from '../../../locales/kk/messages/routing.json';
 import kk__settings from '../../../locales/kk/messages/settings.json';
+import kk__topic from '../../../locales/kk/messages/topic.json';
 import ru__locale from '../../../locales/ru/locale.json';
+import ru__attachment from '../../../locales/ru/messages/attachment.json';
 import ru__audit from '../../../locales/ru/messages/audit.json';
 import ru__auth from '../../../locales/ru/messages/auth.json';
+import ru__cabinet from '../../../locales/ru/messages/cabinet.json';
+import ru__card from '../../../locales/ru/messages/card.json';
 import ru__codes from '../../../locales/ru/messages/codes.json';
 import ru__common from '../../../locales/ru/messages/common.json';
+import ru__content from '../../../locales/ru/messages/content.json';
 import ru__demo from '../../../locales/ru/messages/demo.json';
 import ru__dsr from '../../../locales/ru/messages/dsr.json';
 import ru__errors from '../../../locales/ru/messages/errors.json';
@@ -65,13 +97,20 @@ import ru__intake from '../../../locales/ru/messages/intake.json';
 import ru__nav from '../../../locales/ru/messages/nav.json';
 import ru__office from '../../../locales/ru/messages/office.json';
 import ru__privacy from '../../../locales/ru/messages/privacy.json';
+import ru__pwa from '../../../locales/ru/messages/pwa.json';
+import ru__routing from '../../../locales/ru/messages/routing.json';
 import ru__settings from '../../../locales/ru/messages/settings.json';
+import ru__topic from '../../../locales/ru/messages/topic.json';
 
 export const NAMESPACES = [
+  'attachment',
   'audit',
   'auth',
+  'cabinet',
+  'card',
   'codes',
   'common',
+  'content',
   'demo',
   'dsr',
   'errors',
@@ -79,14 +118,21 @@ export const NAMESPACES = [
   'nav',
   'office',
   'privacy',
+  'pwa',
+  'routing',
   'settings',
+  'topic',
 ] as const;
 
 export const SOURCE_MESSAGES = {
+  attachment: en__attachment,
   audit: en__audit,
   auth: en__auth,
+  cabinet: en__cabinet,
+  card: en__card,
   codes: en__codes,
   common: en__common,
+  content: en__content,
   demo: en__demo,
   dsr: en__dsr,
   errors: en__errors,
@@ -94,17 +140,24 @@ export const SOURCE_MESSAGES = {
   nav: en__nav,
   office: en__office,
   privacy: en__privacy,
+  pwa: en__pwa,
+  routing: en__routing,
   settings: en__settings,
+  topic: en__topic,
 };
 
 export const LOCALE_FILES = {
   'ar-XB': {
     descriptor: ar_XB__locale,
     messages: {
+      attachment: ar_XB__attachment,
       audit: ar_XB__audit,
       auth: ar_XB__auth,
+      cabinet: ar_XB__cabinet,
+      card: ar_XB__card,
       codes: ar_XB__codes,
       common: ar_XB__common,
+      content: ar_XB__content,
       demo: ar_XB__demo,
       dsr: ar_XB__dsr,
       errors: ar_XB__errors,
@@ -112,16 +165,23 @@ export const LOCALE_FILES = {
       nav: ar_XB__nav,
       office: ar_XB__office,
       privacy: ar_XB__privacy,
+      pwa: ar_XB__pwa,
+      routing: ar_XB__routing,
       settings: ar_XB__settings,
+      topic: ar_XB__topic,
     },
   },
   en: {
     descriptor: en__locale,
     messages: {
+      attachment: en__attachment,
       audit: en__audit,
       auth: en__auth,
+      cabinet: en__cabinet,
+      card: en__card,
       codes: en__codes,
       common: en__common,
+      content: en__content,
       demo: en__demo,
       dsr: en__dsr,
       errors: en__errors,
@@ -129,16 +189,23 @@ export const LOCALE_FILES = {
       nav: en__nav,
       office: en__office,
       privacy: en__privacy,
+      pwa: en__pwa,
+      routing: en__routing,
       settings: en__settings,
+      topic: en__topic,
     },
   },
   'en-XA': {
     descriptor: en_XA__locale,
     messages: {
+      attachment: en_XA__attachment,
       audit: en_XA__audit,
       auth: en_XA__auth,
+      cabinet: en_XA__cabinet,
+      card: en_XA__card,
       codes: en_XA__codes,
       common: en_XA__common,
+      content: en_XA__content,
       demo: en_XA__demo,
       dsr: en_XA__dsr,
       errors: en_XA__errors,
@@ -146,16 +213,23 @@ export const LOCALE_FILES = {
       nav: en_XA__nav,
       office: en_XA__office,
       privacy: en_XA__privacy,
+      pwa: en_XA__pwa,
+      routing: en_XA__routing,
       settings: en_XA__settings,
+      topic: en_XA__topic,
     },
   },
   kk: {
     descriptor: kk__locale,
     messages: {
+      attachment: kk__attachment,
       audit: kk__audit,
       auth: kk__auth,
+      cabinet: kk__cabinet,
+      card: kk__card,
       codes: kk__codes,
       common: kk__common,
+      content: kk__content,
       demo: kk__demo,
       dsr: kk__dsr,
       errors: kk__errors,
@@ -163,16 +237,23 @@ export const LOCALE_FILES = {
       nav: kk__nav,
       office: kk__office,
       privacy: kk__privacy,
+      pwa: kk__pwa,
+      routing: kk__routing,
       settings: kk__settings,
+      topic: kk__topic,
     },
   },
   ru: {
     descriptor: ru__locale,
     messages: {
+      attachment: ru__attachment,
       audit: ru__audit,
       auth: ru__auth,
+      cabinet: ru__cabinet,
+      card: ru__card,
       codes: ru__codes,
       common: ru__common,
+      content: ru__content,
       demo: ru__demo,
       dsr: ru__dsr,
       errors: ru__errors,
@@ -180,7 +261,10 @@ export const LOCALE_FILES = {
       nav: ru__nav,
       office: ru__office,
       privacy: ru__privacy,
+      pwa: ru__pwa,
+      routing: ru__routing,
       settings: ru__settings,
+      topic: ru__topic,
     },
   },
 };

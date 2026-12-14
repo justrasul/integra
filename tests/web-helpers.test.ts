@@ -17,7 +17,7 @@ import {
 } from '@/app/_lib/errors';
 import { AI_REVIEW_FIELD, consentsFromJoinForm } from '@/app/_lib/join-form';
 import { localizedName, shortHash, shortId } from '@/app/_lib/names';
-import { hasAuthorRole, isCurrentPath, navItems } from '@/app/_lib/nav';
+import { currentHref, hasAuthorRole, isCurrentPath, navItems, navPerson } from '@/app/_lib/nav';
 import { groupKey, parseOtpAuthUri } from '@/app/_lib/otpauth';
 import { showsForbidden } from '@/app/_lib/page-title';
 import { isRoleCode } from '@/app/_lib/roles';
@@ -62,15 +62,35 @@ describe('navItems', () => {
     ]);
   });
 
-  it('adds the author’s own entries (submit a topic, privacy) for the author role only', () => {
+  it('adds the author’s own entries (submit a topic, their topics, privacy) for the author role only', () => {
     expect(navItems(() => false, { author: true }).map((i) => i.href)).toEqual([
       '/home',
       '/submit',
+      '/cabinet',
       '/cabinet/privacy',
     ]);
     expect(navItems(() => false, { author: false }).map((i) => i.key)).toEqual(['home']);
     expect(hasAuthorRole({ roles: [{ role: 'author' }] })).toBe(true);
     expect(hasAuthorRole({ roles: [{ role: 'curator' }] })).toBe(false);
+  });
+
+  it('shows the routing queue to the protocol office only, not to an author who may read topics', () => {
+    const onlyTopics = (action: RoleAction) => action === 'topic.read';
+    expect(navItems(onlyTopics, { author: true }).map((i) => i.key)).toEqual([
+      'home',
+      'submit',
+      'cabinet',
+      'privacy',
+    ]);
+    expect(navItems(onlyTopics, { protocolOffice: true }).map((i) => i.href)).toEqual([
+      '/home',
+      '/office/routing',
+    ]);
+    expect(navItems(() => false, { protocolOffice: true }).map((i) => i.key)).toEqual(['home']);
+    expect(navPerson({ roles: [{ role: 'protocol_office' }] })).toEqual({
+      author: false,
+      protocolOffice: true,
+    });
   });
 
   it('shows the request register to whoever may read it (protocol office, auditor)', () => {
@@ -90,6 +110,14 @@ describe('navItems', () => {
     expect(isCurrentPath('/office/dictionaries/stage/abc', '/office/dictionaries')).toBe(true);
     expect(isCurrentPath('/office/dictionaries-old', '/office/dictionaries')).toBe(false);
     expect(isCurrentPath('/home', '/audit')).toBe(false);
+  });
+
+  it('marks the most specific entry: Privacy, not My topics, on the privacy page', () => {
+    const hrefs = ['/home', '/submit', '/cabinet', '/cabinet/privacy'];
+    expect(currentHref('/cabinet/privacy', hrefs)).toBe('/cabinet/privacy');
+    expect(currentHref('/cabinet/T-2026-000001', hrefs)).toBe('/cabinet');
+    expect(currentHref('/submit/0193a1c2-0000-7000-8000-000000000001', hrefs)).toBe('/submit');
+    expect(currentHref('/audit', hrefs)).toBeNull();
   });
 });
 

@@ -24,6 +24,8 @@ import {
   seedDemo,
   seedRefusal,
 } from '../src/modules/demo/seed';
+import { DEMO_TOPICS } from '../src/modules/demo/topics';
+import { TOPIC_ID_RE } from '../src/modules/pipeline';
 import { sql, withActor } from '../src/platform/db';
 import { resetEnvForTests } from '../src/platform/env';
 import { addCompany } from './config-fixtures';
@@ -100,7 +102,7 @@ describe('seed on a fresh database', () => {
       stages: 9,
       slas: 6,
       rejectionReasons: 6,
-      settingsVersions: 1,
+      settingsVersions: 2,
       calendarVersions: 1,
       users: 9,
       staff: 7,
@@ -108,6 +110,7 @@ describe('seed on a fresh database', () => {
       memberships: 9,
       accessCodes: 3,
       openAccessCodes: 1,
+      topics: 4,
     });
     expect(first.openAccessCode).toMatch(/^TEMA-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     expect(first.openAccessCodeHint).not.toBeNull();
@@ -139,21 +142,36 @@ describe('seed on a fresh database', () => {
       // The author's two requests; the protocol office answered one.
       'dsr.received': 2,
       'dsr.answered': 1,
-      // The fictional work calendar, proposed by the protocol office.
-      'config.proposed': 1,
+      // The fictional work calendar and settings version 2, proposed by the protocol office; the top
+      // executive approved the settings.
+      'config.proposed': 2,
+      'config.approved': 1,
+      // Four fictional topics through the intake module (slice 1.3): one rule draft each from the text,
+      // one more for each answer that fills a field (four asks and a company).
+      'submission.created': 4,
+      'submission.text_added': 4,
+      'card.drafted': 9,
+      'clarification.asked': 7,
+      'clarification.answered': 5,
+      'submission.ready_for_confirmation': 4,
+      'topic.registered': 4,
+      // Three scored by the scoring step as the system; one held back at stage New.
+      'topic.assessed': 3,
     });
     const bySystem = await t.owner
       .selectFrom('audit.entries')
       .select(['action', 'subject_type'])
       .where('actor_role', '=', 'system')
       .execute();
-    expect(new Set(bySystem.map((e) => e.action))).toEqual(new Set(['system.seeded', 'user.created']));
+    expect(new Set(bySystem.map((e) => e.action))).toEqual(
+      new Set(['system.seeded', 'user.created', 'topic.assessed']),
+    );
     const withAddress = await sql<{ n: number }>`
       select count(*)::int as n from audit.entries where body like '%@%'`.execute(t.owner);
     expect(withAddress.rows[0]?.n).toBe(0);
   });
 
-  it('starts every dictionary row with its revision and keeps settings v1 and the calendar as unapproved drafts', async () => {
+  it('starts every dictionary row with its revision, keeps settings v1 and the calendar as unapproved drafts and puts settings v2 in force', async () => {
     const revisions = await sql<{ missing: number }>`
       select count(*)::int as missing from (
         select id, 'company' as kind from tema.companies union all
@@ -170,9 +188,19 @@ describe('seed on a fresh database', () => {
       .selectAll()
       .where('kind', '=', 'settings')
       .execute();
-    expect(settings).toHaveLength(1);
-    expect(settings[0]).toMatchObject({ version: 1, company_id: null, created_by: null });
-    expect(settings[0]?.note).toContain('draft — to be approved');
+    expect(settings.map((v) => v.version).sort()).toEqual([1, 2]);
+    const v1 = settings.find((v) => v.version === 1);
+    const v2 = settings.find((v) => v.version === 2);
+    expect(v1).toMatchObject({ company_id: null, created_by: null });
+    expect(v1?.note).toContain('draft — to be approved');
+    // Version 2: proposed by the protocol office, every AI switch off, the three content locales.
+    expect(v2).toMatchObject({ company_id: null, created_by: await userId('protocol.office@example.com') });
+    expect(v2?.note).toContain('draft — to be approved');
+    expect(v2?.content).toMatchObject({
+      schemaVersion: 2,
+      ai: { enabled: false, foreignPath: { enabled: false } },
+      languages: { contentLocales: ['kk', 'ru', 'en'] },
+    });
     const calendars = await t.owner
       .selectFrom('tema.config_versions')
       .selectAll()
@@ -183,8 +211,13 @@ describe('seed on a fresh database', () => {
     expect(calendars[0]?.created_by).not.toBeNull();
     expect(calendars[0]?.note).toContain('draft — to be approved');
     expect(calendars[0]?.content).toMatchObject({ source: { kind: 'fictional' } });
-    const approvals = await t.owner.selectFrom('tema.config_approvals').select('id').execute();
-    expect(approvals).toHaveLength(0);
+    const approvals = await t.owner
+      .selectFrom('tema.config_approvals')
+      .select(['config_version_id', 'approved_by'])
+      .execute();
+    expect(approvals).toEqual([
+      { config_version_id: v2?.id, approved_by: await userId('top.executive@example.com') },
+    ]);
   });
 
   it('gives staff a second factor and makes them employees; the author joined by code', async () => {
@@ -279,6 +312,67 @@ describe('seed on a fresh database', () => {
         answered_by: null,
         due_at: null,
       },
+    ]);
+  });
+});
+
+describe('the author topics (slice 1.3)', () => {
+  it('registers four fictional topics in three languages, three scored "Not AI-assessed" and one still New', async () => {
+    const authorId = await userId('author@example.com');
+    const topics = await sql<{
+      public_id: string;
+      stage: string;
+      assessment_mode: string;
+      assessment_reason: string | null;
+      original_language: string;
+      author_id: string;
+      confidentiality: number;
+    }>`
+      select t.public_id, s.code as stage, t.assessment_mode, t.assessment_reason, t.original_language,
+             t.author_id, t.confidentiality
+        from tema.topics t join tema.stages s on s.id = t.stage_id
+       order by t.public_id`.execute(t.owner);
+    expect(topics.rows).toHaveLength(DEMO_TOPICS.length);
+    for (const row of topics.rows) {
+      expect(row.public_id).toMatch(TOPIC_ID_RE);
+      expect(row).toMatchObject({ author_id: authorId, confidentiality: 1 });
+    }
+    // Registered in the order of DEMO_TOPICS, so the numbers follow it.
+    expect(
+      topics.rows.map((r) => [r.original_language, r.stage, r.assessment_mode, r.assessment_reason]),
+    ).toEqual(
+      DEMO_TOPICS.map((spec) =>
+        spec.stage === 'scored'
+          ? [spec.language, 'scored', 'not_ai_assessed', 'settings_off']
+          : [spec.language, 'new', 'pending', null],
+      ),
+    );
+    expect(new Set(topics.rows.map((r) => r.original_language))).toEqual(new Set(['kk', 'ru', 'en']));
+    // The seed ran the scoring step itself; nothing waits in the outbox.
+    const outbox = await sql<{ n: number }>`select count(*)::int as n from tema.job_outbox`.execute(t.owner);
+    expect(outbox.rows[0]?.n).toBe(0);
+  });
+
+  it('reads the amount, the date and the company from the fictional texts by rule', async () => {
+    const cards = await sql<{ fields: Record<string, unknown>; company: string | null }>`
+      select v.fields, c.code as company
+        from tema.topic_card_versions v
+        join tema.topics t on t.id = v.topic_id
+        left join tema.companies c on c.id = (v.fields->>'proposed_company_id')::uuid
+       order by t.public_id`.execute(t.owner);
+    expect(
+      cards.rows.map((r) => [r.company, r.fields.amount_minor ?? null, r.fields.currency ?? null]),
+    ).toEqual([
+      ['demo-roads', '4000000000', 'KZT'],
+      ['demo-roads', '2500000000', 'KZT'],
+      ['demo-energy', '12000000', 'USD'],
+      ['demo-energy', null, null],
+    ]);
+    expect(cards.rows.map((r) => r.fields.timeline_date ?? null)).toEqual([
+      '2027-06-30',
+      '2027-09-01',
+      '2027-03-31',
+      null,
     ]);
   });
 });
@@ -485,6 +579,7 @@ describe('seed refusals', () => {
       app: 'postgres://nobody@127.0.0.1:1/none',
       auth: 'postgres://nobody@127.0.0.1:1/none',
       auditor: 'postgres://nobody@127.0.0.1:1/none',
+      worker: 'postgres://nobody@127.0.0.1:1/none',
     };
     await expect(
       seedDemo({

@@ -18,9 +18,26 @@ import {
   normalizeAccessCode,
 } from '@/modules/access';
 import { appendAudit, canonicalize, type JsonValue } from '@/modules/audit';
-import { DRAFT_SETTINGS_V1, dictionaries, proposeCalendar } from '@/modules/config';
+import {
+  approveSettings,
+  DRAFT_SETTINGS_V1,
+  dictionaries,
+  proposalFrom,
+  proposeCalendar,
+  proposeSettings,
+} from '@/modules/config';
+import {
+  answerQuestion,
+  confirmSubmission,
+  createSubmission,
+  getOwnSubmission,
+  markReadyForConfirmation,
+  submitTypedText,
+} from '@/modules/intake';
+import { assessManual } from '@/modules/pipeline';
 import { createDb, type Db, sql, type Tx } from '@/platform/db';
 import { FICTIONAL_DATA_DEPLOYMENTS, holdsFictionalDataOnly, resolveDeployment } from '@/platform/deployment';
+import { InMemoryJobQueue, type JobPayload } from '@/platform/jobs';
 import type { RoleCode } from '@/platform/schema';
 import {
   DEMO_ACCESS_CODES,
@@ -40,6 +57,7 @@ import {
   DEMO_SLAS,
   DEMO_STAGES,
 } from './holding';
+import { DEMO_TOPICS } from './topics';
 import { hotp, storedTotp, totpFromStored, totpParams } from './totp';
 
 // The demo seed (`pnpm db:seed`, ROADMAP Stage 0): a fictional holding with companies, business
@@ -60,18 +78,31 @@ import { hotp, storedTotp, totpFromStored, totpParams } from './totp';
 // so that one join runs tema.consume_access_code as the owner with the version guard off for that
 // transaction only, and says so in a system.seeded entry.
 //
+// Slice 1.3 adds settings version 2 and the author's topics. The protocol office proposes version 2 (the
+// built-in v2 defaults carried over from v1: every AI switch off, content locales kk, ru and en) and the
+// top executive approves it, both through the configuration module. The author then submits the
+// fictional proposals of ./topics.ts (Kazakh, Russian, English) through the intake module: typed text, the
+// rule-chosen questions answered, confirmation, which registers the topic (pipeline, topic.registered).
+// Registration hands its scoring job to a queue in memory instead of the outbox. For the topics meant to
+// be `scored` the seed then runs that job's step itself, as the worker does, on the worker role:
+// assessManual with reason settings_off (topic.assessed by the system, "Not AI-assessed"). For the one
+// topic meant to stay `new` the job is held back, so the screens show a topic at stage New; in a real
+// deployment every registration queues its job and the worker scores it within seconds.
+//
 // Refused outside development, test and demo and outside demo mode (seedRefusal). Idempotent: a database that already
 // carries the seed's completion marker is left alone. Finishes by verifying every audit chain with the
 // independent verifier; a chain that does not verify fails the seed.
 
 /** Seed format version, recorded in the completion marker. */
-export const SEED_VERSION = 3;
+export const SEED_VERSION = 4;
 
 export interface SeedDatabaseUrls {
   owner: string;
   app: string;
   auth: string;
   auditor: string;
+  /** The worker's pipeline role (tema_worker): the seed runs the scoring step of slice 1.3 with it. */
+  worker: string;
 }
 
 export interface SeedOptions {
@@ -103,6 +134,7 @@ export interface SeedCounts {
   memberships: number;
   accessCodes: number;
   openAccessCodes: number;
+  topics: number;
 }
 
 export interface SeedVerification {
@@ -172,6 +204,7 @@ export function seedRefusal(source: Record<string, string | undefined> = process
 interface SeedContext {
   owner: Db;
   app: Db;
+  worker: Db;
   runtime: AuthRuntime;
   password: string;
   log: (line: string) => void;
@@ -195,6 +228,7 @@ export async function seedDemo(opts: SeedOptions): Promise<SeedSummary> {
   const lock = new pg.Client({ connectionString: opts.urls.owner });
   const owner = createDb(opts.urls.owner, { max: 2 });
   const app = createDb(opts.urls.app, { max: 4 });
+  const worker = createDb(opts.urls.worker, { max: 2 });
   const runtime = createAuthRuntime({
     pool: createAuthPool(opts.urls.auth),
     secret: opts.secret,
@@ -202,7 +236,7 @@ export async function seedDemo(opts: SeedOptions): Promise<SeedSummary> {
     // The seed signs each account in a few times in a row; the library's limiter would refuse that.
     rateLimit: false,
   });
-  const ctx: SeedContext = { owner, app, runtime, password, log };
+  const ctx: SeedContext = { owner, app, worker, runtime, password, log };
   try {
     await lock.connect();
     const locked = await lock.query<{ ok: boolean }>('select pg_try_advisory_lock(hashtext($1)) as ok', [
@@ -246,7 +280,7 @@ export async function seedDemo(opts: SeedOptions): Promise<SeedSummary> {
     };
   } finally {
     await lock.end().catch(() => undefined);
-    await Promise.allSettled([owner.destroy(), app.destroy(), runtime.authDb.destroy()]);
+    await Promise.allSettled([owner.destroy(), app.destroy(), worker.destroy(), runtime.authDb.destroy()]);
   }
 }
 
@@ -384,6 +418,19 @@ async function seedFresh(ctx: SeedContext): Promise<{ code: string; hint: string
     ctx.log(`staff ${spec.email} (${spec.role}) created with a second factor`);
   }
 
+  // Settings version 2 (slice 1.3): proposed by the protocol office, approved by the top executive.
+  const settingsV2 = await proposeSettings(
+    ctx.app,
+    poActor,
+    proposalFrom(DRAFT_SETTINGS_V1),
+    `Fictional demo settings version 2, every AI switch off (${DEMO_DRAFT_LABEL})`,
+  );
+  const topExecutive = await actorFor(ctx, need(people, 'top_executive'), 'top_executive');
+  await approveSettings(ctx.app, topExecutive, settingsV2.id);
+  ctx.log(
+    `settings version ${settingsV2.version} proposed by the protocol office and approved by the top executive (AI off, ${DEMO_DRAFT_LABEL})`,
+  );
+
   // Default curators and a department head: a change of revision 1 to 2, logged by the module.
   for (const [key, unitKey, field] of [
     ['curator_a', 'demo-construction/line/residential', 'defaultCuratorId'],
@@ -446,6 +493,14 @@ async function seedFresh(ctx: SeedContext): Promise<{ code: string; hint: string
   await answerDsr(ctx.app, poActor, copyRequest.id);
   await createDsr(ctx.app, authorActor, { kind: 'objection' });
   ctx.log('author requests: a copy of the data (answered by the protocol office), an objection (open)');
+
+  // The author's topics (slice 1.3), submitted through the intake module.
+  const registered = await seedTopics(
+    ctx,
+    authorActor,
+    need(companies, DEMO_ACCESS_CODES.redeemed.companyCode),
+  );
+  ctx.log(`author topics: ${registered.join(', ')} (fictional; scored means Not AI-assessed)`);
 
   // An author whose consents name the earlier wording, for the re-acceptance screen.
   const earlier = demoAccount('earlier_author');
@@ -668,6 +723,78 @@ async function joinAtEarlierWording(
   return userId;
 }
 
+// --------------------------------------------------------------------------------------------------
+// Topics (slice 1.3)
+// --------------------------------------------------------------------------------------------------
+
+/**
+ * Submits each fictional proposal of DEMO_TOPICS as the author, through the intake module: the
+ * submission (C1), the typed text (rule draft, language proposal, rule-chosen questions), an answer to
+ * each question the spec answers, the rest skipped, and the confirmation that registers the topic. The
+ * scoring job goes to a queue in memory; for a `scored` topic the seed then runs the job's step on the
+ * worker role, as src/worker/jobs/scoring-score.ts does, and for a `new` topic it is held back (see the
+ * file comment). Returns "<public ID> (<language>, <stage>)" per topic, for the log.
+ */
+async function seedTopics(ctx: SeedContext, author: Actor, companyId: string): Promise<string[]> {
+  const registered: string[] = [];
+  for (const spec of DEMO_TOPICS) {
+    const { submissionId } = await createSubmission(ctx.app, author, {
+      companyId,
+      inputLocale: spec.inputLocale,
+    });
+    const drafted = await submitTypedText(ctx.app, author, { submissionId, text: spec.text });
+    if (drafted.language !== spec.language) {
+      throw new Error(
+        `demo topic ${spec.key}: language ${drafted.language ?? 'none'}, expected ${spec.language}`,
+      );
+    }
+    let state = drafted.state;
+    if (state === 'awaiting_clarification') {
+      const asked = await getOwnSubmission(ctx.app, author, submissionId);
+      for (const question of asked.questions) {
+        const answer = spec.answers[question.field as keyof typeof spec.answers];
+        if (answer === undefined || question.answered) continue;
+        state = (
+          await answerQuestion(ctx.app, author, {
+            submissionId,
+            questionId: question.questionId,
+            text: answer,
+          })
+        ).state;
+      }
+      if (state === 'awaiting_clarification')
+        await markReadyForConfirmation(ctx.app, author, { submissionId });
+    }
+    const card = (await getOwnSubmission(ctx.app, author, submissionId)).card;
+    if (!card) throw new Error(`demo topic ${spec.key} has no card draft`);
+    const jobs = new InMemoryJobQueue();
+    const topic = await confirmSubmission(ctx.app, author, {
+      submissionId,
+      expectedRevision: card.revision,
+      jobs,
+    });
+    const scoring = (await jobs.dispatchAll(ctx.worker)).filter((job) => job.queue === 'scoring.score');
+    if (scoring.length !== 1) throw new Error(`demo topic ${spec.key}: ${scoring.length} scoring jobs`);
+    if (spec.stage === 'scored') {
+      for (const job of scoring) {
+        const payload = job.payload as JobPayload<'scoring.score'>;
+        const result = await ctx.worker.transaction().execute((tx) =>
+          assessManual(tx, {
+            topicId: payload.topic_id,
+            expectedRevision: payload.revision,
+            reason: 'settings_off',
+          }),
+        );
+        if (result.status !== 'assessed') {
+          throw new Error(`demo topic ${spec.key} was not scored (${JSON.stringify(result)})`);
+        }
+      }
+    }
+    registered.push(`${topic.publicId} (${spec.language}, ${spec.stage})`);
+  }
+  return registered;
+}
+
 /**
  * Turns on TOTP the way a person does on the second-factor screen: sign in, enable (password), confirm
  * with a code from the authenticator, sign out. The code is computed from the stored secret, as
@@ -792,9 +919,8 @@ async function countRows(owner: Db): Promise<SeedCounts> {
            (select count(*) from tema.memberships)::int as "memberships",
            (select count(*) from tema.access_codes)::int as "accessCodes",
            (select count(*) from tema.access_codes
-             where use_count < max_uses and revoked_at is null and expires_at > now())::int as "openAccessCodes"`.execute(
-    owner,
-  );
+             where use_count < max_uses and revoked_at is null and expires_at > now())::int as "openAccessCodes",
+           (select count(*) from tema.topics)::int as "topics"`.execute(owner);
   const row = r.rows[0];
   if (!row) throw new Error('count query returned no row');
   return row;
@@ -841,7 +967,7 @@ export function formatSeedSummary(s: SeedSummary): string {
     `  companies ${c.companies}, business lines ${c.businessLines}, departments ${c.departments}`,
     `  pipeline stages ${c.stages}, stage deadlines ${c.slas}, rejection reasons ${c.rejectionReasons}, settings versions ${c.settingsVersions}, calendar versions ${c.calendarVersions} (${DEMO_DRAFT_LABEL})`,
     `  users ${c.users}: staff ${c.staff} with a second factor, authors ${c.authors}; memberships ${c.memberships}`,
-    `  access codes ${c.accessCodes}, open ${c.openAccessCodes}`,
+    `  access codes ${c.accessCodes}, open ${c.openAccessCodes}; topics ${c.topics}`,
   ];
   if (s.openAccessCode) {
     const until = s.openAccessCodeExpiresAt ? `, valid until ${s.openAccessCodeExpiresAt.toISOString()}` : '';

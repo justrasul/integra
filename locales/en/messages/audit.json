@@ -161,7 +161,11 @@
     "department": "Department",
     "rejection_reason": "Rejection reason",
     "stage": "Stage",
-    "sla": "Deadline"
+    "sla": "Deadline",
+    "submission": "Submission",
+    "routing_queue": "Routing queue",
+    "data_subject_request": "Personal data request",
+    "dsr_register": "Register of requests"
   },
   "entries": {
     "title": "Records",

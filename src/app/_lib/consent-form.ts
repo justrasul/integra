@@ -120,3 +120,28 @@ export function parseCloseDsrForm(form: FormValues): { id: string; outcome: 'ans
   }
   return parsed.data;
 }
+
+const refuseSchema = z.object({ id: z.uuid(), reasonId: z.uuid() });
+
+/**
+ * Office → Requests, refuse (slice 1.3): the reason from the rejection-reasons dictionary and the reply
+ * the person reads. Both are required: a refusal always has a reason and a comment the person sees. The
+ * reply is passed on as typed (data, never instructions); the service checks its length.
+ */
+export function parseRefuseDsrForm(form: FormValues): { id: string; reasonId: string; responseText: string } {
+  const id = value(form, 'id');
+  if (!z.uuid().safeParse(id).success) throw new DomainError('errors.not_found');
+  const issues: FormIssue[] = [];
+  const reasonId = value(form, 'reasonId') ?? '';
+  const parsed = refuseSchema.safeParse({ id, reasonId });
+  if (reasonId === '') issues.push({ path: 'reasonId', code: 'errors.field.required', values: {} });
+  else if (!parsed.success)
+    issues.push({ path: 'reasonId', code: 'errors.field.invalid_format', values: {} });
+  const responseText = value(form, 'responseText') ?? '';
+  if (responseText.trim() === '')
+    issues.push({ path: 'responseText', code: 'errors.field.required', values: {} });
+  const [first] = issues;
+  if (first && issues.length === 1) throw new DomainError(first.code, { field: first.path });
+  if (issues.length > 1 || !parsed.success) throw new FormValidationError(issues);
+  return { id: parsed.data.id, reasonId: parsed.data.reasonId, responseText };
+}

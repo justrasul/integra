@@ -1,5 +1,7 @@
-import type { Executor, Tx } from '@/platform/db';
+import type { Actor } from '@/modules/access/types';
+import { type Db, type Executor, type Tx, withActor } from '@/platform/db';
 import { DomainError } from '@/platform/errors';
+import { isUuid } from '@/platform/ids';
 import type { ContentEngine, ContentOwnerType } from '@/platform/schema';
 import { MAX_SEGMENT_CHARS, mintContentText, type TextSegment } from '@/platform/text-segment';
 
@@ -252,4 +254,23 @@ export function toTextSegment(text: ContentText): TextSegment {
     text: text.text,
     locator: { kind: 'content_text', ownerType, field: text.field },
   });
+}
+
+/**
+ * The replies to rights requests, for a screen that shows them (slice 1.3): the requester in Cabinet →
+ * Privacy, the protocol office on the request page. Runs in the reader's own transaction; row-level
+ * security (content_texts_app_read) returns a reply only while its request is visible to the reader, so
+ * a request the reader may not see has no entry. Request ID → the reply text.
+ */
+export async function readDsrResponses(
+  db: Db,
+  actor: Pick<Actor, 'userId' | 'requestId'>,
+  requestIds: readonly string[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(requestIds.filter(isUuid))];
+  if (ids.length === 0) return new Map();
+  const texts = await withActor(db, { userId: actor.userId, requestId: actor.requestId }, (tx) =>
+    readOriginalsOf(tx, { ownerType: 'dsr_response', ownerIds: ids, fields: ['body'] }),
+  );
+  return new Map(texts.map((t) => [t.ownerId, t.text]));
 }

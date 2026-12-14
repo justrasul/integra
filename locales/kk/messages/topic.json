@@ -1,0 +1,18 @@
+{
+  "stage": {
+    "new": "Жаңа",
+    "scored": "Бағаланды",
+    "with_curator": "Кураторда",
+    "department_review": "Департаменттегі тексеру",
+    "decision": "Шешім",
+    "in_progress": "Жұмыста",
+    "deal": "Мәміле",
+    "money_received": "Ақша түсті",
+    "closed": "Жабылды"
+  },
+  "state": {
+    "active": "Белсенді",
+    "returned": "Пысықтауға қайтарылды",
+    "rejected": "Қабылданбады"
+  }
+}

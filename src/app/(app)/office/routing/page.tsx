@@ -1,0 +1,149 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { getTranslations } from 'next-intl/server';
+import { localizedName, shortId } from '@/app/_lib/names';
+import { guardedTitle } from '@/app/_lib/page-title';
+import { requestFormat } from '@/app/_lib/request-format';
+import { requirePageActor } from '@/app/_lib/session';
+import { ASSESSMENT_BADGE, assessmentKey, stageKey } from '@/app/(app)/cabinet/display';
+import { Forbidden } from '@/components/Forbidden';
+import { PageHeader } from '@/components/PageHeader';
+import { type Actor, ForbiddenError } from '@/modules/access';
+import { dictionaries } from '@/modules/config';
+import { listRoutingQueue, type RoutingQueue, routingQueueCompanies } from '@/modules/pipeline';
+import { db } from '@/platform/db';
+
+type Search = Promise<{ company?: string }>;
+
+const allowed = (actor: Actor) => routingQueueCompanies(actor).length > 0;
+
+export async function generateMetadata(): Promise<Metadata> {
+  return guardedTitle(allowed, async () => (await getTranslations('routing'))('title'));
+}
+
+/**
+ * The read-only routing queue of the protocol office (slice 1.3; routing itself is slice 1.4): the
+ * topics not routed yet, grouped by queue code — `unassigned` while a topic names no company, else the
+ * proposed company — rendered from the catalog and the company dictionary. No action. Opening it records
+ * routing.queue_viewed (listRoutingQueue) before anything is shown.
+ */
+export default async function RoutingQueuePage({ searchParams }: { searchParams: Search }) {
+  const actor = await requirePageActor('/office/routing');
+  const scopes = routingQueueCompanies(actor);
+  if (scopes.length === 0) return <Forbidden />;
+  const { company } = await searchParams;
+  const companyId = company && scopes.includes(company) ? company : (scopes[0] as string);
+
+  let queue: RoutingQueue;
+  try {
+    queue = await listRoutingQueue(db(), actor, { companyId });
+  } catch (err) {
+    if (err instanceof ForbiddenError) return <Forbidden />;
+    throw err;
+  }
+  const t = await getTranslations();
+  const fmt = await requestFormat();
+  const companies = await dictionaries.list(db(), actor, 'company', { includeInactive: true });
+  const nameOf = (id: string) => {
+    const entry = companies.find((c) => c.id === id);
+    return entry ? localizedName(entry.name, fmt.locale) : shortId(id);
+  };
+  const total = queue.groups.reduce((n, g) => n + g.topics.length, 0);
+
+  return (
+    <>
+      <PageHeader title={t('routing.title')} subtitle={t('routing.subtitle')} />
+      <div className="flex max-w-3xl flex-col gap-4" data-testid="routing-queue" data-company={companyId}>
+        {scopes.length > 1 ? (
+          <nav aria-label={t('office.requests.company')} className="flex flex-wrap gap-2">
+            {scopes.map((id) => (
+              <Link
+                key={id}
+                href={`/office/routing?company=${id}`}
+                aria-current={id === companyId ? 'page' : undefined}
+                className={`btn btn-sm ${id === companyId ? 'btn-primary' : 'btn-secondary'}`}
+              >
+                <bdi>{nameOf(id)}</bdi>
+              </Link>
+            ))}
+          </nav>
+        ) : null}
+        <p className="font-semibold" data-testid="routing-scope">
+          {t('routing.scope', { company: nameOf(companyId) })}
+        </p>
+        {total === 0 ? (
+          <p className="notice notice-info" data-testid="routing-empty">
+            {t('routing.empty')}
+          </p>
+        ) : (
+          queue.groups.map((group) => (
+            <section
+              key={group.group}
+              className="card p-5"
+              aria-labelledby={`routing-group-${group.group}`}
+              data-testid="routing-group"
+              data-group={group.group}
+            >
+              <h2
+                id={`routing-group-${group.group}`}
+                className="flex flex-wrap items-baseline gap-2 text-lg font-bold"
+              >
+                {group.group === 'unassigned' ? (
+                  t('routing.queue.unassigned')
+                ) : (
+                  <bdi>{nameOf(group.group)}</bdi>
+                )}
+                <span className="hint font-normal">{t('routing.count', { count: group.topics.length })}</span>
+              </h2>
+              <ul className="mt-3 flex flex-col gap-2">
+                {group.topics.map((topic) => {
+                  const stage = stageKey(topic.stage);
+                  return (
+                    <li
+                      key={topic.topicId}
+                      className="flex flex-col gap-1 rounded-[12px] border border-line p-3"
+                      data-testid="routing-topic"
+                      data-public-id={topic.publicId}
+                    >
+                      <span className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="mono font-semibold">{topic.publicId}</span>
+                        <span className="hint">
+                          {t('routing.received', { date: fmt.date(topic.createdAt) })}
+                        </span>
+                      </span>
+                      <span>
+                        {topic.title ? (
+                          <bdi data-user-content="">{topic.title}</bdi>
+                        ) : (
+                          <span className="text-muted">{t('cabinet.untitled')}</span>
+                        )}
+                      </span>
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="badge badge-neutral">
+                          {stage ? t(stage as 'topic.stage.new') : topic.stage}
+                        </span>
+                        <span className={`badge ${ASSESSMENT_BADGE[topic.assessmentMode]}`}>
+                          {t(assessmentKey(topic.assessmentMode))}
+                        </span>
+                        <span className="badge badge-neutral">
+                          {t(
+                            topic.confidentiality === 2
+                              ? 'common.confidentiality.c2'
+                              : 'common.confidentiality.c1',
+                          )}
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))
+        )}
+        <p className="hint" data-testid="routing-logged">
+          {t('routing.logged')}
+        </p>
+      </div>
+    </>
+  );
+}

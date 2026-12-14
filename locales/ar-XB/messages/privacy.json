@@ -40,6 +40,8 @@
     "kindLabel": "‏‮What‬‏ ‏‮do‬‏ ‏‮you‬‏ ‏‮need?‬‏",
     "submit": "‏‮Send‬‏ ‏‮the‬‏ ‏‮request‬‏",
     "submitting": "‏‮Sending…‬‏",
-    "done": "‏‮Your‬‏ ‏‮request‬‏ ‏‮is‬‏ ‏‮sent.‬‏ ‏‮The‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮answers‬‏ ‏‮it.‬‏"
+    "done": "‏‮Your‬‏ ‏‮request‬‏ ‏‮is‬‏ ‏‮sent.‬‏ ‏‮The‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮answers‬‏ ‏‮it.‬‏",
+    "reason": "‏‮Reason:‬‏ {reason}",
+    "reply": "‏‮Reply‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office‬‏"
   }
 }

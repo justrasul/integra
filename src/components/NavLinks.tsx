@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { isCurrentPath } from '@/app/_lib/nav';
+import { currentHref } from '@/app/_lib/nav';
 
 export interface NavLinkItem {
   key: string;
@@ -13,11 +13,15 @@ export interface NavLinkItem {
 /** The main navigation; marks the current section with aria-current (not by colour alone). */
 export function NavLinks({ items, label }: { items: NavLinkItem[]; label: string }) {
   const pathname = usePathname();
+  const active = currentHref(
+    pathname,
+    items.map((item) => item.href),
+  );
   return (
     <nav aria-label={label} className="scroll-focus-room overflow-x-auto">
       <ul className="flex min-w-max gap-1">
         {items.map((item) => {
-          const current = isCurrentPath(pathname, item.href);
+          const current = item.href === active;
           return (
             <li key={item.key}>
               <Link

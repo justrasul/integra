@@ -161,7 +161,11 @@
     "department": "Департамент",
     "rejection_reason": "Бас тарту себебі",
     "stage": "Кезең",
-    "sla": "Мерзім"
+    "sla": "Мерзім",
+    "submission": "Өтінім",
+    "routing_queue": "Бағыттау кезегі",
+    "data_subject_request": "Дербес деректер туралы сұрау",
+    "dsr_register": "Сұраулар тізілімі"
   },
   "entries": {
     "title": "Жазбалар",

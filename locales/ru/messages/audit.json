@@ -161,7 +161,11 @@
     "department": "Департамент",
     "rejection_reason": "Причина отказа",
     "stage": "Этап",
-    "sla": "Срок"
+    "sla": "Срок",
+    "submission": "Заявка",
+    "routing_queue": "Очередь маршрутизации",
+    "data_subject_request": "Запрос о персональных данных",
+    "dsr_register": "Реестр запросов"
   },
   "entries": {
     "title": "Записи",

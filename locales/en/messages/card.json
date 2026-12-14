@@ -1,0 +1,15 @@
+{
+  "field": {
+    "title": "Title",
+    "summary": "Summary",
+    "counterparty": "Counterparty",
+    "ask": "What you ask",
+    "timeline_text": "Timeline",
+    "author_brings": "What you bring",
+    "proposed_company_id": "Company of the holding",
+    "amount_minor": "Amount",
+    "currency": "Currency",
+    "timeline_date": "Date",
+    "confidentiality": "Confidentiality"
+  }
+}
