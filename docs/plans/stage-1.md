@@ -1710,6 +1710,16 @@ The read-lane names used elsewhere in this plan (`topic.viewed` and so on) are r
 - Replay in `decideAiRoute` uses the fictional-data allow-list (development, test, demo), not "not production": staging never replays either (ADR 0004, amendment of slice 1.2).
 - `closeDsr` locks the row through the update policy, so an auditor (read only) gets "not found" for a request they can read; the screens offer answer and refuse to the protocol office only.
 
+**Notes from building slice 1.2, part B (2026-12-14).** The screens, catalogs, seed and e2e; where they differ from the text above:
+- **The submission entry exists before the form.** `src/app/(app)/submit/page.tsx` is guarded on the server: a person without the author role gets "forbidden"; a person for whom `needsReacceptance(liveConsents)` holds is redirected to `/consent?next=/submit`. It shows "AI review: on" or "AI review: off — people only", the link to Cabinet → Privacy and a line that the form comes in the next release; it has no input. Re-acceptance returns to `/submit` unless the page that sent the person names another safe path.
+- **Re-acceptance has four reasons**, shown as different intros: an older wording (`changed`, with both version labels), a withdrawn personal-data consent (`withdrawn`), no consent at all (`none`), and a personal-data consent at the current wording without an AI choice at it (`ai_choice`). All four ask for both controls again; the AI choice is never preselected.
+- **The cross-border tick.** The join form never shows it: `tema.consume_access_code` records personal data and AI only (§B.1, unchanged). While the foreign path is off it shows "Nothing is sent abroad". The re-acceptance screen and Cabinet → Privacy show the optional, unticked consent only while `tema.ai_switches().foreign_enabled` is true. No screen offers it in this slice, because the foreign path stays off (slice 1.7).
+- **Cabinet → Privacy** offers "turn AI review on" only while no re-acceptance is needed (a new AI row needs a live personal-data consent at the current wording). Withdrawing the personal-data consent asks for confirmation first, because AI processing stops with it. Every change is one call to `grantConsent` or `withdrawConsent`, audited in their transaction.
+- **Navigation.** Authors get "Submit a topic" and "Privacy" in the header; every signed-in person gets "Privacy" in the user menu; "Requests" appears for holders of `dsr.read`.
+- **Office → Requests** shows one company scope at a time (the first company of `dsrRegisterCompanies`, or `?company=`), with a status filter and at most 200 rows; paging comes when the register can grow past that. The protocol office sees its own request read-only. The reads are recorded (`dsr.register_viewed` once per list, `dsr.viewed` per request), but no screen shows the reads lane yet; the e2e checks them in the database.
+- **Seed.** No application function writes a consent at an older wording, by design. The seed makes the earlier-wording author by redeeming a code with `tema.consume_access_code` at `draft-2026-12-12.2` inside one owner transaction that turns `tema.consents_guard` off and on again, and records a `system.seeded` entry for it. `hashAccessCode` is exported from the access module for this.
+- **External facts.** This part verified no item marked *to verify*; the open legal items (§L items 5, 21, 27 and 28; §M item 3) stay open.
+
 **Size.** M.
 
 ### Research track (no product code; runs beside slices 1.3 to 1.5)
@@ -1840,6 +1850,8 @@ All run here; none is CI only.
 - `tema.data_subject_requests` has no `subject_topic_id` (FK topics) and no `response_text_id` (FK `content_texts`): neither table existed in slice 1.2. Add both, nullable, in `…_topics.sql` and `…_content_texts.sql`, with no grant to `tema_worker` (§E.1), and add them to `docs/DATA_MODEL.md` §7.
 - `src/modules/audit/bodies.ts` and `src/modules/audit/read-views.ts` exist since slice 1.2 (the five `consent.*` and `dsr.*` bodies and two read views); this slice extends them and `tests/audit-bodies.test.ts` fails for a new action without a builder.
 - A self action's chain is `tema.self_chain_company(user)`; submissions use the same function for their self actions.
+- *(2026-12-14, slice 1.2 part B)* **The entry page and its guard exist; keep them.** `src/app/(app)/submit/page.tsx` checks the author role and `needsReacceptance(liveConsents)` on the server and sends the person to `/consent?next=/submit` before anything else renders. The form steps of this slice go under it and keep that guard first. The page shows the live AI choice with the link to Cabinet → Privacy and no second tick; keep that too. The `submission.create` action checks the consent again, and `tema.submissions_consent_guard` a third time.
+- *(2026-12-14, slice 1.2 part B)* `src/app/(app)/cabinet/privacy/*` exists. The cabinet list and topic page of this slice sit beside it under `src/app/(app)/cabinet/`.
 
 **Size.** L.
 
@@ -2186,6 +2198,8 @@ An `evals/` set of 34 fictional cases in KK, RU and EN (the minimum is 25), with
 - Stage 1 ends with no live run → stated in the interface, in `docs/ru/OBZOR.md` and as a pilot blocker.
 - Rubric anchors need owner input → draft rubric v1, labelled.
 - Writing 34 cases and their cassettes by hand is slow → Track B is the whole second seat for this slice; the band grid comes first, so the panel has data early.
+
+**Note from slice 1.2 (2026-12-14).** When this slice can open the foreign path, the cross-border consent is given in Cabinet → Privacy or on the re-acceptance screen; the join form never offers it, because `tema.consume_access_code` records personal data and AI only. Both screens show the optional, unticked tick only while `tema.ai_switches().foreign_enabled` is true, and `tema.consents_guard` refuses the row otherwise. No e2e has seen the tick yet, because the foreign path was off in every run: add a case with the path on when the gate can be met.
 
 **Size.** L.
 

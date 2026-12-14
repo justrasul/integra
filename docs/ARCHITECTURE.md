@@ -316,9 +316,13 @@ the start-up checks need (settings, consent text, office-suite version) for the 
 | `/`, `/sign-in`, `/join` | Public: sign-in (demo panel in demo mode), joining by access code |
 | `/home` | Every signed-in person: tools of the role, or the author's welcome with consent and AI choice |
 | `/account/security` | Every signed-in person: second factor, backup codes, passkeys |
+| `/consent` | Every signed-in person: re-acceptance of the current consent wording, both controls again, the AI choice unchosen (slice 1.2) |
+| `/submit` | Authors: the submission entry, guarded on the server (re-acceptance first); shows the live AI choice, never a second tick. The form arrives in slice 1.3 |
+| `/cabinet/privacy` | Every signed-in person: own consents, AI review on or off, own requests and a form to file one (slice 1.2) |
 | `/office/dictionaries`, `/office/dictionaries/<kind>/<id>` | Staff with `dictionary.read`; writes by the protocol office |
 | `/office/codes` | Protocol office, curators, auditor |
 | `/office/settings` | Staff with `config.read`; proposal by the protocol office, approval by a second person. Sections (slice 1.1): the settings document, AI (the switches in force from `tema.ai_switches()`), limits, retention, languages and the work calendar; collapsible for phones |
+| `/office/requests`, `/office/requests/<id>` | `dsr.read` (protocol office, auditor); answer and refuse by the protocol office (`dsr.handle`). Opening the list and a request is logged in the reads lane (slice 1.2) |
 | `/audit` | Auditor, protocol office, top executive |
 
 ### Deployment shape
