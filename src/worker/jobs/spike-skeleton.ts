@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { canonicalize } from '@/modules/audit';
-import { assertNoPersonalData } from '@/modules/audit/guard';
+import { assertNoPersonalData, canonicalize } from '@/modules/audit';
 import type { SttEngine } from '@/modules/stt';
 import { type Db, type Executor, sql } from '@/platform/db';
 import { type JobPayload, OutboxJobQueue, singletonKeyFor } from '@/platform/jobs';
@@ -25,8 +24,10 @@ import type { PipelineJobContext, PipelineJobDefinition } from './pipeline-jobs'
 // The audit entries (deliberate deviation, recorded in docs/research/12-stage-1-spikes.md): the spike's
 // actions exist only in the throwaway fixture's audit.writer_actions rows, so they are not in the
 // audit module's registry (actions.ts would need catalog keys, which a spike may not add). The body is
-// built with the module's canonicalize and its personal-data guard, and sent to audit.append, whose
-// writer rules apply unchanged. Real pipeline actions go through appendAudit (slices 1.8, 1.9).
+// built with the module's canonicalize and its personal-data guard (both from the module's index), and
+// sent to audit.append, whose writer rules apply unchanged. tests/spike-walking-skeleton.test.ts runs
+// the same-transaction harness (tests/support/audit-same-tx.ts) over the three steps. Real pipeline
+// actions go through appendAudit (slices 1.8, 1.9).
 
 /** The spike's actions, registered by SPIKE_FIXTURE_SQL in a throwaway database only. */
 export const SPIKE_ACTIONS = {

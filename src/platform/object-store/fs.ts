@@ -30,11 +30,24 @@ import {
 //   old object or the new one, never half of one; a stray temporary file (`.tmp-*`, not a valid key) is
 //   invisible to get and list and is removed by the orphan sweep of slice 1.8.
 // - Modes are explicit, whatever the process umask: directories 0700, files 0600. Only the process that
-//   owns the store reads it.
+//   owns the store reads it. Every directory and object must belong to this process's user and give
+//   nothing to group or others; anything else is tampering (review of slice 1.1a: a root another user
+//   owned, or one mode 0777, let that user swap objects). An existing root of ours is set to 0700.
 
 export const OBJECT_DIR_MODE = 0o700;
 export const OBJECT_FILE_MODE = 0o600;
 const TEMP_PREFIX = '.tmp-';
+
+/** Refuses a directory or object that another user owns or that group or others may use. */
+function assertOwned(st: Stats, what: string): void {
+  const euid = process.geteuid?.();
+  if (euid !== undefined && st.uid !== euid) {
+    throw new ObjectStoreIntegrityError(`${what} of the object store belongs to another user`);
+  }
+  if ((st.mode & 0o077) !== 0) {
+    throw new ObjectStoreIntegrityError(`${what} of the object store is open to group or others`);
+  }
+}
 
 function errnoOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | null)?.code;
@@ -66,12 +79,20 @@ export class FsObjectStore implements ObjectStore {
     this.#root = root;
   }
 
-  /** Opens (and creates, mode 0700) the store at `root`. */
+  /**
+   * Opens (and creates, mode 0700) the store at `root`. The root must belong to this process's user;
+   * its mode is set to 0700.
+   */
   static async open(root: string): Promise<FsObjectStore> {
     await mkdir(root, { recursive: true, mode: OBJECT_DIR_MODE });
     const real = await realpath(root);
     const st = await lstat(real);
     if (!st.isDirectory()) throw new ObjectStoreIntegrityError('the object store root is not a directory');
+    const euid = process.geteuid?.();
+    if (euid !== undefined && st.uid !== euid) {
+      throw new ObjectStoreIntegrityError('the object store root belongs to another user');
+    }
+    await chmod(real, OBJECT_DIR_MODE);
     return new FsObjectStore(real);
   }
 
@@ -108,6 +129,7 @@ export class FsObjectStore implements ObjectStore {
       if (st.isSymbolicLink() || !st.isDirectory()) {
         throw new ObjectStoreIntegrityError('a directory of the object store is a link or not a directory');
       }
+      assertOwned(st, 'a directory');
     }
     return dir;
   }
@@ -165,6 +187,7 @@ export class FsObjectStore implements ObjectStore {
     const st = await lstatOrNull(file);
     if (st === null) return null;
     if (!st.isFile()) throw new ObjectStoreIntegrityError('the object path holds a link or a directory');
+    assertOwned(st, 'an object');
     return file;
   }
 
@@ -180,9 +203,13 @@ export class FsObjectStore implements ObjectStore {
       throw error;
     }
     const st = await fh.stat();
-    if (!st.isFile()) {
+    try {
+      if (!st.isFile()) throw new ObjectStoreIntegrityError('the object path is not a regular file');
+      // The file opened is checked again: it may have been replaced since #existing looked.
+      assertOwned(st, 'an object');
+    } catch (error) {
       await fh.close();
-      throw new ObjectStoreIntegrityError('the object path is not a regular file');
+      throw error;
     }
     return fh.createReadStream();
   }
@@ -215,6 +242,7 @@ export class FsObjectStore implements ObjectStore {
     if (st.isSymbolicLink() || !st.isDirectory()) {
       throw new ObjectStoreIntegrityError('a bucket directory is a link or not a directory');
     }
+    assertOwned(st, 'a bucket directory');
     yield* this.#walk(base, [], i.prefix);
   }
 
@@ -230,10 +258,12 @@ export class FsObjectStore implements ObjectStore {
       const key = segments.join('/');
       if (e.isDirectory()) {
         if (!(prefix.startsWith(`${key}/`) || key.startsWith(prefix) || prefix === '')) continue;
+        assertOwned(await lstat(full), 'a directory');
         yield* this.#walk(full, segments, prefix);
       } else if (e.isFile()) {
         if (!key.startsWith(prefix) || objectKeyProblem(key) !== null) continue;
         const s = await lstat(full);
+        assertOwned(s, 'an object');
         yield { key, size: s.size, modifiedAt: s.mtime };
       }
     }

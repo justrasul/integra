@@ -1,4 +1,15 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  chown,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -118,7 +129,7 @@ describe('links are never followed', () => {
   it('refuses a link in place of an object, for reading and for writing', async () => {
     const outside = path.join(base, 'outside.txt');
     await writeFile(outside, 'not the store');
-    await mkdir(path.join(root, 'originals', 'trap'), { recursive: true });
+    await mkdir(path.join(root, 'originals', 'trap'), { recursive: true, mode: 0o700 });
     await symlink(outside, path.join(root, 'originals', 'trap', 'file'));
     await expect(store.get({ bucket: 'originals', key: 'trap/file' })).rejects.toBeInstanceOf(
       ObjectStoreIntegrityError,
@@ -143,5 +154,45 @@ describe('links are never followed', () => {
       }
     };
     await expect(listing()).rejects.toBeInstanceOf(ObjectStoreIntegrityError);
+  });
+});
+
+describe('only this user, and nobody else, may use the store (review of slice 1.1a)', () => {
+  it('sets an existing root of ours to 0700', async () => {
+    const open = path.join(base, 'was-open');
+    await mkdir(open);
+    await chmod(open, 0o777);
+    await FsObjectStore.open(open);
+    expect((await stat(open)).mode & 0o777).toBe(OBJECT_DIR_MODE);
+  });
+
+  it('refuses a root that another user owns', async () => {
+    // As root, a directory handed to another user; otherwise the file-system root, which root owns.
+    // (Never `/` as root: open() would set it to 0700.)
+    let foreign = '/';
+    if (process.geteuid?.() === 0) {
+      foreign = path.join(base, 'foreign');
+      await mkdir(foreign, { mode: 0o777 });
+      await chown(foreign, 10031, 10031);
+    }
+    await expect(FsObjectStore.open(foreign)).rejects.toThrow(/belongs to another user/);
+  });
+
+  it('refuses an object or a directory that group or others may use', async () => {
+    await store.put({ bucket: 'derived', key: 'm/a', body: body('mine'), size: 4 });
+    const file = path.join(root, 'derived', 'm', 'a');
+    await chmod(file, 0o644);
+    await expect(store.get({ bucket: 'derived', key: 'm/a' })).rejects.toThrow(/open to group or others/);
+    await expect(store.head({ bucket: 'derived', key: 'm/a' })).rejects.toBeInstanceOf(
+      ObjectStoreIntegrityError,
+    );
+    await chmod(file, OBJECT_FILE_MODE);
+    expect(await text(await store.get({ bucket: 'derived', key: 'm/a' }))).toBe('mine');
+
+    await chmod(path.join(root, 'derived', 'm'), 0o777);
+    await expect(
+      store.put({ bucket: 'derived', key: 'm/b', body: body('x'), size: 1 }),
+    ).rejects.toBeInstanceOf(ObjectStoreIntegrityError);
+    await chmod(path.join(root, 'derived', 'm'), OBJECT_DIR_MODE);
   });
 });

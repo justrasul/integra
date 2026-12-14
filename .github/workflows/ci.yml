@@ -188,17 +188,20 @@ jobs:
         run: pnpm build
 
       # Slice 1.1a (docs/plans/stage-1.md §F.0, "One declared exception"): the process sandbox needs root
-      # for `unshare -n` and setpriv, so its two test files run here under sudo with the job's
-      # environment, after every step that writes to the checkout as the runner user. The hosted runner
-      # has no ffmpeg and this job installs no system packages, so the walking skeleton is skipped here
-      # with its reason printed (tests/support/here-only.json) until the sandbox-smoke job of slice 1.9.
-      - name: Sandbox tests as root (unshare -n, setpriv, rlimits)
+      # (namespaces, mounts, setpriv), so its two test files, the walking skeleton included, run here
+      # under sudo, after every step that writes to the checkout as the runner user. sudo passes on only
+      # the variables these tests read (the database URLs, the deployment and the requires() switches),
+      # never the whole environment: AUTH_SECRET and the rest of the job's environment stay out of the
+      # root step (security check SC-F13; root on the throwaway runner for this step only is an accepted
+      # CI exception, recorded there).
+      - name: Sandbox tests as root (namespaces, chroot, setpriv, rlimits)
         run: |
           unshare --version
           setpriv --version
           python3 --version
-          if command -v ffmpeg >/dev/null; then ffmpeg -version | head -n 1; else echo "ffmpeg: not installed"; fi
-          sudo -E env "PATH=$PATH" node_modules/.bin/vitest run \
+          sudo --version | head -n 1
+          sudo --preserve-env=DATABASE_ADMIN_URL,DATABASE_OWNER_URL,DATABASE_APP_URL,DATABASE_AUTH_URL,DATABASE_AUDITOR_URL,DATABASE_WORKER_URL,DATABASE_QUEUE_URL,TEMA_DEPLOYMENT,TEMA_CI,TEMA_CI_JOB \
+            env "PATH=$PATH" node_modules/.bin/vitest run \
             tests/sandbox-spool-permissions.test.ts tests/spike-walking-skeleton.test.ts --silent=false \
             --reporter=default --reporter=json --outputFile.json=test-results/vitest-sandbox.json
 

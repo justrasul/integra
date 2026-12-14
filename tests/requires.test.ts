@@ -125,17 +125,13 @@ describe('tests/support/here-only.json', () => {
     }
   });
 
-  it('names a CI job for every entry; only the private co-brand pack and the skeleton are exceptions', () => {
+  it('names a CI job for every entry; only the private co-brand pack is an exception', () => {
     for (const e of entries) {
       expect(entryProblem(e), `${e.file} ${e.need}`).toBeNull();
-      if (e.provedBy === null && e.need === 'private-pack') {
+      if (e.provedBy === null) {
         // The pack never reaches GitHub, so no CI job can run the check: its owner runs it instead.
+        expect(e.need).toBe('private-pack');
         expect(e.acceptedException?.owner).toMatch(/operator/);
-      } else if (e.provedBy === null) {
-        // THROWAWAY until slice 1.9 deletes the skeleton: the hosted runner has no ffmpeg, and the job
-        // that will prove the same path in the sandbox image (sandbox-smoke) does not exist yet.
-        expect(`${e.file} ${e.need}`).toBe('tests/spike-walking-skeleton.test.ts ffmpeg');
-        expect(e.acceptedException?.owner).toMatch(/sandbox-smoke/);
       } else expect(['check', 'e2e', 'compose-smoke']).toContain(e.provedBy);
     }
   });

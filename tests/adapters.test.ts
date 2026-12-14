@@ -59,6 +59,25 @@ describe('adapter selection', () => {
     }
   });
 
+  it('takes the process sandbox in development and test only, not in demo (review of slice 1.1a)', () => {
+    for (const d of ['development', 'test'] as Deployment[]) {
+      expect(readAdapters(d, { SANDBOX_ADAPTER: 'process' })).toMatchObject({
+        selection: { sandbox: 'process' },
+        problems: [],
+      });
+    }
+    const demo = readAdapters('demo', { SANDBOX_ADAPTER: 'process' });
+    expect(demo.problems).toEqual([
+      { code: 'dev_test_adapter_refused', port: 'sandbox', variable: 'SANDBOX_ADAPTER', value: 'process' },
+    ]);
+    expect(demo.selection.sandbox).toBeUndefined();
+    expect(() => selectAdapters('demo', { SANDBOX_ADAPTER: 'process' })).toThrow(
+      'SANDBOX_ADAPTER=process is allowed only in development, test',
+    );
+    // The other local adapters stay allowed in demo.
+    expect(readAdapters('demo', { SANDBOX_ADAPTER: 'fake', STT_ADAPTER: 'fixed' }).problems).toEqual([]);
+  });
+
   it('names fake, fixed, replay and fs among the refused values', () => {
     const local = ADAPTER_PORT_NAMES.flatMap((p) => [...ADAPTER_PORTS[p].local]);
     for (const v of ['fake', 'fixed', 'replay', 'fs']) expect(local).toContain(v);

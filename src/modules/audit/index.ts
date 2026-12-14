@@ -9,7 +9,7 @@ export {
   type CheckpointReadBatch,
   createCheckpoint,
 } from './checkpoint';
-export { AuditInputError } from './guard';
+export { AuditInputError, assertNoPersonalData } from './guard';
 export { SHORT_CODE_BITS, shortCode } from './hashing';
 export { type AuditEntrySummary, type ListEntriesOptions, listEntries } from './queries';
 export { type RecordReadInput, recordRead, type SealedReadBatch, sealPendingReadBatches } from './reads';

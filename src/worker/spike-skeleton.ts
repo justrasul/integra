@@ -3,20 +3,21 @@
 //   pnpm spike:skeleton [--runs <n>] [--json]
 //
 // Runs the whole path once on a scratch database and prints what it measured: app → outbox →
-// dispatcher → pg-boss → worker as tema_worker → process sandbox (no network, unprivileged user,
-// rlimits) and FixedSttEngine → result rows and audit entries by the worker → a second step through the
-// outbox. On the way it kills the worker between the two steps and restarts it, and then measures the
-// dispatch latency (outbox insert to handler start) over `--runs` records. Needs root (for `unshare -n`
-// and setpriv) and ffmpeg (the tone clip), and TEMA_DEPLOYMENT development, test or demo: it uses the
-// file-system object store, the process sandbox and the fixed speech engine, which adapters.ts refuses
-// anywhere else. The scratch database is created from DATABASE_ADMIN_URL, migrated, and dropped at the
-// end. Exit code 0 when every check passed, 1 when one failed, 2 when it could not run.
+// dispatcher → pg-boss → worker as tema_worker → process sandbox (its own root, no network, an
+// unprivileged user, rlimits) and FixedSttEngine → result rows and audit entries by the worker → a
+// second step through the outbox. On the way it kills the worker between the two steps (once pg-boss
+// has completed step 1) and restarts it, and then measures the dispatch latency (outbox insert to
+// handler start) over `--runs` records. Needs root (the process sandbox's namespaces, mounts and
+// setpriv) and TEMA_DEPLOYMENT development or test: it uses the file-system object store, the process
+// sandbox and the fixed speech engine, which adapters.ts refuses anywhere else. The scratch database is
+// created from DATABASE_ADMIN_URL, migrated, and dropped at the end. Exit code 0 when every check
+// passed, 1 when one failed, 2 when it could not run.
 //
 // `--worker` is internal: the worker child this script starts (and kills) twice.
 
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +35,7 @@ import {
   type RoleUrls,
   withDatabase,
 } from '@/platform/dbadmin';
-import { holdsFictionalDataOnly, resolveDeployment } from '@/platform/deployment';
+import { resolveDeployment } from '@/platform/deployment';
 import { loadDotEnv } from '@/platform/env';
 import { logger } from '@/platform/logger';
 import { FsObjectStore } from '@/platform/object-store/fs';
@@ -69,34 +70,33 @@ export function fictionalText(n: number): Buffer {
   );
 }
 
-/** A two-second 440 Hz tone, 16 kHz mono WAV, from ffmpeg's lavfi source (bit-exact output). */
+/**
+ * A two-second 440 Hz tone, 16 kHz mono, 16-bit PCM WAV, generated here (review of slice 1.1a: the
+ * hosted runner has no ffmpeg, and the skeleton must run in CI). A canonical 44-byte RIFF header, then
+ * the samples, little-endian, at an eighth of full scale.
+ */
 export function toneClip(): Buffer {
-  const r = spawnSync(
-    'ffmpeg',
-    [
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-f',
-      'lavfi',
-      '-i',
-      'sine=frequency=440:duration=2:sample_rate=16000',
-      '-ac',
-      '1',
-      '-fflags',
-      '+bitexact',
-      '-flags:a',
-      '+bitexact',
-      '-f',
-      'wav',
-      'pipe:1',
-    ],
-    { maxBuffer: 16 * 1024 * 1024, timeout: 30_000 },
-  );
-  if (r.status !== 0 || !r.stdout || r.stdout.length < 1000) {
-    throw new Error(`ffmpeg could not make the tone clip (exit ${r.status ?? r.signal})`);
+  const rate = 16_000;
+  const samples = rate * 2;
+  const data = Buffer.alloc(samples * 2);
+  for (let i = 0; i < samples; i++) {
+    data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 4096), i * 2);
   }
-  return r.stdout;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16); // size of the fmt chunk
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // mono
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28); // bytes per second
+  header.writeUInt16LE(2, 32); // bytes per frame
+  header.writeUInt16LE(16, 34); // bits per sample
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -133,6 +133,7 @@ class WorkerChild {
   readonly #child: ChildProcess;
   readonly #exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
   readonly #lines: string[] = [];
+  #exit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
 
   constructor(c: ChildConfig) {
     const env: NodeJS.ProcessEnv = {
@@ -171,7 +172,10 @@ class WorkerChild {
     this.#child.stdout?.on('data', keep);
     this.#child.stderr?.on('data', keep);
     this.#exited = new Promise((resolve) => {
-      this.#child.on('exit', (code, signal) => resolve({ code, signal }));
+      this.#child.on('exit', (code, signal) => {
+        this.#exit = { code, signal };
+        resolve(this.#exit);
+      });
     });
   }
 
@@ -196,8 +200,12 @@ class WorkerChild {
     }
   }
 
-  /** SIGKILL to the whole group: a crash, nothing is flushed or stopped cleanly. */
+  /**
+   * SIGKILL to the whole group: a crash, nothing is flushed or stopped cleanly. A child that already
+   * exited is not signalled (its process group ID may be reused); its recorded exit is returned.
+   */
   async kill(): Promise<NodeJS.Signals | null> {
+    if (this.#exit) return this.#exit.signal;
     if (this.#child.pid !== undefined) {
       try {
         process.kill(-this.#child.pid, 'SIGKILL');
@@ -210,6 +218,7 @@ class WorkerChild {
 
   /** SIGTERM and wait for the clean stop; SIGKILL after STOP_TIMEOUT_MS. */
   async stop(): Promise<number | null> {
+    if (this.#exit) return this.#exit.code;
     if (this.#child.pid === undefined) return null;
     this.#child.kill('SIGTERM');
     const timer = setTimeout(() => void this.kill(), STOP_TIMEOUT_MS);
@@ -258,6 +267,7 @@ async function workerMain(): Promise<number> {
     process.once('SIGTERM', stop);
     process.once('SIGINT', stop);
   });
+  await deps.sandbox.close();
   return 0;
 }
 
@@ -287,6 +297,12 @@ export interface SkeletonReport {
    */
   breakdown: { outboxToQueue: LatencySummary; queueToHandler: LatencySummary };
   verify: { ok: boolean; chains: number; entries: number; problemCount: number };
+  /**
+   * pg-boss's view: the state of the crash record's step-1 job when the worker was killed (it must be
+   * completed, so the kill falls between the steps), and, after the run, how many of the spike's jobs
+   * are not completed or were retried (both must be 0).
+   */
+  queue: { step1AtKill: string; notCompleted: number; retried: number };
   spoolLeft: string[];
   workerStopCode: number | null;
 }
@@ -294,7 +310,7 @@ export interface SkeletonReport {
 export interface SkeletonOptions {
   /** URLs of a migrated database prepared with prepareSkeletonDatabase. */
   urls: RoleUrls;
-  /** A fresh directory; its parents must let others through (the sandbox user reaches the spool). */
+  /** A fresh directory, removed by the caller. */
   workDir: string;
   sandboxUid?: number;
   latencyRuns: number;
@@ -325,6 +341,14 @@ async function waitFor<T>(
   }
 }
 
+/** The state of a pg-boss job, by queue and singleton key (the outbox row's), or null if none yet. */
+async function pgBossState(queue: Db, name: string, singletonKey: string): Promise<string | null> {
+  const r = await sql<{ state: string }>`
+    select state::text as state from pgboss.job
+     where name = ${name} and singleton_key = ${singletonKey}`.execute(queue);
+  return r.rows[0]?.state ?? null;
+}
+
 async function stateOf(owner: Db, id: string): Promise<string> {
   const r = await sql<{ state: string }>`select state from spike.records where id = ${id}`.execute(owner);
   return r.rows[0]?.state ?? 'missing';
@@ -340,7 +364,6 @@ export async function runWalkingSkeleton(o: SkeletonOptions): Promise<SkeletonRe
   const objectsDir = path.join(o.workDir, 'objects');
   const sandboxDir = path.join(o.workDir, 'sandbox');
   const witnessDir = path.join(o.workDir, 'witness');
-  await chmod(o.workDir, 0o711);
   await mkdir(witnessDir, { recursive: true });
   const base: Omit<ChildConfig, 'steps'> = {
     urls: o.urls,
@@ -352,6 +375,8 @@ export async function runWalkingSkeleton(o: SkeletonOptions): Promise<SkeletonRe
   };
   const app = createDb(o.urls.app, { max: 2 });
   const owner = createDb(o.urls.owner, { max: 2 });
+  // pg-boss's tables belong to the queue role.
+  const queue = createDb(o.urls.queue, { max: 1 });
   const store = await FsObjectStore.open(objectsDir);
   const clip = toneClip();
   const children: WorkerChild[] = [];
@@ -362,16 +387,27 @@ export async function runWalkingSkeleton(o: SkeletonOptions): Promise<SkeletonRe
     await first.ready();
     say('phase 1: worker with step 1 only is up');
     const crashRecordId = await enqueueSpikeRecord(app, store, { text: fictionalText(0), clip });
-    await waitFor('step 1 and the dispatch of step 2', async () => {
+    // Kill only once pg-boss has completed step 1 (review of slice 1.1a: the handler's commit and
+    // pg-boss's completion are two transactions, and a kill between them would leave step 1 active and
+    // retried). Step 2's job is then waiting in pg-boss for a worker that handles it.
+    const step1Key = await waitFor('the outbox row of step 1', async () => {
+      const r = await sql<{ key: string }>`
+        select singleton_key as key from tema.job_outbox
+         where queue = 'intake.parse' and payload ->> 'attachment_id' = ${crashRecordId}`.execute(owner);
+      return r.rows[0]?.key ?? null;
+    });
+    await waitFor('step 1 completed in pg-boss and step 2 dispatched', async () => {
       const r = await sql<{ ok: boolean }>`
         select r.state = 'extracted' and o.dispatched_at is not null as ok
           from spike.records r
           join tema.job_outbox o on o.queue = 'scoring.score' and o.payload ->> 'topic_id' = r.id::text
          where r.id = ${crashRecordId}`.execute(owner);
-      return r.rows[0]?.ok ? true : null;
+      if (!r.rows[0]?.ok) return null;
+      return (await pgBossState(queue, 'intake.parse', step1Key)) === 'completed' ? true : null;
     });
     const signal = await first.kill();
     const stateAfterKill = await stateOf(owner, crashRecordId);
+    const step1AtKill = (await pgBossState(queue, 'intake.parse', step1Key)) ?? 'missing';
     say(`phase 1: worker killed (${signal}) with the record ${stateAfterKill}`);
 
     // Phase 2: a new worker with both steps finishes the job.
@@ -403,7 +439,7 @@ export async function runWalkingSkeleton(o: SkeletonOptions): Promise<SkeletonRe
        where r.id = any(${latencyRecordIds}::uuid[])`.execute(owner);
     const extract = timing.rows.map((r) => Number(r.extract_ms));
     const unscore = timing.rows.map((r) => Number(r.unscore_ms));
-    // pg-boss's tables belong to the queue role; the singleton key ties a pg-boss job to its outbox row.
+    // The singleton key ties a pg-boss job to its outbox row.
     const handlerStart = new Map<string, number>();
     const starts = await sql<{ key: string; at: Date }>`
       select o.queue || '/' || o.singleton_key as key,
@@ -413,23 +449,22 @@ export async function runWalkingSkeleton(o: SkeletonOptions): Promise<SkeletonRe
                               or (o.queue = 'scoring.score' and o.payload ->> 'topic_id' = r.id::text)
        where r.id = any(${latencyRecordIds}::uuid[])`.execute(owner);
     for (const row of starts.rows) handlerStart.set(row.key, new Date(row.at).getTime());
-    const queue = createDb(o.urls.queue, { max: 1 });
     const outboxToQueue: number[] = [];
     const queueToHandler: number[] = [];
-    try {
-      const hops = await sql<{ key: string; outbox_at: Date; job_at: Date }>`
-        select o.queue || '/' || o.singleton_key as key, o.created_at as outbox_at, j.created_on as job_at
-          from tema.job_outbox o
-          join pgboss.job j on j.name = o.queue and j.singleton_key = o.singleton_key`.execute(queue);
-      for (const h of hops.rows) {
-        const start = handlerStart.get(h.key);
-        if (start === undefined) continue;
-        outboxToQueue.push(new Date(h.job_at).getTime() - new Date(h.outbox_at).getTime());
-        queueToHandler.push(start - new Date(h.job_at).getTime());
-      }
-    } finally {
-      await queue.destroy();
+    const hops = await sql<{ key: string; outbox_at: Date; job_at: Date }>`
+      select o.queue || '/' || o.singleton_key as key, o.created_at as outbox_at, j.created_on as job_at
+        from tema.job_outbox o
+        join pgboss.job j on j.name = o.queue and j.singleton_key = o.singleton_key`.execute(queue);
+    for (const h of hops.rows) {
+      const start = handlerStart.get(h.key);
+      if (start === undefined) continue;
+      outboxToQueue.push(new Date(h.job_at).getTime() - new Date(h.outbox_at).getTime());
+      queueToHandler.push(start - new Date(h.job_at).getTime());
     }
+    const jobStates = await sql<{ not_completed: number; retried: number }>`
+      select count(*) filter (where state::text <> 'completed')::int as not_completed,
+             count(*) filter (where retry_count > 0)::int as retried
+        from pgboss.job where name in ('intake.parse', 'scoring.score')`.execute(queue);
 
     const client = new pg.Client({ connectionString: o.urls.auditor });
     client.on('error', () => undefined);
@@ -455,6 +490,11 @@ export async function runWalkingSkeleton(o: SkeletonOptions): Promise<SkeletonRe
       latency: { extract: summarize(extract), unscore: summarize(unscore) },
       breakdown: { outboxToQueue: summarize(outboxToQueue), queueToHandler: summarize(queueToHandler) },
       verify,
+      queue: {
+        step1AtKill,
+        notCompleted: jobStates.rows[0]?.not_completed ?? -1,
+        retried: jobStates.rows[0]?.retried ?? -1,
+      },
       spoolLeft: await spoolEntries(path.join(sandboxDir, 'spool')),
       workerStopCode,
     };
@@ -463,7 +503,7 @@ export async function runWalkingSkeleton(o: SkeletonOptions): Promise<SkeletonRe
     throw new Error(`${(error as Error).message}\n${tails}`, { cause: error });
   } finally {
     for (const c of children) await c.kill();
-    await Promise.all([app.destroy(), owner.destroy()]);
+    await Promise.all([app.destroy(), owner.destroy(), queue.destroy()]);
   }
 }
 
@@ -480,7 +520,10 @@ const USAGE = `usage: pnpm spike:skeleton [--runs <n>] [--json]
 function roleUrlsFromEnv(): { admin: string; roles: RoleUrls } {
   const need = (name: string): string => {
     const v = process.env[name];
-    if (!v) throw new Error(`${name} is not set; copy .env.example to .env.local`);
+    if (!v)
+      throw new Error(
+        `${name} is not set; create .env.local with \`install -m 600 .env.example .env.local\``,
+      );
     return v;
   };
   return {
@@ -503,6 +546,11 @@ export function reportProblems(r: SkeletonReport, runs: number): string[] {
   if (r.crash.stateAfterKill !== 'extracted')
     problems.push(`after the kill the record was ${r.crash.stateAfterKill}`);
   if (r.crash.stateAfterRestart !== 'unscored') problems.push('the restarted worker did not finish the job');
+  if (r.queue.step1AtKill !== 'completed') {
+    problems.push(`step 1 was ${r.queue.step1AtKill} in pg-boss when the worker was killed`);
+  }
+  if (r.queue.notCompleted !== 0) problems.push(`${r.queue.notCompleted} pg-boss job(s) not completed`);
+  if (r.queue.retried !== 0) problems.push(`${r.queue.retried} pg-boss job(s) retried`);
   if (r.latencyRecordIds.length !== runs || r.latencyMs.extract.length !== runs) {
     problems.push('not every latency run finished');
   }
@@ -540,21 +588,23 @@ async function main(): Promise<number> {
     return 2;
   }
   const deployment = process.env.TEMA_DEPLOYMENT?.trim() || 'development';
-  if (!holdsFictionalDataOnly(deployment)) {
-    process.stderr.write('the spike runs only where TEMA_DEPLOYMENT is development, test or demo\n');
+  if (deployment !== 'development' && deployment !== 'test') {
+    process.stderr.write('the spike runs only where TEMA_DEPLOYMENT is development or test\n');
     return 2;
   }
   if (process.getuid?.() !== 0) {
-    process.stderr.write('the spike needs root, for `unshare -n` and setpriv (the process sandbox)\n');
+    process.stderr.write('the spike needs root, for the process sandbox (namespaces, mounts, setpriv)\n');
     return 2;
   }
   const { admin, roles } = roleUrlsFromEnv();
   const name = `tema_spike_${randomBytes(6).toString('hex')}`;
   const workDir = await mkdtemp(path.join(tmpdir(), 'tema-spike-'));
   const say = (line: string) => process.stderr.write(`${line}\n`);
-  await ensureRoles(admin, roles);
-  await createDatabase(admin, name);
+  let created = false;
   try {
+    await ensureRoles(admin, roles);
+    await createDatabase(admin, name);
+    created = true;
     const urls: RoleUrls = {
       owner: withDatabase(roles.owner, name),
       app: withDatabase(roles.app, name),
@@ -579,10 +629,11 @@ async function main(): Promise<number> {
       const l = report.latency;
       process.stdout.write(
         [
-          `crash between steps: ${report.crash.signal}, record ${report.crash.stateAfterKill} -> ${report.crash.stateAfterRestart} after the restart`,
+          `crash between steps: ${report.crash.signal}, record ${report.crash.stateAfterKill} -> ${report.crash.stateAfterRestart} after the restart; step 1 was ${report.queue.step1AtKill} in pg-boss at the kill`,
           `dispatch latency, step 1 (intake.parse), ${l.extract.runs} runs: min ${l.extract.minMs} ms, median ${l.extract.medianMs} ms, max ${l.extract.maxMs} ms`,
           `dispatch latency, step 2 (scoring.score), ${l.unscore.runs} runs: min ${l.unscore.minMs} ms, median ${l.unscore.medianMs} ms, max ${l.unscore.maxMs} ms`,
           `  of which outbox -> pg-boss job (dispatcher): median ${report.breakdown.outboxToQueue.medianMs} ms, max ${report.breakdown.outboxToQueue.maxMs} ms; pg-boss job -> handler (worker polling): median ${report.breakdown.queueToHandler.medianMs} ms, max ${report.breakdown.queueToHandler.maxMs} ms`,
+          `pg-boss: ${report.queue.notCompleted} job(s) not completed, ${report.queue.retried} retried`,
           `audit verifier: ${report.verify.ok ? 'ok' : 'FAILED'}, ${report.verify.entries} entries on ${report.verify.chains} chain(s)`,
           `spool entries left: ${report.spoolLeft.length}`,
           problems.length === 0
@@ -594,7 +645,7 @@ async function main(): Promise<number> {
     }
     return problems.length === 0 ? 0 : 1;
   } finally {
-    await dropDatabase(admin, name).catch(() => undefined);
+    if (created) await dropDatabase(admin, name).catch(() => undefined);
     await rm(workDir, { recursive: true, force: true });
   }
 }

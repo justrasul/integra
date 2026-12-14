@@ -15,7 +15,10 @@ export function testUrls(): { admin: string; roles: RoleUrls } {
   loadDotEnv();
   const need = (name: string): string => {
     const v = process.env[name];
-    if (!v) throw new Error(`${name} is not set; copy .env.example to .env.local`);
+    if (!v)
+      throw new Error(
+        `${name} is not set; create .env.local with \`install -m 600 .env.example .env.local\``,
+      );
     return v;
   };
   return {

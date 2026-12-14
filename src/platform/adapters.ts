@@ -5,8 +5,10 @@
 // - A test double (`fake`, `fixed`, `replay`) and the file-system object store are allowed only where the
 //   deployment is development, test or demo. Staging and production refuse them: an allow-list, not a
 //   deny-list of 'production' (the lesson of security check SEC-F02).
-// - `process` (the local sandbox runner without Docker) converts only generated fictional fixtures; it is
-//   refused in staging and production for the same reason.
+// - `process` (the local sandbox runner without Docker) converts only generated fictional fixtures, and
+//   only in development and test: it runs as root on the host and its isolation is a local one
+//   (src/platform/sandbox/process.ts), so a demo machine, which may meet files a person brings, does
+//   not take it (review of slice 1.1a). Staging and production refuse it as a local adapter.
 // - SANDBOX_ALLOW_UNISOLATED=1 (the process runner without `unshare -n`, when not root) is accepted only in
 //   development (§D.2 "SandboxRunner").
 // - In development, test and demo an unset variable takes the double; in staging and production it has no
@@ -32,6 +34,8 @@ interface PortSpec {
   local: readonly string[];
   /** Used when the variable is unset in development, test and demo. */
   localDefault: string;
+  /** Local adapters allowed in development and test only (not demo). */
+  devTestOnly?: readonly string[];
   /** Used when the variable is unset in staging and production; absent means "must be set". */
   productionDefault?: string;
 }
@@ -39,7 +43,13 @@ interface PortSpec {
 export const ADAPTER_PORTS = {
   objectStore: { variable: 'OBJECT_STORE_ADAPTER', real: ['s3'], local: ['fs'], localDefault: 'fs' },
   antivirus: { variable: 'ANTIVIRUS_ADAPTER', real: ['clamd'], local: ['fake'], localDefault: 'fake' },
-  sandbox: { variable: 'SANDBOX_ADAPTER', real: ['spool'], local: ['process', 'fake'], localDefault: 'fake' },
+  sandbox: {
+    variable: 'SANDBOX_ADAPTER',
+    real: ['spool'],
+    local: ['process', 'fake'],
+    localDefault: 'fake',
+    devTestOnly: ['process'],
+  },
   stt: { variable: 'STT_ADAPTER', real: ['sandbox'], local: ['fixed', 'fake'], localDefault: 'fake' },
   llm: {
     variable: 'LLM_ADAPTER',
@@ -69,9 +79,13 @@ export type AdapterProblem =
   | { code: 'adapter_unknown'; port: AdapterPort; variable: string; value: string }
   | { code: 'adapter_not_configured'; port: AdapterPort; variable: string }
   | { code: 'test_double_refused'; port: AdapterPort; variable: string; value: string }
+  | { code: 'dev_test_adapter_refused'; port: AdapterPort; variable: string; value: string }
   | { code: 'unisolated_sandbox_refused'; variable: 'SANDBOX_ALLOW_UNISOLATED' };
 
 export type EnvSource = Readonly<Record<string, string | undefined>>;
+
+/** Deployments where a `devTestOnly` adapter may run. */
+export const DEV_TEST_DEPLOYMENTS: readonly Deployment[] = ['development', 'test'];
 
 function allowsLocal(deployment: Deployment): boolean {
   return holdsFictionalDataOnly(deployment);
@@ -102,8 +116,11 @@ export function readAdapters(
     if (spec.real.includes(value)) {
       selection[port] = value;
     } else if (spec.local.includes(value)) {
-      if (allowsLocal(deployment)) selection[port] = value;
-      else problems.push({ code: 'test_double_refused', port, variable: spec.variable, value });
+      if (!allowsLocal(deployment)) {
+        problems.push({ code: 'test_double_refused', port, variable: spec.variable, value });
+      } else if (spec.devTestOnly?.includes(value) && !DEV_TEST_DEPLOYMENTS.includes(deployment)) {
+        problems.push({ code: 'dev_test_adapter_refused', port, variable: spec.variable, value });
+      } else selection[port] = value;
     } else {
       problems.push({ code: 'adapter_unknown', port, variable: spec.variable, value });
     }
@@ -143,6 +160,8 @@ export function describeAdapterProblem(p: AdapterProblem): string {
       return `${p.variable} must be set in this deployment (one of ${ADAPTER_PORTS[p.port].real.join(', ')})`;
     case 'test_double_refused':
       return `${p.variable}=${p.value} is a test double or local-only adapter; allowed only in ${TEST_DOUBLE_DEPLOYMENTS.join(', ')}`;
+    case 'dev_test_adapter_refused':
+      return `${p.variable}=${p.value} is allowed only in ${DEV_TEST_DEPLOYMENTS.join(', ')}`;
     case 'unisolated_sandbox_refused':
       return 'SANDBOX_ALLOW_UNISOLATED is accepted only when TEMA_DEPLOYMENT is development';
   }
