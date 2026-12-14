@@ -189,9 +189,10 @@ jobs:
 
       # Slice 1.1a (docs/plans/stage-1.md §F.0, "One declared exception"): the process sandbox needs root
       # for `unshare -n` and setpriv, so its two test files run here under sudo with the job's
-      # environment, after every step that writes to the checkout as the runner user. The walking
-      # skeleton script runs once more on its own scratch database and prints the dispatch latency.
-      - name: Sandbox tests as root (unshare -n, setpriv, rlimits) and the walking skeleton
+      # environment, after every step that writes to the checkout as the runner user. The hosted runner
+      # has no ffmpeg and this job installs no system packages, so the walking skeleton is skipped here
+      # with its reason printed (tests/support/here-only.json) until the sandbox-smoke job of slice 1.9.
+      - name: Sandbox tests as root (unshare -n, setpriv, rlimits)
         run: |
           unshare --version
           setpriv --version
@@ -200,7 +201,6 @@ jobs:
           sudo -E env "PATH=$PATH" node_modules/.bin/vitest run \
             tests/sandbox-spool-permissions.test.ts tests/spike-walking-skeleton.test.ts --silent=false \
             --reporter=default --reporter=json --outputFile.json=test-results/vitest-sandbox.json
-          sudo -E env "PATH=$PATH" node_modules/.bin/tsx src/worker/spike-skeleton.ts --runs 10
 
       # Last step (docs/plans/stage-1.md §F.0): any skipped test fails the job unless declared here-only.
       - name: No skipped tests

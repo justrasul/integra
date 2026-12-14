@@ -32,13 +32,14 @@ import { ROOT, requires } from './support/requires';
 // tests when slice 1.9 lands. One run of src/worker/spike-skeleton.ts on a test database: app → outbox →
 // dispatcher → pg-boss → worker as tema_worker → process sandbox and FixedSttEngine → rows and audit
 // entries by the worker → a second step through the outbox, with the worker killed between the steps.
-// Needs root (`unshare -n`, setpriv) and ffmpeg (the tone clip); in CI it runs under sudo.
+// Needs root (`unshare -n`, setpriv) and ffmpeg (the tone clip). The CI check job runs it under sudo, but
+// the hosted runner has no ffmpeg, so there it is skipped as declared in tests/support/here-only.json.
 
 const LATENCY_RUNS = 5;
 /** The probe's sandbox user (the spike worker's own is 10021, see SPIKE_SANDBOX_UID). */
 const PROBE_UID = 10022;
 
-describe.skipIf(!requires('root', 'unshare', 'ffmpeg'))('walking skeleton (slice 1.1a)', () => {
+describe.skipIf(!requires('root', 'unshare') || !requires('ffmpeg'))('walking skeleton (slice 1.1a)', () => {
   let t: TestDatabase;
   let workDir: string;
   let report: SkeletonReport;

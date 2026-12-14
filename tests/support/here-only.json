@@ -29,5 +29,17 @@
       "proof": "pnpm test on the deployment machine, where docs/private/brand/ holds the pack, before every co-branded deployment (docs/OPERATIONS.md, co-brand pack)",
       "recorded": "2026-12-14"
     }
+  },
+  {
+    "file": "tests/spike-walking-skeleton.test.ts",
+    "need": "ffmpeg",
+    "test": "walking skeleton (slice 1.1a)",
+    "provedBy": null,
+    "reason": "The skeleton generates its tone clip with ffmpeg lavfi (slice 1.1a). The hosted runner has no ffmpeg and the check job installs no system packages, while root, unshare -n and setpriv work there (CI run 49215197973). Until the sandbox image of slice 1.9 exists, the skeleton is proven in the build container only (open issue N.9).",
+    "acceptedException": {
+      "owner": "slice 1.9 (sandbox-smoke job)",
+      "proof": "pnpm test and pnpm spike:skeleton as root in the build container (docs/research/12-stage-1-spikes.md, slice 1.1a); from slice 1.9 the sandbox-smoke job, whose image carries ffmpeg",
+      "recorded": "2026-12-14"
+    }
   }
 ]
