@@ -925,3 +925,26 @@ behaviours below; each was seen here and, where the documentation states it, rea
   partial index of this slice are used by construction, but no large log exists here.
 - `tema.routing_candidates` and `tema.actor_topic_grants` walk the company tree with a recursive query capped
   at depth 64; no holding of that depth was tried.
+
+## Slice 1.4, part A2 — domain (2026-12-14)
+
+The plan marks no external fact of slice 1.4 *to verify*, and part A2 checked none at an external source. It
+depends on the behaviours below of the code and database already in the repository; each was seen here.
+
+### Checked here (build container, PostgreSQL 18.7, Node.js v26.15.0, vitest 5.1.2)
+
+| Fact | How it was checked | Result |
+|---|---|---|
+| A step that writes several rows and entries in one transaction leaves nothing when one entry cannot be written | `expectAuditSameTx` with a test trigger refusing the named action, for route, reroute, canonical texts, declaration, take, rework, reject, escalate, resolution and resubmission (`tests/funnel-domain-db.test.ts`) | Each step fails and its rows and entries are gone; with the trigger dropped it writes exactly its entries |
+| The resubmission's draft, card version and texts pass the "written in this transaction" checks (`TX007`, `TT024`, `TT028`) when composed across two modules | `resubmitCard` (intake) writes the draft and calls `resubmitTopicIn` (pipeline) in the same top-level transaction, no savepoint | Both cases pass: same company stays with the curator, a changed company goes back to `scored` with `routed_at` null |
+| A job sent in a transaction that rolls back is not recorded | `InMemoryJobQueue.committed` after a refused and a successful resubmission | Only the successful one's `scoring.score` job, with the new revision and trigger `resubmission` |
+| A loader whose SQL function writes the read event records exactly one event | `getConflictParties` and `getTopicLogExtract`, events counted per actor (`tests/funnel-read-events.test.ts`) | One event each (`conflict_parties:company`, `log:subtree`, `log:own`); with a trigger refusing read events, the loader raises and returns nothing |
+| The work calendar's `add` skips a day off when counting working days | `escalationDueAt` with a fictional calendar (weekend Saturday and Sunday, day off Wednesday 15 January 2031) and a fixed clock, Tuesday 14 January 2031 10:00 Asia/Almaty, two working days | Friday 17 January 2031 10:00; without a stored calendar, null |
+
+### Not verified
+
+- The line rule on real cards: the fictional keywords of the tests are English; how well the dictionary match
+  finds a line in Russian or Kazakh wording depends on the keywords the protocol office writes (part B makes
+  them editable).
+- Concurrency between two offices routing the same topic at once: the database's revision check (`TT025`)
+  decides, and the loser gets `errors.conflict.stale_revision`; no concurrent run was tried here.
