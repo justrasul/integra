@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ForbiddenError } from '../src/modules/access/policy';
 import { getTopicLogExtract } from '../src/modules/audit';
-import { getSubmissionSources } from '../src/modules/intake';
+import { getSubmissionSources, getTopicSources } from '../src/modules/intake';
 import {
   type AssessmentSeen,
   decideTopic,
@@ -26,6 +26,8 @@ import { openSubmission, SAMPLE_CARD } from './topic-fixtures';
 //   - audit.log_viewed: the topic's log extract (getTopicLogExtract; written by audit.topic_extract);
 //   - submission.sources_viewed: the sources on the card review before confirmation
 //     (getSubmissionSources).
+//   - topic.sources_viewed for staff: the segment viewer now serves every staff reader of the topic
+//     (getTopicSources through topicReadAccess and tema.topic_visible_to_actor).
 // DB; runs here. All people, companies and texts are fictional.
 
 let t: TestDatabase;
@@ -230,6 +232,31 @@ describe('submission.sources_viewed: the sources on the card review', () => {
     await expect(getSubmissionSources(t.app, w.authorA.actor, open.submissionId)).rejects.toThrow(
       'read event refused',
     );
+  });
+});
+
+describe('topic.sources_viewed: the segment viewer for every staff reader', () => {
+  it('lets the assigned curator and the top executive open the sources, one segments event each', async () => {
+    const topic = await t.owner
+      .selectFrom('tema.topics')
+      .select('submission_id')
+      .where('id', '=', topicId)
+      .executeTakeFirstOrThrow();
+    for (const [who, scope] of [
+      [w.curatorA, 'segments:company'],
+      [w.topExec, 'segments:subtree'],
+    ] as const) {
+      const sources = await getTopicSources(t.app, who.actor, topicId);
+      expect(sources.segments.length).toBeGreaterThan(0);
+      expect((await eventsOf(who.id)).at(-1)).toMatchObject({
+        subject_type: 'submission',
+        subject_id: topic.submission_id,
+        scope,
+      });
+    }
+    await expect(getTopicSources(t.app, w.curatorB.actor, topicId)).rejects.toMatchObject({
+      code: 'errors.not_found',
+    });
   });
 });
 
