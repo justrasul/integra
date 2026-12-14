@@ -165,8 +165,13 @@ jobs:
           pnpm db:bootstrap
           pnpm db:migrate
 
+      # The two process-sandbox files need root; they run in their own step below, under sudo.
       - name: Tests (real PostgreSQL 18)
-        run: pnpm test --reporter=default --reporter=json --outputFile.json=test-results/vitest.json
+        run: >-
+          pnpm test
+          --exclude tests/sandbox-spool-permissions.test.ts
+          --exclude tests/spike-walking-skeleton.test.ts
+          --reporter=default --reporter=json --outputFile.json=test-results/vitest.json
 
       - name: Seed fictional data and verify the audit chain
         run: |
@@ -182,9 +187,26 @@ jobs:
       - name: Production build
         run: pnpm build
 
+      # Slice 1.1a (docs/plans/stage-1.md §F.0, "One declared exception"): the process sandbox needs root
+      # for `unshare -n` and setpriv, so its two test files run here under sudo with the job's
+      # environment, after every step that writes to the checkout as the runner user. The walking
+      # skeleton script runs once more on its own scratch database and prints the dispatch latency.
+      - name: Sandbox tests as root (unshare -n, setpriv, rlimits) and the walking skeleton
+        run: |
+          unshare --version
+          setpriv --version
+          python3 --version
+          if command -v ffmpeg >/dev/null; then ffmpeg -version | head -n 1; else echo "ffmpeg: not installed"; fi
+          sudo -E env "PATH=$PATH" node_modules/.bin/vitest run \
+            tests/sandbox-spool-permissions.test.ts tests/spike-walking-skeleton.test.ts --silent=false \
+            --reporter=default --reporter=json --outputFile.json=test-results/vitest-sandbox.json
+          sudo -E env "PATH=$PATH" node_modules/.bin/tsx src/worker/spike-skeleton.ts --runs 10
+
       # Last step (docs/plans/stage-1.md §F.0): any skipped test fails the job unless declared here-only.
       - name: No skipped tests
-        run: node scripts/ci/no-skips.mjs --job check --vitest test-results/vitest.json
+        run: >-
+          node scripts/ci/no-skips.mjs --job check
+          --vitest test-results/vitest.json --vitest test-results/vitest-sandbox.json
 
   e2e:
     name: end-to-end (Playwright, Chromium)

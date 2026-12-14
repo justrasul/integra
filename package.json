@@ -31,6 +31,7 @@
     "audit:verify": "tsx src/cli/audit-verify.ts",
     "consent:archive": "tsx src/cli/consent-archive.ts",
     "audit:checkpoint": "tsx src/cli/audit-checkpoint.ts",
+    "spike:skeleton": "tsx src/worker/spike-skeleton.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm i18n:lint && pnpm test && pnpm licences:check",
     "licences:check": "tsx src/cli/licences-check.ts",
     "deps:audit": "pnpm audit --audit-level low"

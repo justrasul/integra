@@ -58,6 +58,11 @@ export interface WorkerOptions {
   pollingIntervalSeconds?: number;
   /** Milliseconds between polls of the outbox when no notification arrives. */
   dispatchPollMs?: number;
+  /**
+   * The pipeline handlers to register; default PIPELINE_JOBS. Only the throwaway walking skeleton of
+   * slice 1.1a passes its own (src/worker/spike-skeleton.ts); the product registers its handlers there.
+   */
+  pipelineJobs?: readonly PipelineJobDefinition[];
 }
 
 export interface RunNowResult {
@@ -175,7 +180,8 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
       );
     }
     const jobs = new OutboxJobQueue();
-    for (const job of PIPELINE_JOBS) {
+    const pipelineJobs = opts.pipelineJobs ?? PIPELINE_JOBS;
+    for (const job of pipelineJobs) {
       await started.work(
         job.name,
         { batchSize: 1, pollingIntervalSeconds: opts.pollingIntervalSeconds ?? 2 },
@@ -202,7 +208,7 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
       {
         queues: JOBS.map((j) => j.name),
         pipelineQueues: QUEUE_NAMES,
-        pipelineHandlers: PIPELINE_JOBS.map((j) => j.name),
+        pipelineHandlers: pipelineJobs.map((j) => j.name),
         schema: PGBOSS_SCHEMA,
         witnessDir,
       },

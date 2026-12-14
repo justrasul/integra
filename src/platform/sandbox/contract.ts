@@ -14,6 +14,9 @@ import { locatorSchema } from '../locator';
 export const SANDBOX_CONTRACT_VERSION = 1 as const;
 
 export const SANDBOX_TASK_KINDS = [
+  // Spike and smoke task (slice 1.1a): the entry point echoes a UTF-8 text file back as one chunk. No
+  // product path schedules it; slice 1.9 decides whether it stays as the sandbox's smoke task.
+  'echo',
   'detect',
   'pdf.extract',
   'office.render_extract',
@@ -56,6 +59,7 @@ const fileInput = z.strictObject({ file: spoolFileRefSchema });
 const contentLanguage = z.enum(['kk', 'ru', 'en']);
 
 export const SANDBOX_INPUTS = {
+  echo: fileInput,
   detect: fileInput,
   'pdf.extract': fileInput,
   'office.render_extract': fileInput,
@@ -95,6 +99,7 @@ const extraction = z.strictObject({
 });
 
 export const SANDBOX_OUTPUTS = {
+  echo: extraction,
   detect: z.strictObject({
     detectedType: z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/),
     flags: z.array(flag),
