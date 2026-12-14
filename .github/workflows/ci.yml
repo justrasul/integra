@@ -40,54 +40,40 @@ env:
   TZ: UTC
 
 jobs:
-  # Path filter with an explicit base (docs/plans/stage-1.md, slice 1.1 "CI changes"). The heavy jobs
-  # (e2e, compose-smoke) are skipped only when every changed file is documentation; an unknown base (a
-  # schedule run, a new branch, an empty or unfetchable base) means run everything.
+  # Path filter with a base from evidence (docs/plans/stage-1.md, slice 1.1 "CI changes"; review of
+  # slice 1.1). The base is the newest commit of this branch whose run passed both heavy jobs (e2e and
+  # compose-smoke), found through the Actions API; the heavy jobs are skipped only when every file that
+  # differs from that commit is documentation. No such run (the previous one was cancelled or failed),
+  # a schedule run, or any error means run everything (scripts/ci/heavy-jobs.sh).
   changes:
-    name: changed paths (explicit base)
+    name: changed paths (base from evidence)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # actions: read lists this workflow's earlier runs and their jobs; nothing else is widened.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       heavy: ${{ steps.diff.outputs.heavy }}
     steps:
-      - name: Compare the commit with its base
+      - name: Fetch the path filter of this commit (plain git, read-only token)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          # Only the raw token is masked by the runner; mask its encoded form too (SC-F13).
+          basic="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          git -c http.extraheader="AUTHORIZATION: basic $basic" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD -- scripts/ci/heavy-jobs.sh
+      - name: Compare the commit with the newest commit both heavy jobs proved
         id: diff
         env:
           TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          heavy=true
-          case "$EVENT" in
-            push) base="$PUSH_BEFORE" ;;
-            pull_request) base="$PR_BASE" ;;
-            *) base="" ;;
-          esac
-          if [ -z "$base" ] || [ -z "${base//0/}" ]; then
-            reason="no usable base for the $EVENT event"
-          else
-            git init -q .
-            git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-            # Only the raw token is masked by the runner; mask its encoded form too (SC-F13).
-            basic="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-            echo "::add-mask::$basic"
-            auth="AUTHORIZATION: basic $basic"
-            if git -c http.extraheader="$auth" fetch -q --depth=1 origin "$base" "$GITHUB_SHA"; then
-              changed="$(git diff --name-only "$base" "$GITHUB_SHA")"
-              printf 'changed since %s:\n%s\n' "$base" "$changed"
-              if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE '^(docs/|\.claude/|[^/]+\.md$)'; then
-                heavy=false
-                reason="only documentation changed since $base"
-              else
-                reason="more than documentation changed since $base"
-              fi
-            else
-              reason="the base $base could not be fetched"
-            fi
-          fi
-          echo "heavy jobs: $heavy ($reason)"
-          echo "heavy=$heavy" >> "$GITHUB_OUTPUT"
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: bash scripts/ci/heavy-jobs.sh
 
   check:
     name: lint, types, i18n, tests, dependency audit

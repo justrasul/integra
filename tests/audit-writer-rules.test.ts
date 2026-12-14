@@ -208,8 +208,9 @@ describe('audit.append writer rules (migration 20261213150000)', () => {
       entry_version: number;
       subject_type: string;
     }>`
+      -- Byte order, so the result does not depend on the cluster's collation (CI sorts with en_US).
       select writer, action, entry_version, subject_type from audit.writer_actions
-      order by writer, action`.execute(owner);
+      order by writer collate "C", action collate "C"`.execute(owner);
     expect(rows).toEqual([
       { writer: 'tema_app', action: 'audit.chain_verified', entry_version: 1, subject_type: 'audit_log' },
       {

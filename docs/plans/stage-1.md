@@ -1502,10 +1502,10 @@ The read-lane names used elsewhere in this plan (`topic.viewed` and so on) are r
 - **Compose health check for `app`.** An exec-form check that runs the image's Node binary with an inline `fetch` of the health route (no shell needed). The binary's path in the distroless image is to verify in this slice; until then the runner-side poll is the check.
 - **Triggers.** `push`, `pull_request` and, new, `schedule` (nightly).
   - Scheduled workflows are expected to run only on the default branch, on its latest commit *(to verify at the GitHub documentation; research 11 does not record it; §M)*. The plan assumes it, which is the cautious reading: a nightly run then says nothing about an open pull request. The heavy jobs of a pull request are covered by the path filters, and by "run everything" when in doubt.
-- **Path filters with an explicit base.** The checkout is shallow (`git fetch --depth=1 origin $GITHUB_SHA`), so the base commit is fetched by its SHA and the two trees are compared: `git fetch --depth=1 origin <base>` then `git diff --name-only <base> $GITHUB_SHA`. A two-commit shallow diff works without history: checked on 2026-12-13 in a scratch repository with git 2.43.0 and a local remote (§M). That GitHub serves a base commit fetched by its SHA is *to verify* in the first run.
-  - `push`: `<base>` is `github.event.before`, expected to be the SHA of the most recent commit on the ref before the push *(to verify in the first run; §M)*.
-  - `pull_request`: `<base>` is `github.event.pull_request.base.sha` (to verify in the first run; the documented alternative is to fetch the merge commit with depth 2 and diff against its first parent, also to verify).
-  - **Unknown base means run everything.** If the base is empty, all zeros (a new branch), not fetchable (a force push), or the event is `schedule`, every heavy job runs.
+- **Path filters with a base taken from evidence** (changed in the slice 1.1 review on 2026-12-14). The checkout is shallow (`git fetch --depth=1 origin $GITHUB_SHA`), so the base commit is fetched by its SHA and the two trees are compared: `git fetch --depth=1 origin <base>` then `git diff --name-only <base> $GITHUB_SHA`. A two-commit shallow diff works without history: checked on 2026-12-13 in a scratch repository with git 2.43.0 and a local remote (§M).
+  - **The base is the newest commit whose heavy jobs passed.** `scripts/ci/heavy-jobs.sh` asks the Actions API (the job has `actions: read`) for the completed runs of `ci.yml` on the same branch from the same repository, newest first, and takes the first whose `e2e` and `compose-smoke` jobs both have the conclusion `success`. The earlier choice, `github.event.before`, was wrong: a docs-only push after a cancelled or failed run compared against an unproven commit and skipped the heavy jobs. The API call with the workflow file name and `filter=latest` for the jobs was checked on 2026-12-14 (research 12).
+  - **No proof means run everything.** If no such run exists, the API call fails, the base cannot be fetched, the diff is empty or the event is neither `push` nor `pull_request` (for example `schedule`), every heavy job runs. Only a change limited to `docs/`, `.claude/` and top-level Markdown files skips them.
+  - `tests/ci-heavy-jobs.test.ts` runs the script against a fake API and a local repository: a cancelled or failed previous run followed by a docs-only push gives `heavy=true`.
 - **Last step of every job:** fail on any skipped test (§F.0).
 
 **Local setup step** (`scripts/setup-build-container.sh`; run once in the build container, as root).
@@ -2741,7 +2741,7 @@ The language chip uses the stored language of the original and its source (`dete
 
 ### F.16 CI time budget (estimate)
 
-CI uses no `uses:` actions; every job is plain shell, as today. Heavy jobs are path-filtered by comparing the pushed commit with an explicitly fetched base commit, and every heavy job runs when the base is unknown (slice 1.1, "Path filters with an explicit base"). They also run in full nightly by `schedule`, which is expected to cover the default branch only (to verify; §M). The evals guard does not depend on any of this: it compares committed hashes (§G.5).
+CI uses no `uses:` actions; every job is plain shell, as today. Heavy jobs are path-filtered by comparing the pushed commit with the newest commit on the branch whose heavy jobs passed, fetched by its SHA, and every heavy job runs when there is no such commit (slice 1.1, "Path filters with a base taken from evidence"). They also run in full nightly by `schedule`, which is expected to cover the default branch only (to verify; §M). The evals guard does not depend on any of this: it compares committed hashes (§G.5).
 
 | Job | Runs on |
 |---|---|
@@ -3246,10 +3246,10 @@ A fact that research 11 does not record is not treated as settled in this plan. 
 14. Image digests on the day of pinning, since tags move. Re-read them in each slice.
 15. GitHub Actions behaviour the CI design relies on. None of it is in research 11:
     - scheduled workflows run only on the default branch;
-    - `github.event.before` on a push, and `github.event.pull_request.base.sha` on a pull request, name the base commit;
+    - ~~`github.event.before` on a push, and `github.event.pull_request.base.sha` on a pull request, name the base commit~~ — dropped in the slice 1.1 review: the base now comes from the Actions API (the newest run on the branch whose heavy jobs passed), checked on 2026-12-14;
     - GitHub serves a base commit fetched by its SHA with depth 1.
 
-    Read the GitHub documentation, record it in `docs/research/12-stage-1-spikes.md`, and confirm in the first CI run of slice 1.1. Until then the rule "unknown base means run everything" keeps the path filters safe.
+    Read the GitHub documentation, record it in `docs/research/12-stage-1-spikes.md`, and confirm in the first CI run of slice 1.1. Until then the rule "no proof means run everything" keeps the path filters safe.
 16. clamd option names and reply strings for the packaged 1.5.5: alert-on-exceed, the scan-time limit, the macro and encrypted-file alerts, and the reply that reports an exceeded limit. Research 05 names the options; research 11 §4 records only the five defaults above. Slice 1.8.
 17. The speech source for the bench and the nightly smoke: the FLEURS licence and the exact file revisions re-read at the source before use; whether an offline text-to-speech engine with an acceptable licence has usable Russian and Kazakh voices. Research track; §L item 26.
 18. The Node binary's path in the distroless `app` image (for the Compose health check), and `docker compose up --wait` with a one-shot service. Slice 1.1.
