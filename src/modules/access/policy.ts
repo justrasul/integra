@@ -10,9 +10,15 @@ import type { Actor, ActorRole } from './types';
 // Staff roles count only while the person has a second factor (ADR 0006: staff must use one); the
 // database applies the same rule in tema.actor_role_company_ids. Authors need none.
 //
+// Every decision fails closed. A role action needs the record's company as a string inside the role's
+// scope: an undefined company (not looked up) is refused like null. An owner-only role needs the
+// record's owner as a string equal to the actor. Checks that have no record yet (navigation, a role
+// gate before validation, the upper bound of a list filter) say so explicitly with canInAnyCompany()
+// or authorizeInAnyCompany(), never by leaving the company out (review of slice 1.1).
+//
 // Stage 1 (docs/plans/stage-1.md §C.1) adds three things on top of the role matrix:
 //   1. resource attributes (confidentiality level, curator, business line, department, routed,
-//      escalated); an attribute a rule needs that is undefined fails closed, as companyId null does;
+//      escalated); an attribute a rule needs that is undefined fails closed, as the company does;
 //   2. relation predicates per action and role (RELATIONS): grants() needs the matrix role, the company
 //      scope, the owner-only rule and every predicate listed for the action and that role;
 //   3. self actions (SELF_ACTIONS) that any signed-in person may take on their own record only.
@@ -55,7 +61,7 @@ export function isSelfAction(action: Action): action is SelfAction {
   return (SELF_ACTIONS as readonly string[]).includes(action);
 }
 
-const MATRIX: Record<RoleAction, readonly RoleCode[]> = {
+const MATRIX: Readonly<Record<RoleAction, readonly RoleCode[]>> = deepFreeze({
   'dictionary.read': [
     'protocol_office',
     'auditor',
@@ -84,22 +90,25 @@ const MATRIX: Record<RoleAction, readonly RoleCode[]> = {
   'user.read': ['protocol_office', 'auditor', 'top_executive', 'curator'],
   'membership.grant': ['protocol_office'],
   'membership.end': ['protocol_office'],
-};
+});
 
 /** Actions where a curator may act only on records they created (resource.ownerId). */
-const OWNER_ONLY_FOR: Partial<Record<RoleAction, readonly RoleCode[]>> = {
+const OWNER_ONLY_FOR: Readonly<Partial<Record<RoleAction, readonly RoleCode[]>>> = deepFreeze({
   'access_code.revoke': ['curator'],
   'access_code.list': ['curator'],
-};
+});
 
 export interface Resource {
   /**
-   * Company the record belongs to; for holding-wide records, the holding's id. Undefined when the
-   * action is not bound to a company. Null fails closed (nobody's scope contains it), so a record
-   * whose company was not looked up is never allowed by accident.
+   * Company the record belongs to; for holding-wide records, the holding's id. Every role action
+   * needs it: undefined (not looked up) and null both fail closed, as nobody's scope contains them.
+   * Self actions do not use it.
    */
   companyId?: string | null;
-  /** Creator or owner of the record, for owner-only rules and self actions. */
+  /**
+   * Creator or owner of the record. Owner-only rules and self actions need it: undefined and null
+   * both fail closed.
+   */
   ownerId?: string | null;
   /** Confidentiality level of the record (C1 to C3), compared with the role's maxConfidentiality. */
   confidentiality?: 1 | 2 | 3;
@@ -154,14 +163,26 @@ export function anyOf(...predicates: readonly Predicate[]): Predicate {
 }
 
 /** Relation predicates per action and role. Every predicate listed must hold. */
-export type RelationTable = Partial<Record<RoleAction, Partial<Record<RoleCode, readonly Predicate[]>>>>;
+export type RelationTable = Readonly<
+  Partial<Record<RoleAction, Readonly<Partial<Record<RoleCode, readonly Predicate[]>>>>>
+>;
+
+/** Freezes an object and everything it holds, so a table of rules cannot be changed at run time. */
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const inner of Object.values(value as Record<string, unknown>)) deepFreeze(inner);
+  }
+  return value;
+}
 
 /**
  * The relations in force. Empty in slice 1.1: no action uses them yet. Each slice that adds a topic
  * action lists its predicates here (§C.2), with the SQL twin in its RLS policies and a row in
- * tests/access-policy-stage1.test.ts.
+ * tests/access-policy-stage1.test.ts. Frozen to the last array: no code can add, drop or swap a rule
+ * after start (review of slice 1.1).
  */
-export const RELATIONS: RelationTable = {};
+export const RELATIONS: RelationTable = deepFreeze({});
 
 export function rolesFor(action: RoleAction): readonly RoleCode[] {
   return MATRIX[action];
@@ -184,18 +205,22 @@ function grants(
   relations: RelationTable,
 ): boolean {
   if (!MATRIX[action].includes(r.role)) return false;
-  if (resource.companyId === null) return false;
-  if (resource.companyId !== undefined && !r.scopeCompanyIds.includes(resource.companyId)) return false;
-  if (isOwnerOnly(action, r.role) && resource.ownerId !== undefined && resource.ownerId !== actor.userId) {
-    return false;
-  }
+  // The company must have been looked up: undefined and null are refused, never read as "any".
+  if (typeof resource.companyId !== 'string' || !r.scopeCompanyIds.includes(resource.companyId)) return false;
+  // An owner-only role needs the owner looked up and equal to the actor.
+  if (isOwnerOnly(action, r.role) && !isOwnRecord(actor, resource)) return false;
   const predicates = relations[action]?.[r.role] ?? [];
   return predicates.every((p) => p(actor, r, resource));
 }
 
+/** The record's owner was looked up and is the actor. */
+function isOwnRecord(actor: Actor, resource: Resource): boolean {
+  return typeof resource.ownerId === 'string' && resource.ownerId === actor.userId;
+}
+
 /** A self action: only on the actor's own record, whatever roles they hold. */
 function selfAllowed(actor: Actor, resource: Resource): boolean {
-  return typeof resource.ownerId === 'string' && resource.ownerId === actor.userId;
+  return isOwnRecord(actor, resource);
 }
 
 function decide(actor: Actor, action: Action, resource: Resource, relations: RelationTable): boolean {
@@ -220,8 +245,11 @@ function pickActingRole(
   return candidates[0] ?? null;
 }
 
-/** Single decision: may the actor perform the action on this resource? */
-export function can(actor: Actor, action: Action, resource: Resource = {}): boolean {
+/**
+ * Single decision: may the actor perform the action on this record? The record is required: a role
+ * action needs its company, an owner-only role and a self action need its owner.
+ */
+export function can(actor: Actor, action: Action, resource: Resource): boolean {
   return decide(actor, action, resource, RELATIONS);
 }
 
@@ -230,8 +258,19 @@ export function can(actor: Actor, action: Action, resource: Resource = {}): bool
  * owner-only restriction first, then the role with the highest confidentiality level. Null if none,
  * and for a self action, which no role performs.
  */
-export function actingRole(actor: Actor, action: Action, resource: Resource = {}): ActorRole | null {
+export function actingRole(actor: Actor, action: Action, resource: Resource): ActorRole | null {
   return pickActingRole(actor, action, resource, RELATIONS);
+}
+
+/**
+ * Upper bound, before any record is known: the actor holds, with a second factor where needed, a role
+ * that allows the action in at least one company. For navigation, a role gate before input is
+ * validated (WEB-F09), and the first check of a list that is then filtered with companyScope(). It is
+ * never the decision on a record: owner-only rules and relation predicates need the record, so the
+ * caller decides each record with can() or authorize(), or filters by companyScope().
+ */
+export function canInAnyCompany(actor: Actor, action: RoleAction): boolean {
+  return effectiveRoles(actor).some((r) => MATRIX[action].includes(r.role) && r.scopeCompanyIds.length > 0);
 }
 
 /**
@@ -239,12 +278,13 @@ export function actingRole(actor: Actor, action: Action, resource: Resource = {}
  * still empty. Application code uses can() and authorize(), which always apply RELATIONS.
  */
 export function policyWith(relations: RelationTable): {
-  can: (actor: Actor, action: Action, resource?: Resource) => boolean;
-  actingRole: (actor: Actor, action: Action, resource?: Resource) => ActorRole | null;
+  can: (actor: Actor, action: Action, resource: Resource) => boolean;
+  actingRole: (actor: Actor, action: Action, resource: Resource) => ActorRole | null;
 } {
+  const frozen = deepFreeze(relations);
   return {
-    can: (actor, action, resource = {}) => decide(actor, action, resource, relations),
-    actingRole: (actor, action, resource = {}) => pickActingRole(actor, action, resource, relations),
+    can: (actor, action, resource) => decide(actor, action, resource, frozen),
+    actingRole: (actor, action, resource) => pickActingRole(actor, action, resource, frozen),
   };
 }
 
@@ -311,10 +351,18 @@ export class ForbiddenError extends DomainError {
   }
 }
 
-/** Throws ForbiddenError unless `can` allows the action. */
-export function authorize(actor: Actor, action: Action, resource?: Resource): void {
+/** Throws ForbiddenError unless `can` allows the action on this record. */
+export function authorize(actor: Actor, action: Action, resource: Resource): void {
   if (can(actor, action, resource)) return;
   const withSecondFactor =
     !actor.twoFactorEnabled && can({ ...actor, twoFactorEnabled: true }, action, resource);
+  throw new ForbiddenError(action, withSecondFactor ? 'two_factor_required' : 'not_permitted');
+}
+
+/** Throws ForbiddenError unless canInAnyCompany allows the action; the same upper bound, as a gate. */
+export function authorizeInAnyCompany(actor: Actor, action: RoleAction): void {
+  if (canInAnyCompany(actor, action)) return;
+  const withSecondFactor =
+    !actor.twoFactorEnabled && canInAnyCompany({ ...actor, twoFactorEnabled: true }, action);
   throw new ForbiddenError(action, withSecondFactor ? 'two_factor_required' : 'not_permitted');
 }

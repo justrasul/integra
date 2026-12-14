@@ -9,7 +9,10 @@
 // (`['json', { outputFile }]`). A declared entry matches by file and by the test's full name containing the
 // entry's `test`; an entry whose `provedBy` is this job does not excuse the skip here, because this is the
 // job that proves it. A missing report, or one with no tests, fails too: a step that ran nothing is not a
-// pass. Plain Node.js, no dependencies.
+// pass. Every entry must name a CI job (`provedBy`), or be an accepted exception: `provedBy: null` with
+// `acceptedException` naming its owner (a role), where and how the check is proved instead, and the date
+// it was recorded. Any other entry fails the step, whether or not a test skipped (review of slice 1.1).
+// Plain Node.js, no dependencies.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -17,6 +20,32 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SKIPPED = new Set(['skipped', 'pending', 'todo', 'disabled']);
+
+/** CI jobs that can prove a here-only entry (.github/workflows/ci.yml). */
+export const CI_JOBS = ['check', 'e2e', 'compose-smoke'];
+const DATE_RE = /^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+
+/**
+ * Why a here-only entry is not valid, or null. The same rule as entryProblem in
+ * tests/support/requires.ts; tests/no-skips.test.ts and tests/requires.test.ts hold both to it.
+ */
+export function entryProblem(entry) {
+  const where = `${entry?.file ?? '(no file)'} ${entry?.need ?? '(no need)'}`;
+  if (!entry || typeof entry !== 'object') return 'an entry is not an object';
+  if (entry.provedBy === null) {
+    const x = entry.acceptedException;
+    if (!x || typeof x !== 'object') {
+      return `${where}: provedBy is null but the entry is not an accepted exception (acceptedException with owner, proof, recorded)`;
+    }
+    if (typeof x.owner !== 'string' || x.owner.trim().length < 3) return `${where}: the accepted exception names no owner`;
+    if (typeof x.proof !== 'string' || x.proof.trim().length < 20) return `${where}: the accepted exception says not where it is proved`;
+    if (typeof x.recorded !== 'string' || !DATE_RE.test(x.recorded)) return `${where}: the accepted exception has no recorded date (YYYY-MM-DD)`;
+    return null;
+  }
+  if (!CI_JOBS.includes(entry.provedBy)) return `${where}: provedBy names no CI job (${CI_JOBS.join(', ')})`;
+  if (entry.acceptedException !== undefined) return `${where}: a CI job proves it, so it is not an exception`;
+  return null;
+}
 
 const rel = (file) => path.relative(ROOT, path.resolve(ROOT, file)).split(path.sep).join('/');
 
@@ -62,7 +91,8 @@ export function judge(skips, entries, job) {
   const allowed = [];
   const refused = [];
   for (const s of skips) {
-    const entry = entries.find((e) => e.file === s.file && s.name.includes(e.test));
+    // An entry that breaks the rules excuses nothing.
+    const entry = entries.find((e) => entryProblem(e) === null && e.file === s.file && s.name.includes(e.test));
     if (entry && entry.provedBy !== job) allowed.push({ ...s, entry });
     else refused.push({ ...s, entry: entry ?? null });
   }
@@ -89,6 +119,11 @@ export function main(argv) {
   const args = parseArgs(argv);
   const entries = JSON.parse(readFileSync(args.hereOnly, 'utf8'));
   const problems = [];
+  if (!Array.isArray(entries)) throw new Error(`${args.hereOnly} is not a list`);
+  for (const e of entries) {
+    const problem = entryProblem(e);
+    if (problem) problems.push(`here-only list: ${problem}`);
+  }
   const skips = [];
   const reports = [
     ...args.vitest.map((f) => ({ f, read: vitestSkips })),
@@ -109,7 +144,8 @@ export function main(argv) {
   }
   const { allowed, refused } = judge(skips, entries, args.job);
   for (const a of allowed) {
-    console.log(`  declared here-only (proved by ${a.entry.provedBy ?? 'no CI job'}): ${a.file} > ${a.name}`);
+    const by = a.entry.provedBy ?? `no CI job; accepted exception owned by ${a.entry.acceptedException.owner}`;
+    console.log(`  declared here-only (proved by ${by}): ${a.file} > ${a.name}`);
   }
   for (const r of refused) {
     const why = r.entry ? `job ${args.job} is the one that must run it` : 'not declared in tests/support/here-only.json';

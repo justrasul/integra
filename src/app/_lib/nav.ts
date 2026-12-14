@@ -1,8 +1,8 @@
-import type { Action } from '@/modules/access';
+import type { RoleAction } from '@/modules/access';
 
 // Main navigation of the signed-in area. An entry is shown only when the person may use the screen
-// behind it (policy `can()`); the screen checks again on the server, so hiding is a courtesy, not
-// the control.
+// behind it (policy `canInAnyCompany()`: a role for it in at least one company); the screen checks
+// again on the server, so hiding is a courtesy, not the control.
 
 export type NavKey = 'home' | 'dictionaries' | 'accessCodes' | 'auditLog' | 'settings';
 
@@ -13,7 +13,7 @@ export interface NavItem {
 
 interface NavSpec extends NavItem {
   /** Shown when any of these actions is allowed; empty means always. */
-  anyOf: readonly Action[];
+  anyOf: readonly RoleAction[];
 }
 
 const NAV: readonly NavSpec[] = [
@@ -25,7 +25,7 @@ const NAV: readonly NavSpec[] = [
 ];
 
 /** The entries the person may see, in menu order. */
-export function navItems(allowed: (action: Action) => boolean): NavItem[] {
+export function navItems(allowed: (action: RoleAction) => boolean): NavItem[] {
   return NAV.filter((item) => item.anyOf.length === 0 || item.anyOf.some((a) => allowed(a))).map(
     ({ key, href }) => ({ key, href }),
   );

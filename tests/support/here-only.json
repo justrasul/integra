@@ -11,13 +11,23 @@
     "need": "private-pack",
     "test": "does not name the private co-brand pack’s brand (local check)",
     "provedBy": null,
-    "reason": "The private co-brand pack is deployment data under docs/private/, git-ignored and never on GitHub; the check runs only where the pack is present."
+    "reason": "The private co-brand pack is deployment data under docs/private/, git-ignored and never on GitHub; the check runs only where the pack is present.",
+    "acceptedException": {
+      "owner": "deployment operator (holder of the private co-brand pack)",
+      "proof": "pnpm test on the deployment machine, where docs/private/brand/ holds the pack, before every co-branded deployment (docs/OPERATIONS.md, co-brand pack)",
+      "recorded": "2026-12-14"
+    }
   },
   {
     "file": "tests/repo-hygiene.test.ts",
     "need": "private-pack",
     "test": "does not name the parent brand of the private co-brand pack anywhere (local check)",
     "provedBy": null,
-    "reason": "The private co-brand pack is deployment data under docs/private/, git-ignored and never on GitHub; the check runs only where the pack is present."
+    "reason": "The private co-brand pack is deployment data under docs/private/, git-ignored and never on GitHub; the check runs only where the pack is present.",
+    "acceptedException": {
+      "owner": "deployment operator (holder of the private co-brand pack)",
+      "proof": "pnpm test on the deployment machine, where docs/private/brand/ holds the pack, before every co-branded deployment (docs/OPERATIONS.md, co-brand pack)",
+      "recorded": "2026-12-14"
+    }
   }
 ]

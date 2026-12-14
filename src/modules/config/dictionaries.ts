@@ -1,4 +1,10 @@
-import { authorize, can, companyScope } from '@/modules/access/policy';
+import {
+  authorize,
+  authorizeInAnyCompany,
+  can,
+  canInAnyCompany,
+  companyScope,
+} from '@/modules/access/policy';
 import type { Actor } from '@/modules/access/types';
 import { type AuditAction, appendAudit, type JsonValue } from '@/modules/audit';
 import { type Db, sql, type Tx, withActor } from '@/platform/db';
@@ -177,7 +183,7 @@ function scopeFilter(spec: KindSpec, companyIds: string[]) {
 /** May the actor read a row owned by `company` (null: holding-wide, readable with any read role)? */
 function mayRead(actor: Actor, company: string | null): boolean {
   return company === null
-    ? can(actor, 'dictionary.read')
+    ? canInAnyCompany(actor, 'dictionary.read')
     : can(actor, 'dictionary.read', { companyId: company });
 }
 
@@ -190,11 +196,9 @@ export async function list<K extends DictionaryKind>(
 ): Promise<DictionaryEntry<K>[]> {
   const spec = specOf(kind);
   if (opts.companyId !== undefined) assertId(opts.companyId);
-  authorize(
-    actor,
-    'dictionary.read',
-    opts.companyId === undefined ? undefined : { companyId: opts.companyId },
-  );
+  // Without a company: a gate, then the filter by the companies the read roles cover.
+  if (opts.companyId === undefined) authorizeInAnyCompany(actor, 'dictionary.read');
+  else authorize(actor, 'dictionary.read', { companyId: opts.companyId });
   const readable = companyScope(actor, 'dictionary.read').all;
   return withActor(db, actorContext(actor), async (tx) => {
     const conditions = [];
@@ -218,7 +222,8 @@ export async function get<K extends DictionaryKind>(
   id: string,
 ): Promise<DictionaryEntry<K>> {
   const spec = specOf(kind);
-  authorize(actor, 'dictionary.read');
+  // A gate before the row is known; the row's company is checked below (mayRead).
+  authorizeInAnyCompany(actor, 'dictionary.read');
   assertId(id);
   const row = await withActor(db, actorContext(actor), (tx) => loadRow(tx, spec, id));
   if (!row) throw new DomainError('errors.not_found');
@@ -354,7 +359,8 @@ export async function listRevisions<K extends DictionaryKind>(
   id: string,
 ): Promise<DictionaryRevision<K>[]> {
   specOf(kind);
-  authorize(actor, 'dictionary.read');
+  // A gate before the rows are known; each revision's company is checked below (mayRead).
+  authorizeInAnyCompany(actor, 'dictionary.read');
   assertId(id);
   // Raw SQL with a hand-written row type; keep it in step with tema.dictionary_revisions.
   const { rows } = await withActor(db, actorContext(actor), (tx) =>

@@ -1,4 +1,4 @@
-import { authorize, companyScope, rolesFor } from '@/modules/access/policy';
+import { authorize, authorizeInAnyCompany, companyScope, rolesFor } from '@/modules/access/policy';
 import type { Actor } from '@/modules/access/types';
 import { type Db, sql, type Tx, withActor } from '@/platform/db';
 import type { RoleCode } from '@/platform/schema';
@@ -57,7 +57,8 @@ export async function listEntries(
   if (opts.beforeId !== undefined && !POSITIVE_INT8.test(opts.beforeId)) {
     throw new AuditInputError('listEntries beforeId must be an entry id');
   }
-  authorize(actor, 'audit.read', opts.companyId === undefined ? undefined : { companyId: opts.companyId });
+  if (opts.companyId === undefined) authorizeInAnyCompany(actor, 'audit.read');
+  else authorize(actor, 'audit.read', { companyId: opts.companyId });
   // Without a company, only the companies the actor's audit.read roles cover. Row-level security is
   // the backstop, never the only filter: a membership elsewhere (for example as an author) does not
   // widen what the log shows (review finding security-01).

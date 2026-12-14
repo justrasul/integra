@@ -12,6 +12,7 @@ import {
   type AccessCodeStatus,
   type Actor,
   can,
+  canInAnyCompany,
   effectiveRoles,
   listAccessCodes,
 } from '@/modules/access';
@@ -21,7 +22,8 @@ import { db } from '@/platform/db';
 import { IssueCodeForm } from './IssueCodeForm';
 import { RevokeButton } from './RevokeButton';
 
-const allowed = (actor: Actor) => can(actor, 'access_code.list') || can(actor, 'access_code.issue');
+const allowed = (actor: Actor) =>
+  canInAnyCompany(actor, 'access_code.list') || canInAnyCompany(actor, 'access_code.issue');
 
 export async function generateMetadata(): Promise<Metadata> {
   return guardedTitle(allowed, async () => (await getTranslations('codes'))('title'));
@@ -37,8 +39,8 @@ const STATUS_BADGE: Record<AccessCodeStatus, string> = {
 
 export default async function AccessCodesPage() {
   const actor = await requirePageActor('/office/codes');
-  const mayList = can(actor, 'access_code.list');
-  const mayIssue = can(actor, 'access_code.issue');
+  const mayList = canInAnyCompany(actor, 'access_code.list');
+  const mayIssue = canInAnyCompany(actor, 'access_code.issue');
   if (!allowed(actor)) return <Forbidden />;
 
   const t = await getTranslations('codes');

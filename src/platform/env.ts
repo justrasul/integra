@@ -103,7 +103,8 @@ let cachedWorker: WorkerEnv | undefined;
  * them, so they are accepted only in development and test. tests/env.test.ts checks that every password
  * in those two files is covered.
  */
-const PLACEHOLDER_PASSWORD = /^(?:(?:owner|app|auth|auditor|worker|queue)-(?:dev|ci)|postgres|password|changeme)$/i;
+const PLACEHOLDER_PASSWORD =
+  /^(?:(?:owner|app|auth|auditor|worker|queue)-(?:dev|ci)|postgres|password|changeme)$/i;
 
 /** Session secrets committed to this repository (tests/access-fixtures.ts). */
 const COMMITTED_SECRETS: readonly string[] = ['test-secret-for-access-tests-0123456789abcdef'];

@@ -1,5 +1,4 @@
 import type { Logger } from 'pino';
-import { holdsFictionalDataOnly } from './deployment';
 import {
   type AdapterProblem,
   type AdapterSelection,
@@ -8,6 +7,7 @@ import {
   type EnvSource,
   readAdapters,
 } from './adapters';
+import { holdsFictionalDataOnly } from './deployment';
 
 // Start-up refusals (docs/plans/stage-1.md §D.2). The web process (src/instrumentation.ts) and the worker
 // (src/worker/main.ts) evaluate these before they serve or run anything, and stop with one fatal log line

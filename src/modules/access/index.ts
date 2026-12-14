@@ -10,7 +10,8 @@
 //     response.
 //   - Start-up: registerSessionPreferences() once (Next.js instrumentation) for i18n.
 // Services
-//   - authorize(actor, action, resource) first; row-level security is the backstop.
+//   - authorize(actor, action, resource) first; row-level security is the backstop. Before a record is
+//     known (navigation, a role gate, a list then filtered by companyScope): authorizeInAnyCompany.
 //   - issueAccessCode / listAccessCodes / revokeAccessCode, grantMembership / endMembership,
 //     setUserLocale: each authorises, writes and logs in one transaction.
 //   - getOwnConsents: the signed-in person's recorded consent choices (own rows only).
@@ -68,7 +69,9 @@ export {
   anyOf,
   assignedCurator,
   authorize,
+  authorizeInAnyCompany,
   can,
+  canInAnyCompany,
   companyScope,
   effectiveRoles,
   escalatedOnly,

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { authorize } from '@/modules/access/policy';
+import { authorize, authorizeInAnyCompany } from '@/modules/access/policy';
 import type { Actor } from '@/modules/access/types';
 import { appendAudit, canonicalize } from '@/modules/audit';
 import { registerDefaultLocaleSource } from '@/modules/i18n';
@@ -231,7 +231,7 @@ export async function proposeSettings(
 ): Promise<SettingsVersion> {
   // Role gate before validation, so a person without the role learns nothing about the document's
   // fields from the error (security check WEB-F09); the company is checked again below.
-  authorize(actor, 'config.propose');
+  authorizeInAnyCompany(actor, 'config.propose');
   const settings: SettingsV2 = parseInput(settingsV2Schema, content);
   const text = parseInput(noteInput, note);
   if (opts.companyId !== undefined) assertId(opts.companyId);
@@ -337,7 +337,11 @@ export async function listSettingsVersions(
   opts: { companyId?: string } = {},
 ): Promise<SettingsVersion[]> {
   if (opts.companyId !== undefined) assertId(opts.companyId);
-  authorize(actor, 'config.read', opts.companyId === undefined ? undefined : { companyId: opts.companyId });
+  // One company's versions need config.read in that company. The holding-wide versions are in force
+  // for every company, so any config.read role reads them: said explicitly, not by leaving the
+  // company out (review of slice 1.1).
+  if (opts.companyId === undefined) authorizeInAnyCompany(actor, 'config.read');
+  else authorize(actor, 'config.read', { companyId: opts.companyId });
   return withActor(db, actorContext(actor), async (tx) => {
     const holding = await holdingId(tx);
     const companyId = opts.companyId === undefined || opts.companyId === holding ? null : opts.companyId;

@@ -13,7 +13,18 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const HERE_ONLY = [
   { file: 'tests/a.test.ts', need: 'chromium', test: 'browser block', provedBy: 'e2e', reason: 'fictional' },
-  { file: 'tests/b.test.ts', need: 'private-pack', test: 'pack check', provedBy: null, reason: 'fictional' },
+  {
+    file: 'tests/b.test.ts',
+    need: 'private-pack',
+    test: 'pack check',
+    provedBy: null,
+    reason: 'fictional',
+    acceptedException: {
+      owner: 'deployment operator',
+      proof: 'run where the pack is, fictional',
+      recorded: '2026-12-14',
+    },
+  },
 ];
 
 function write(name: string, body: unknown): string {
@@ -34,8 +45,8 @@ function vitest(tests: { file: string; name: string; status: string }[]) {
   };
 }
 
-function run(job: string, args: string[]) {
-  const hereOnly = write('here-only.json', HERE_ONLY);
+function run(job: string, args: string[], entries: unknown[] = HERE_ONLY) {
+  const hereOnly = write('here-only.json', entries);
   const r = spawnSync(
     process.execPath,
     ['scripts/ci/no-skips.mjs', '--job', job, '--here-only', hereOnly, ...args],
@@ -70,6 +81,46 @@ describe('the no-skip step', () => {
     expect(check.status).toBe(0);
     expect(check.out).toContain('declared here-only (proved by e2e)');
     expect(run('e2e', ['--vitest', report]).status).toBe(1);
+  });
+
+  it('accepts a skip excused by an accepted exception and names its owner', () => {
+    const report = write(
+      'exception.json',
+      vitest([passing, { file: 'tests/b.test.ts', name: 'pack check runs', status: 'skipped' }]),
+    );
+    const r = run('check', ['--vitest', report]);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('accepted exception owned by deployment operator');
+  });
+
+  it('fails on a null provedBy that is not an accepted exception with an owner, skip or no skip', () => {
+    // Before the review of slice 1.1 this entry excused the skip (exit 0, "proved by no CI job").
+    const bare = [{ ...HERE_ONLY[1], acceptedException: undefined }];
+    const skipped = write(
+      'bare.json',
+      vitest([passing, { file: 'tests/b.test.ts', name: 'pack check runs', status: 'skipped' }]),
+    );
+    const r = run('check', ['--vitest', skipped], bare);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('provedBy is null but the entry is not an accepted exception');
+    expect(r.out).toContain('not declared in tests/support/here-only.json');
+    expect(run('check', ['--vitest', write('clean.json', vitest([passing]))], bare).status).toBe(1);
+    const noOwner = [
+      { ...HERE_ONLY[1], acceptedException: { proof: 'somewhere, fictional', recorded: '2026-12-14' } },
+    ];
+    expect(run('check', ['--vitest', skipped], noOwner).out).toContain('names no owner');
+    const unknownJob = [{ ...HERE_ONLY[0], provedBy: 'nightly' }];
+    expect(run('check', ['--vitest', write('clean2.json', vitest([passing]))], unknownJob).status).toBe(1);
+  });
+
+  it('holds the repository list to the rule', () => {
+    const r = spawnSync(
+      process.execPath,
+      ['scripts/ci/no-skips.mjs', '--job', 'check', '--vitest', write('repo.json', vitest([passing]))],
+      { cwd: ROOT, encoding: 'utf8' },
+    );
+    expect(r.stdout + r.stderr).not.toContain('here-only list:');
+    expect(r.status).toBe(0);
   });
 
   it('counts todo and pending as skipped', () => {

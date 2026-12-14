@@ -5,7 +5,7 @@ import { type Db, sql, withActor } from '@/platform/db';
 import { ConflictError, DomainError } from '@/platform/errors';
 import { isUuid } from '@/platform/ids';
 import { accessCodeHint, generateAccessCode, hashAccessCode, normalizeAccessCode } from './code-format';
-import { actingRole, authorize, companyScope, maxLevelFor } from './policy';
+import { actingRole, authorize, authorizeInAnyCompany, companyScope, maxLevelFor } from './policy';
 import { ACCESS_LIMITS } from './settings';
 import type { Actor } from './types';
 
@@ -238,9 +238,11 @@ export async function listAccessCodes(
 ): Promise<AccessCodeSummary[]> {
   if (opts.companyId !== undefined) {
     if (!isUuid(opts.companyId)) throw validationError('companyId', 'errors.field.invalid_format');
-    authorize(actor, 'access_code.list', { companyId: opts.companyId });
+    // The weakest form of the right in that company: listing at least one's own codes of it. A
+    // curator (owner-only) passes it; whose codes are shown is decided by the filter below.
+    authorize(actor, 'access_code.list', { companyId: opts.companyId, ownerId: actor.userId });
   } else {
-    authorize(actor, 'access_code.list');
+    authorizeInAnyCompany(actor, 'access_code.list');
   }
   const scopeIds = companyScope(actor, 'access_code.list');
   const only = (ids: string[]) => (opts.companyId ? ids.filter((id) => id === opts.companyId) : ids);

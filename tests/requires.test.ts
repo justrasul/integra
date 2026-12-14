@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { decide, type HereOnlyEntry, hereOnly, MissingNeedError, type Need, ROOT } from './support/requires';
+import {
+  decide,
+  entryProblem,
+  type HereOnlyEntry,
+  hereOnly,
+  MissingNeedError,
+  type Need,
+  ROOT,
+} from './support/requires';
 
 // tests/support/requires.ts (docs/plans/stage-1.md §F.0): a missing need skips with the reason printed;
 // in CI it throws unless tests/support/here-only.json declares the file and need for another job.
@@ -15,12 +23,17 @@ const entry: HereOnlyEntry = {
   reason: 'fictional entry for this test',
 };
 
-function run(env: Record<string, string | undefined>, needs: Need[], missingNeeds: Need[]) {
+function run(
+  env: Record<string, string | undefined>,
+  needs: Need[],
+  missingNeeds: Need[],
+  entries: HereOnlyEntry[] = [entry],
+) {
   const lines: string[] = [];
   const result = decide(FILE, needs, {
     env,
     missingOf: (n) => (missingNeeds.includes(n) ? `no ${n} here` : null),
-    entries: () => [entry],
+    entries: () => entries,
     warn: (l) => lines.push(l),
   });
   return { result, lines };
@@ -52,6 +65,51 @@ describe('requires()', () => {
       MissingNeedError,
     );
   });
+
+  it('lets a null provedBy excuse a skip only as an accepted exception with an owner', () => {
+    const bare: HereOnlyEntry = { ...entry, provedBy: null };
+    expect(entryProblem(bare)).toContain('not an accepted exception');
+    expect(() => run({ TEMA_CI: '1', TEMA_CI_JOB: 'check' }, ['chromium'], ['chromium'], [bare])).toThrow(
+      MissingNeedError,
+    );
+    const noOwner = {
+      ...bare,
+      acceptedException: { owner: '', proof: 'x'.repeat(30), recorded: '2026-12-14' },
+    };
+    expect(entryProblem(noOwner)).toContain('names no owner');
+    const noDate = {
+      ...bare,
+      acceptedException: { owner: 'operator', proof: 'x'.repeat(30), recorded: 'soon' },
+    };
+    expect(entryProblem(noDate)).toContain('no recorded date');
+    const accepted: HereOnlyEntry = {
+      ...bare,
+      acceptedException: {
+        owner: 'deployment operator',
+        proof: 'run on the host before deploying',
+        recorded: '2026-12-14',
+      },
+    };
+    expect(entryProblem(accepted)).toBeNull();
+    const { result, lines } = run(
+      { TEMA_CI: '1', TEMA_CI_JOB: 'check' },
+      ['chromium'],
+      ['chromium'],
+      [accepted],
+    );
+    expect(result).toBe(false);
+    expect(lines[0]).toContain('accepted exception owned by deployment operator');
+  });
+
+  it('refuses an entry that names no CI job, or is both proved and excepted', () => {
+    expect(entryProblem({ ...entry, provedBy: 'nightly' })).toContain('names no CI job');
+    expect(
+      entryProblem({
+        ...entry,
+        acceptedException: { owner: 'x-role', proof: 'y'.repeat(30), recorded: '2026-12-14' },
+      }),
+    ).toContain('not an exception');
+  });
 });
 
 describe('tests/support/here-only.json', () => {
@@ -67,10 +125,14 @@ describe('tests/support/here-only.json', () => {
     }
   });
 
-  it('names a CI job for every entry except the private co-brand pack, which never reaches GitHub', () => {
+  it('names a CI job for every entry; only the private co-brand pack is an accepted exception', () => {
     for (const e of entries) {
-      if (e.provedBy === null) expect(e.need, e.file).toBe('private-pack');
-      else expect(['check', 'e2e', 'compose-smoke']).toContain(e.provedBy);
+      expect(entryProblem(e), `${e.file} ${e.need}`).toBeNull();
+      if (e.provedBy === null) {
+        // The pack never reaches GitHub, so no CI job can run the check: its owner runs it instead.
+        expect(e.need, e.file).toBe('private-pack');
+        expect(e.acceptedException?.owner).toMatch(/operator/);
+      } else expect(['check', 'e2e', 'compose-smoke']).toContain(e.provedBy);
     }
   });
 });

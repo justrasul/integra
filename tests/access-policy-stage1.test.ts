@@ -5,7 +5,9 @@ import {
   anyOf,
   assignedCurator,
   authorize,
+  authorizeInAnyCompany,
   can,
+  canInAnyCompany,
   escalatedOnly,
   ForbiddenError,
   inDepartmentScope,
@@ -249,7 +251,6 @@ describe('self actions', () => {
       expect(can(who, action, { ownerId: SOMEONE_ELSE })).toBe(false);
       expect(can(who, action, { ownerId: null })).toBe(false);
       expect(can(who, action, {})).toBe(false);
-      expect(can(who, action)).toBe(false);
       expect(actingRole(who, action, { ownerId: ME })).toBeNull();
     }
   });
@@ -267,5 +268,76 @@ describe('self actions', () => {
     expect(error).toBeInstanceOf(ForbiddenError);
     expect((error as ForbiddenError).reason).toBe('not_permitted');
     expect(() => authorize(author, action, { ownerId: ME })).not.toThrow();
+  });
+});
+
+// Review of slice 1.1: a role action decided without the record's company, or an owner-only role
+// without the record's owner, must fail closed. Before the fix, can(curator, 'access_code.revoke', {})
+// and can(curator, 'user.read', {}) were true (evidence in docs/research/12-stage-1-spikes.md).
+describe('attributes that were not looked up fail closed', () => {
+  const holdingOffice = actor([role('protocol_office', H, { level: 3 })]);
+  const curator = actor([role('curator', A, { level: 2, line: LINE_1 })]);
+
+  it.each(ROLE_ACTIONS)('%s: no role allows it on a record whose company is undefined or null', (action) => {
+    for (const code of rolesFor(action)) {
+      // A role in the holding reaches every company, so only the missing company can refuse.
+      const who = actor([role(code, H, { level: 3 })]);
+      for (const companyId of [undefined, null]) {
+        const resource: Resource = { companyId, ownerId: ME };
+        expect(can(who, action, resource)).toBe(false);
+        expect(actingRole(who, action, resource)).toBeNull();
+        expect(policy.can(who, action, resource)).toBe(false);
+        expect(() => authorize(who, action, resource)).toThrow(ForbiddenError);
+      }
+      expect(can(who, action, { companyId: A, ownerId: ME })).toBe(true);
+    }
+  });
+
+  it('an owner-only role needs the owner looked up and equal to the actor', () => {
+    for (const action of ['access_code.list', 'access_code.revoke'] as const) {
+      expect(can(curator, action, { companyId: A, ownerId: ME })).toBe(true);
+      for (const ownerId of [undefined, null, SOMEONE_ELSE, '']) {
+        expect(can(curator, action, { companyId: A, ownerId })).toBe(false);
+        expect(actingRole(curator, action, { companyId: A, ownerId })).toBeNull();
+      }
+      // A role without the owner-only rule does not need the owner.
+      expect(can(holdingOffice, action, { companyId: A })).toBe(true);
+    }
+  });
+
+  it('the upper bound before a record is known is asked for by name, and only by role actions', () => {
+    expect(canInAnyCompany(curator, 'access_code.revoke')).toBe(true);
+    expect(canInAnyCompany(curator, 'config.propose')).toBe(false);
+    expect(canInAnyCompany(actor([role('author', A)]), 'dictionary.read')).toBe(false);
+    // Staff without a second factor: refused, with the message that asks for one.
+    const without2fa = actor([role('protocol_office', H)], { twoFactorEnabled: false });
+    expect(canInAnyCompany(without2fa, 'config.propose')).toBe(false);
+    let error: unknown;
+    try {
+      authorizeInAnyCompany(without2fa, 'config.propose');
+    } catch (e) {
+      error = e;
+    }
+    expect((error as ForbiddenError).reason).toBe('two_factor_required');
+    // A role whose scope is empty (its company closed) reaches no company.
+    const emptyScope = actor([{ ...role('protocol_office', A), scopeCompanyIds: [] }]);
+    expect(canInAnyCompany(emptyScope, 'config.propose')).toBe(false);
+  });
+
+  it('the matrix, the owner-only rules and the relations cannot be changed at run time', () => {
+    expect(Object.isFrozen(RELATIONS)).toBe(true);
+    expect(() => {
+      (RELATIONS as Record<string, unknown>)['user.read'] = { curator: [] };
+    }).toThrow(TypeError);
+    expect(RELATIONS).toEqual({});
+    expect(() => (rolesFor('dictionary.write') as RoleCode[]).push('author')).toThrow(TypeError);
+    expect(rolesFor('dictionary.write')).toEqual(['protocol_office']);
+    // A table given to policyWith is frozen to its last array too.
+    const curatorRules = DECIDE_LIKE[ACTION]?.curator as Predicate[];
+    expect(Object.isFrozen(DECIDE_LIKE)).toBe(true);
+    expect(() => curatorRules.push(() => true)).toThrow(TypeError);
+    expect(() => {
+      (DECIDE_LIKE[ACTION] as Record<string, unknown>).department_member = [];
+    }).toThrow(TypeError);
   });
 });

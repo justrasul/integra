@@ -10,14 +10,22 @@ export type Tx = Transaction<Database>;
 /** Anything a query can run on: the pool-backed instance or an open transaction. */
 export type Executor = Db | Tx;
 
-export function createPool(
-  connectionString: string,
-  opts: { searchPath?: string; max?: number } = {},
-): pg.Pool {
+export interface PoolOptions {
+  searchPath?: string;
+  max?: number;
+  /** Server-side statement_timeout of every connection, in milliseconds: the server cancels a longer statement. */
+  statementTimeoutMs?: number;
+  /** Longest wait for a new connection, in milliseconds; unset waits as long as the driver does. */
+  connectionTimeoutMs?: number;
+}
+
+export function createPool(connectionString: string, opts: PoolOptions = {}): pg.Pool {
   const pool = new pg.Pool({
     connectionString,
     max: opts.max ?? 10,
     ...(opts.searchPath ? { options: `-c search_path=${opts.searchPath}` } : {}),
+    ...(opts.statementTimeoutMs !== undefined ? { statement_timeout: opts.statementTimeoutMs } : {}),
+    ...(opts.connectionTimeoutMs !== undefined ? { connectionTimeoutMillis: opts.connectionTimeoutMs } : {}),
   });
   // An idle client whose connection ends (server restart, failover, idle kill) emits 'error' on the
   // pool; without a listener Node treats it as an uncaught exception and the process dies. The pool
@@ -42,7 +50,7 @@ function dbErrorSummary(err: unknown): { name: string; message: string; code?: s
   return { name: err.name, message: err.message, ...(typeof code === 'string' ? { code } : {}) };
 }
 
-export function createDb(connectionString: string, opts: { max?: number } = {}): Db {
+export function createDb(connectionString: string, opts: Omit<PoolOptions, 'searchPath'> = {}): Db {
   return new Kysely<Database>({ dialect: new PostgresDialect({ pool: createPool(connectionString, opts) }) });
 }
 

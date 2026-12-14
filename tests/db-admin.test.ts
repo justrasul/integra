@@ -1,14 +1,16 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   createDatabase,
   databaseExists,
+  dbmateInvocation,
   dropDatabase,
   ensureRoles,
+  migrate,
   resetRefusal,
   withDatabase,
 } from '../src/platform/dbadmin';
@@ -119,5 +121,53 @@ describe('ensureRoles', () => {
       /role tema_app exists with a different password/,
     );
     await expect(ensureRoles(admin, roles)).resolves.toBeUndefined();
+  });
+});
+
+// Security check SEC-F09: the owner's password must not appear on dbmate's command line, where any local
+// user can read it in the process list. Before the fix migrate() ran `dbmate --url <owner URL> …`; a
+// fake dbmate recorded the marker in its arguments (docs/research/12-stage-1-spikes.md).
+describe('migrate() and the owner password', () => {
+  const OWNER_URL = 'postgres://tema_owner:ARGVMARK@127.0.0.1:1/tema';
+
+  it('passes the owner URL in DATABASE_URL and never as an argument', () => {
+    const source: NodeJS.ProcessEnv = {
+      NODE_ENV: 'test',
+      PATH: '/usr/bin',
+      DATABASE_URL: 'postgres://someone-else@h/db',
+    };
+    const { args, env } = dbmateInvocation(OWNER_URL, ['up'], source);
+    expect(args.join(' ')).not.toContain('ARGVMARK');
+    expect(args).not.toContain('--url');
+    expect(args).toEqual(['--migrations-dir', 'db/migrations', '--no-dump-schema', '--wait', 'up']);
+    expect(env.DATABASE_URL).toBe(OWNER_URL);
+    expect(env.PATH).toBe('/usr/bin');
+    // The caller's environment is not changed.
+    expect(source.DATABASE_URL).toBe('postgres://someone-else@h/db');
+  });
+
+  it('runs dbmate with the password in its environment only (fake dbmate)', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'fake-dbmate-'));
+    scratchDirs.push(dir);
+    await mkdir(path.join(dir, 'node_modules', '.bin'), { recursive: true });
+    const bin = path.join(dir, 'node_modules', '.bin', 'dbmate');
+    await writeFile(
+      bin,
+      '#!/bin/sh\nprintf "%s\\n" "$*" > "$FAKE_DBMATE_OUT/argv"\nprintf "%s\\n" "$DATABASE_URL" > "$FAKE_DBMATE_OUT/url"\n',
+    );
+    await chmod(bin, 0o755);
+    const cwd = process.cwd();
+    process.env.FAKE_DBMATE_OUT = dir;
+    try {
+      process.chdir(dir);
+      migrate(OWNER_URL);
+    } finally {
+      process.chdir(cwd);
+      delete process.env.FAKE_DBMATE_OUT;
+    }
+    const argv = await readFile(path.join(dir, 'argv'), 'utf8');
+    expect(argv).not.toContain('ARGVMARK');
+    expect(argv.trim()).toBe('--migrations-dir db/migrations --no-dump-schema --wait up');
+    expect((await readFile(path.join(dir, 'url'), 'utf8')).trim()).toBe(OWNER_URL);
   });
 });

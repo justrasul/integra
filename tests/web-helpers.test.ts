@@ -31,7 +31,7 @@ import {
 import { entryRow, type RowText } from '@/app/(app)/office/dictionaries/display';
 import type { Lookups } from '@/app/(app)/office/dictionaries/options';
 import { guardAction, unansweredState } from '@/components/action-guard';
-import { type Action, type Actor, can, JoinValidationError } from '@/modules/access';
+import { type Actor, canInAnyCompany, JoinValidationError, type RoleAction } from '@/modules/access';
 import { ConfigValidationError, DICTIONARY_KINDS, type DictionaryEntry } from '@/modules/config';
 import { KINDS } from '@/modules/config/dictionary-kinds';
 import { loadMessages } from '@/modules/i18n';
@@ -62,9 +62,9 @@ describe('navItems', () => {
   });
 
   it('shows access codes when the person may list or issue them', () => {
-    const onlyIssue = (action: Action) => action === 'access_code.issue';
+    const onlyIssue = (action: RoleAction) => action === 'access_code.issue';
     expect(navItems(onlyIssue).map((i) => i.key)).toEqual(['home', 'accessCodes']);
-    const onlyAudit = (action: Action) => action === 'audit.read';
+    const onlyAudit = (action: RoleAction) => action === 'audit.read';
     expect(navItems(onlyAudit).map((i) => i.href)).toEqual(['/home', '/audit']);
   });
 
@@ -505,7 +505,7 @@ describe('page titles of refused pages', () => {
     maxConfidentiality: 1,
     scopeCompanyIds: ['c1'],
   });
-  const readsAudit = (a: Actor) => can(a, 'audit.read');
+  const readsAudit = (a: Actor) => canInAnyCompany(a, 'audit.read');
 
   it('uses the refusal title exactly when the page shows Forbidden', () => {
     expect(showsForbidden(actor([role('author')]), readsAudit)).toBe(true);

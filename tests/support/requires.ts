@@ -37,9 +37,39 @@ export interface HereOnlyEntry {
   need: Need;
   /** The skipped test's full name, or the name of its describe block (the no-skip step matches a prefix). */
   test: string;
-  /** The CI job that proves the same behaviour, or null when no job can (reported as a deviation). */
+  /** The CI job that proves the same behaviour, or null when no job can (then acceptedException is required). */
   provedBy: string | null;
   reason: string;
+  /** Required when provedBy is null: who owns the check, where it is proved instead, and since when. */
+  acceptedException?: { owner: string; proof: string; recorded: string };
+}
+
+/** CI jobs that can prove an entry; the same list as CI_JOBS in scripts/ci/no-skips.mjs. */
+export const CI_JOBS = ['check', 'e2e', 'compose-smoke'] as const;
+
+/**
+ * Why an entry is not valid, or null: it names a CI job, or it is an accepted exception with an owner
+ * (a role), where it is proved, and the date it was recorded. The same rule as entryProblem in
+ * scripts/ci/no-skips.mjs (review of slice 1.1: a null provedBy used to excuse a skip with no owner).
+ */
+export function entryProblem(e: HereOnlyEntry): string | null {
+  const where = `${e.file} ${e.need}`;
+  if (e.provedBy === null) {
+    const x = e.acceptedException;
+    if (!x) return `${where}: provedBy is null but the entry is not an accepted exception`;
+    if (typeof x.owner !== 'string' || x.owner.trim().length < 3)
+      return `${where}: the accepted exception names no owner`;
+    if (typeof x.proof !== 'string' || x.proof.trim().length < 20) {
+      return `${where}: the accepted exception says not where it is proved`;
+    }
+    if (!/^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/.test(x.recorded ?? '')) {
+      return `${where}: the accepted exception has no recorded date (YYYY-MM-DD)`;
+    }
+    return null;
+  }
+  if (!(CI_JOBS as readonly string[]).includes(e.provedBy)) return `${where}: provedBy names no CI job`;
+  if (e.acceptedException !== undefined) return `${where}: a CI job proves it, so it is not an exception`;
+  return null;
 }
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -184,11 +214,11 @@ export function decide(file: string, needs: readonly Need[], o: DecideOptions): 
     if (reason === null) continue;
     ok = false;
     if (ci) {
-      const entry = o.entries().find((e) => e.file === file && e.need === need);
+      // An entry that breaks the rules (entryProblem) excuses nothing.
+      const entry = o.entries().find((e) => e.file === file && e.need === need && entryProblem(e) === null);
       if (!entry || (job !== null && entry.provedBy === job)) throw new MissingNeedError(file, need, reason);
-      o.warn(
-        `[requires] ${file}: skipped here (${need}: ${reason}); declared here-only, proved by ${entry.provedBy ?? 'no CI job'}`,
-      );
+      const by = entry.provedBy ?? `no CI job; accepted exception owned by ${entry.acceptedException?.owner}`;
+      o.warn(`[requires] ${file}: skipped here (${need}: ${reason}); declared here-only, proved by ${by}`);
     } else {
       o.warn(`[requires] ${file}: skipped (${need}: ${reason})`);
     }

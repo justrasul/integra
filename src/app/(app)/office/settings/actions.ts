@@ -5,7 +5,7 @@ import { unstable_rethrow } from 'next/navigation';
 import { errorState, okState } from '@/app/_lib/action-errors';
 import type { ActionState } from '@/app/_lib/action-state';
 import { actionActor } from '@/app/_lib/session';
-import { authorize } from '@/modules/access';
+import { authorizeInAnyCompany } from '@/modules/access';
 import { approveSettings, ConfigValidationError, proposeSettings } from '@/modules/config';
 import { db } from '@/platform/db';
 
@@ -17,7 +17,7 @@ export async function proposeSettingsAction(_prev: ActionState, formData: FormDa
     const actor = await actionActor();
     // The role first, then the document: a person without the role gets the no-access message and
     // no field names (security check WEB-F09). The config module checks the company again.
-    authorize(actor, 'config.propose');
+    authorizeInAnyCompany(actor, 'config.propose');
     const raw = formData.get('content');
     let content: unknown;
     try {

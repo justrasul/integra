@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { authorize } from '@/modules/access/policy';
+import { authorize, authorizeInAnyCompany } from '@/modules/access/policy';
 import type { Actor } from '@/modules/access/types';
 import { appendAudit, canonicalize } from '@/modules/audit';
 import { type Db, type Executor, sql, type Tx, withActor } from '@/platform/db';
@@ -93,7 +93,7 @@ export async function proposeCalendar(
   note: string,
 ): Promise<CalendarVersion> {
   // Role gate before validation, as for settings (security check WEB-F09).
-  authorize(actor, 'config.propose');
+  authorizeInAnyCompany(actor, 'config.propose');
   const calendar = parseInput(calendarDocumentSchema, content);
   const text = parseInput(noteInput, note);
   return withActor(db, actorContext(actor), async (tx) => {
@@ -183,7 +183,8 @@ export async function approveCalendar(db: Db, actor: Actor, versionId: string): 
 
 /** Calendar versions, newest first, with their approvals. */
 export async function listCalendarVersions(db: Db, actor: Actor): Promise<CalendarVersion[]> {
-  authorize(actor, 'config.read');
+  // The calendar is holding-wide and in force for every company: any config.read role reads it.
+  authorizeInAnyCompany(actor, 'config.read');
   return withActor(db, actorContext(actor), async (tx) => {
     const r = await sql<VersionRow>`
       select v.id, v.version, v.note, v.created_by, v.created_at, v.content, a.approved_by, a.approved_at
@@ -200,7 +201,7 @@ export async function listCalendarVersions(db: Db, actor: Actor): Promise<Calend
  * answer as getEffectiveCalendar, in the person's own transaction.
  */
 export async function readEffectiveCalendar(db: Db, actor: Actor): Promise<EffectiveCalendar | null> {
-  authorize(actor, 'config.read');
+  authorizeInAnyCompany(actor, 'config.read');
   return withActor(db, actorContext(actor), (tx) => getEffectiveCalendar(tx));
 }
 

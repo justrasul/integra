@@ -4,7 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import { type NavItem, type NavKey, navItems } from '@/app/_lib/nav';
 import { requirePageActor } from '@/app/_lib/session';
 import { PageHeader } from '@/components/PageHeader';
-import { type Actor, can, getOwnConsents, isStaff } from '@/modules/access';
+import { type Actor, canInAnyCompany, getOwnConsents, isStaff } from '@/modules/access';
 import { db } from '@/platform/db';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
 async function StaffHome({ actor }: { actor: Actor }) {
   const t = await getTranslations('common.home');
   const tn = await getTranslations('nav');
-  const cards = navItems((action) => can(actor, action)).filter(
+  const cards = navItems((action) => canInAnyCompany(actor, action)).filter(
     (item): item is NavItem & { key: Exclude<NavKey, 'home'> } => item.key !== 'home',
   );
   return (

@@ -4,7 +4,9 @@ import {
   type RoleAction as Action,
   actingRole,
   authorize,
+  authorizeInAnyCompany,
   can,
+  canInAnyCompany,
   companyScope,
   effectiveRoles,
   ForbiddenError,
@@ -149,8 +151,9 @@ describe('policy matrix', () => {
 
   it('an actor without roles may do nothing', () => {
     for (const action of ACTIONS) {
-      expect(can(actor([]), action)).toBe(false);
+      expect(can(actor([]), action, {})).toBe(false);
       expect(can(actor([]), action, { companyId: A })).toBe(false);
+      expect(canInAnyCompany(actor([]), action)).toBe(false);
     }
   });
 
@@ -319,13 +322,21 @@ describe('acting role, levels and list scopes', () => {
     });
   });
 
-  it('actions without a company are judged on the role alone; a null company fails closed', () => {
+  it('a record without its company fails closed; the any-company check is explicit', () => {
     const office = actor([role('protocol_office', A)]);
-    expect(can(office, 'dictionary.write')).toBe(true);
-    expect(can(actor([role('curator', A)]), 'dictionary.write')).toBe(false);
-    // Holding-wide records are passed with the holding's id; null is never allowed.
+    // Leaving the company out is never "any company" (review of slice 1.1): undefined and null fail.
+    expect(can(office, 'dictionary.write', {})).toBe(false);
+    expect(can(office, 'dictionary.write', { companyId: undefined })).toBe(false);
     expect(can(office, 'dictionary.write', { companyId: null })).toBe(false);
     expect(can(actor([role('protocol_office', H)]), 'dictionary.write', { companyId: null })).toBe(false);
+    // Holding-wide records are passed with the holding's id.
     expect(can(actor([role('protocol_office', H)]), 'dictionary.write', { companyId: H })).toBe(true);
+    // Before a record is known, the caller asks for the upper bound by name.
+    expect(canInAnyCompany(office, 'dictionary.write')).toBe(true);
+    expect(canInAnyCompany(actor([role('curator', A)]), 'dictionary.write')).toBe(false);
+    expect(() => authorizeInAnyCompany(office, 'dictionary.write')).not.toThrow();
+    expect(() => authorizeInAnyCompany(actor([role('curator', A)]), 'dictionary.write')).toThrow(
+      ForbiddenError,
+    );
   });
 });

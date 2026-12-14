@@ -306,6 +306,10 @@ describe('listing and revoking', () => {
       label: 'Mine',
       useCount: 0,
     });
+    // Asking for one company does not widen an owner-only role: still only the curator's own codes.
+    const curatorInA = (await listAccessCodes(t.app, curator, { companyId: companyA })).map((c) => c.id);
+    expect(curatorInA).toContain(mine);
+    expect(curatorInA).not.toContain(theirs);
 
     expect(await listAccessCodes(t.app, curatorB)).toEqual([]);
     await expect(listAccessCodes(t.app, curatorB, { companyId: companyA })).rejects.toBeInstanceOf(

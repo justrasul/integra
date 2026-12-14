@@ -10,7 +10,7 @@ import { isRoleCode } from '@/app/_lib/roles';
 import { requirePageActor } from '@/app/_lib/session';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
-import { type Actor, can } from '@/modules/access';
+import { type Actor, can, canInAnyCompany } from '@/modules/access';
 import { type AuditEntrySummary, listEntries, shortCode } from '@/modules/audit';
 import { dictionaries } from '@/modules/config';
 import { isMessageKey, loadMessages, t as translate } from '@/modules/i18n';
@@ -19,7 +19,7 @@ import { isUuid } from '@/platform/ids';
 import { PrintButton } from './PrintButton';
 import { VerifyPanel } from './VerifyPanel';
 
-const allowed = (actor: Actor) => can(actor, 'audit.read');
+const allowed = (actor: Actor) => canInAnyCompany(actor, 'audit.read');
 
 export async function generateMetadata(): Promise<Metadata> {
   return guardedTitle(allowed, async () => (await getTranslations('audit'))('title'));

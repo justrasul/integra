@@ -10,7 +10,7 @@ import { requestFormat } from '@/app/_lib/request-format';
 import { requirePageActor } from '@/app/_lib/session';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
-import { type Actor, can } from '@/modules/access';
+import { type Actor, canInAnyCompany } from '@/modules/access';
 import { type DictionaryEntry, type DurationUnit, dictionaries, isDictionaryKind } from '@/modules/config';
 import { loadMessages } from '@/modules/i18n';
 import { db } from '@/platform/db';
@@ -22,7 +22,7 @@ import { EntryEditor } from './EntryEditor';
 
 type Params = Promise<{ kind: string; id: string }>;
 
-const allowed = (actor: Actor) => can(actor, 'dictionary.read');
+const allowed = (actor: Actor) => canInAnyCompany(actor, 'dictionary.read');
 
 export async function generateMetadata(): Promise<Metadata> {
   return guardedTitle(allowed, async () => (await getTranslations('office'))('title'));
@@ -58,7 +58,8 @@ export default async function DictionaryEntryPage({ params }: { params: Params }
     dictionaries.listRevisions(db(), actor, kind, id),
     loadLookups(actor, fmt.locale, kind === 'sla'),
   ]);
-  const canWrite = can(actor, writePermission(kind));
+  // A courtesy for the form; the server decides on the entry's company when it is saved.
+  const canWrite = canInAnyCompany(actor, writePermission(kind));
   const title = 'name' in entry ? localizedName(entry.name, fmt.locale) : lookups.stageName(entry.stageId);
 
   return (

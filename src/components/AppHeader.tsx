@@ -1,6 +1,6 @@
 import { getTranslations } from 'next-intl/server';
 import { navItems } from '@/app/_lib/nav';
-import { type Actor, can } from '@/modules/access';
+import { type Actor, canInAnyCompany } from '@/modules/access';
 import { CoBrandLockup } from './CoBrandLockup';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { LocaleNotice } from './LocaleNotice';
@@ -16,7 +16,7 @@ import { UserMenu } from './UserMenu';
 export async function AppHeader({ actor, showNav = true }: { actor: Actor; showNav?: boolean }) {
   const t = await getTranslations('nav');
   const items = showNav
-    ? navItems((action) => can(actor, action)).map((item) => ({ ...item, label: t(item.key) }))
+    ? navItems((action) => canInAnyCompany(actor, action)).map((item) => ({ ...item, label: t(item.key) }))
     : [];
   return (
     <header className="bg-ink-900 text-on-ink print:hidden">

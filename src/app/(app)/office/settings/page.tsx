@@ -8,7 +8,7 @@ import { requestFormat } from '@/app/_lib/request-format';
 import { requirePageActor } from '@/app/_lib/session';
 import { Forbidden } from '@/components/Forbidden';
 import { PageHeader } from '@/components/PageHeader';
-import { type Actor, can } from '@/modules/access';
+import { type Actor, canInAnyCompany } from '@/modules/access';
 import {
   AI_TASK_CODES,
   type AiSwitches,
@@ -36,7 +36,7 @@ import { db } from '@/platform/db';
 import { ApproveButton } from './ApproveButton';
 import { ProposeForm } from './ProposeForm';
 
-const allowed = (actor: Actor) => can(actor, 'config.read');
+const allowed = (actor: Actor) => canInAnyCompany(actor, 'config.read');
 
 export async function generateMetadata(): Promise<Metadata> {
   return guardedTitle(allowed, async () => (await getTranslations('settings'))('title'));
@@ -450,8 +450,8 @@ export default async function SettingsPage() {
   ]);
   const upgraded = effective.stored.schemaVersion === 1;
   const draft = effective.status === 'draft';
-  const mayPropose = can(actor, 'config.propose');
-  const mayApprove = can(actor, 'config.approve');
+  const mayPropose = canInAnyCompany(actor, 'config.propose');
+  const mayApprove = canInAnyCompany(actor, 'config.approve');
   const newestApproved = Math.max(
     0,
     ...versions.filter((v) => v.status === 'approved').map((v) => v.version),
