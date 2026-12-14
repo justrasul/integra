@@ -1041,3 +1041,40 @@ all four jobs green, 32 end-to-end tests passed, none skipped.
   only Arabic-Indic digits is refused, and whether that is ever wrong is not known yet.
 - `tema.actor_visible_user_ids()` on a holding of pilot size: it builds one array per statement from the
   actor's memberships; no large membership table exists here.
+
+## Slice 1.5, part A — database and domain (2026-12-14)
+
+The plan marks two things of slice 1.5 *to check*: whether an axe setup exists for the end-to-end tests, and
+the `EXPLAIN` check of the (`company_id`, `stage_id`, `state`) index at seed scale. Neither is an external
+fact about a vendor; both were checked here. The PostgreSQL behaviour the `EXPLAIN` test relies on was read in
+the documentation on the date above.
+
+### Checked here (build container, PostgreSQL 18.7, Node.js v26.15.0, vitest 5.1.2)
+
+| Fact | How it was checked | Result |
+|---|---|---|
+| An axe setup exists | `axe` searched in `package.json`, `pnpm-lock.yaml` and `e2e/` | None. `@axe-core/playwright` would be a new package: it needs a `docs/DEPENDENCIES.md` rule-6 record and approval first (§F.0), so slice 1.5 adds none; `e2e/today.spec.ts` (part B) checks layout and tap-through without axe unless that is approved |
+| The index on (`company_id`, `stage_id`, `state`) exists | `\d tema.topics` | `topics_company_idx`, created by `20261214170000_topics`; slice 1.5 adds no index migration |
+| The dashboard functions can scan `tema.topics` through that index | `auto_explain` loaded in a superuser session that then `SET ROLE tema_app`, with `log_min_duration = 0`, `log_nested_statements = on` and `client_min_messages = log`, the actor bound; `tema.dashboard_funnel` and `tema.dashboard_overdue` called on the seeded demo database (12 topics) | With default planner settings: `Seq Scan on topics t`, the cheaper plan for 12 rows. With `enable_seqscan = off`: `Index Scan using topics_company_idx on topics t` in both functions. `tests/dashboard.test.ts` asserts the second on its fixture. So the test proves that the query shape can use the index, not that the planner picks it at seed scale; at pilot volume the plans need a look with real row counts |
+| An `sla` dictionary exists | `\d tema.slas`; `src/modules/config/dictionary-kinds.ts` | `tema.slas` since `20261212100000_foundation` (stage, company or holding-wide, duration value and unit, escalate-to role), edited as dictionary kind `sla`; the demo seed holds six draft rows. Corrects the slice 1.4 note "No SLA dictionary exists" (plan, slice 1.4 part A2 notes) |
+| Overdue rules count working days, holidays and transferred working days in the configured time zone | `tests/overdue.test.ts`: a fictional calendar (weekend Saturday and Sunday, days off 15 and 16 January 2031, Saturday 18 January 2031 worked) in `Etc/GMT-5`, fixed instants | Friday plus one working day is due on Monday at the same local time; from Tuesday 14 January, one working day skips the two days off and is due on Friday 17 January, and from that Friday it is due on the worked Saturday; a clock started at 19:30 UTC on a Thursday (00:30 on Friday in UTC+5) is due on Monday 00:30 local, where UTC counting would give Friday; minutes and calendar days run through days off; without a calendar a working-day rule is skipped and reported (`calendarMissing`) |
+| One read event per load, none per row; a failed read event returns nothing | `tests/dashboard.test.ts`: `loadToday` and `listRegistry` with several rows, events counted; then a test trigger refusing `audit.read_events` | One `dashboard.viewed` (`today:subtree`) or `registry.viewed` (`list:subtree`) per load; with the trigger, the loader raises and returns no rows |
+| A meeting mark commits only with its log entry | `expectAuditSameTx` for `markMeeting`; a raw insert without the entry | The mark and its entry are written together or not at all; the raw insert fails at commit with `TJ001` |
+
+### Sources (read 2026-12-14)
+
+- [auto_explain](https://www.postgresql.org/docs/18/auto-explain.html): "You can load it into an individual
+  session: LOAD 'auto_explain'; (You must be superuser to do that.)" `auto_explain.log_nested_statements`
+  "causes nested statements (statements executed inside a function) to be considered for logging. When it is
+  off, only top-level query plans are logged." The test's admin session is the superuser of the test cluster.
+- [Query Planning, `enable_seqscan`](https://www.postgresql.org/docs/18/runtime-config-query.html): "It is
+  impossible to suppress sequential scans entirely, but turning this variable off discourages the planner from
+  using one if there are other methods available."
+
+### Not verified
+
+- That the CI image (`postgres:18.7-trixie`) ships `auto_explain`: the module is in this container's
+  PostgreSQL 18.7 build (`/usr/lib/postgresql/18/lib/auto_explain.so`); the CI run of the slice's commit is the
+  check.
+- Query plans at pilot volume (see the third row).
+- The screens, the seed for every overdue state and `e2e/today.spec.ts`: slice 1.5, part B.
