@@ -199,6 +199,48 @@ the hash formula, every stored row and the independent verifier are unchanged.
   `20261213110000` and `20261213150000`; who that person is waits for the owner (OWNER_DECISIONS §L
   item 35).
 
+**Amendment (Stage 1, slice 1.4): the conflict-step read and the topic's log extract** (2026-12-14; plan
+§B.4, §C.2, §F.0.1, §F.0.2 and slice 1.4 "Audit conventions"; `20261214231000_routing.sql`,
+`20261214231100_decisions.sql`, `20261214231200_topic_extract.sql`). The ten body keys, the hash formula,
+every stored row and the independent verifier are unchanged.
+
+- *The conflict-step read is logged by the database* (point 7): `tema.conflict_parties(topic, request)`
+  shows a decider the author and the sponsor only after it has inserted its read event in the caller's
+  transaction (subject type `topic`, scope `conflict_parties:company` or `:subtree`, registry label
+  `topic.parties_viewed`). One event per call; if the event cannot be written, nothing is returned. The
+  application records no second event for it.
+- *The log-extract rule*: `audit.topic_extract(topic, request)` serves whoever sees the topic (its author,
+  or a staff reader of §B.4). It returns the entries whose `after` names the topic or its submission, found
+  through the two indexes of slice 1.3, on every chain that carries them: the submission company's chain
+  and each company chain the topic has belonged to. `actor_id` is returned only to a holder of
+  `topic.read_log` for the topic (auditor, protocol office, top executive, at the topic's company or a
+  parent, level allowed); everyone else gets the role code with `actor_id` null and the `curator_id` keys
+  of `before` and `after` nulled, so the author never learns who decided and a curator never learns who
+  wrote the topic. Consent and rights-request entries appear only where the actor is the protocol office
+  or the auditor, the rule of `entries_app_read_rights`. Each entry carries the status of its chain from
+  the last `audit.chain_verified` run that covered it (`verified`, `failed`, `not_verified`); a run's body
+  names kinds and counts, not chains, so a failed full run marks every chain failed. The read event
+  (scope `log:company`, `:subtree` or `:own`, label `audit.log_viewed`) is written first, in the caller's
+  transaction; no event, no entries.
+- *The worker's second action*: `audit.writer_actions` registers `routing.proposed` (version 1, subject type
+  `topic`) for `tema_worker`; the routing-proposal job records it as the system with codes only.
+- *An additive index*: `audit_entries_chain_verified_idx` on `audit.entries (company_id, id)` where the
+  action is `audit.chain_verified`, so the last run per chain is found without scanning the chain. No row,
+  hash or body key changes; built in the migration's transaction for the reason of slice 1.3.
+- Not enforced by the database (the DL-F05 class): that routing, each decision, escalation, resubmission,
+  conflict declaration and canonical text writes its decision-lane entry (`topic.routed`, `topic.rerouted`,
+  `topic.taken`, `topic.returned`, `topic.rejected`, `topic.escalated`, `topic.escalation_resolved`,
+  `topic.resubmitted`, `conflict.declared`, `content.canonical_written`). The topic functions write the
+  rows; the domain module of slice 1.4, part A2 appends the entries in the same transaction.
+- Procedure (skill `audit-log`), 2026-12-14: a scratch database was built at the migrations before
+  `20261214231000` and seeded (170 entries, 6 chains), a checkpoint was taken with the file-system witness,
+  then `20261214231000` to `20261214231200` were applied, and `pnpm audit:verify --witness-dir` reported
+  VERIFIED (6 chains, 171 entries, 1 checkpoint, 1 witness file). `tests/audit-writer-rules.test.ts`
+  applies every later migration after its own witnessed checkpoint and stays green. **The second reviewer
+  the skill asks for has not reviewed `20261214231000` (a row of `audit.writer_actions`) or `20261214231200`
+  (an index on `audit.entries`)**, the two of the three that touch the audit schema, as for the three before
+  them (OWNER_DECISIONS §L item 35).
+
 ## Consequences
 
 - The promise we make to the owner and auditors is precise: *nobody can change history without it

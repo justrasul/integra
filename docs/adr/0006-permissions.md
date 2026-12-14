@@ -74,6 +74,45 @@ Built in slice 1.1 on 2026-12-13 and made to fail closed by its review on 2026-1
   (`20261213180000_worker_reference_columns.sql`); settings are read in SQL only through the accessors of
   `20261213120000_settings_accessors.sql`, which take the AI switches from approved holding-wide versions only.
 
+## Amendment (Stage 1, slice 1.4, 2026-12-14)
+
+Built in slice 1.4, part A1 (`docs/plans/stage-1.md` §B.4, §C.1, §C.2; migrations `20261214231000_routing`,
+`20261214231100_decisions`, `20261214231200_topic_extract`). Points 3 and 4 of the decision now cover topics.
+
+- **Topic actions and relations.** `RELATIONS` gains `topic.read`, `attachment.read`,
+  `topic.read_author_identity`, `topic.read_parties_for_conflict`, `topic.read_log`, `topic.route`,
+  `topic.write_canonical`, `topic.declare_conflict`, `topic.decide`, `topic.escalate` and `topic.resubmit`,
+  with the predicate `returnedOnly` and the resource attribute `state`. A curator acts on a routed topic of
+  their line or one they are the assigned curator of; a department member reads a routed topic of their line
+  and department; a top executive decides only on an escalated topic; every staff relation needs
+  `levelAllowed`.
+- **One predicate, two encodings.** `tema.actor_topic_grants(topic, action)` is the SQL twin of those
+  relations, and `tema.topic_visible_to_actor(topic)` (the author, or any grant of `topic.read`) is the
+  predicate of `topics_app_read` and so of every child policy that reads `tema.topics`.
+  `tests/access-rls-parity.test.ts` compares `can()` with `tema.topic_rights` and with what row-level
+  security returns, case by case.
+- **Relational rules in the database (point 4).** `tema.decisions_guard` refuses a decision without the
+  decider's own declaration of the same revision, by anyone who ever declared a conflict on the topic, or by
+  the topic's author. The two-key rule waits for its slice.
+- **When, not only who.** The relations say who may decide; the state machine says when.
+  `tema.topic_decision_open(topic, role)` lets the conflict step (`tema.conflict_declarations` and
+  `tema.conflict_parties`) happen only while the state machine leaves the actor a decision in the topic's
+  position. The TypeScript relations stay position-free; the domain checks the position with
+  `transitionTarget` before it offers the step.
+- **The author's identity (working default, owner question §L item 6 of the plan).** Curators, department
+  members and top executives see the author as a role and a company (`tema.topic_author_ref`, role code
+  and company ID only). At the conflict-declaration step the decider sees the author and the sponsor who
+  issued the author's access code, with their companies, through `tema.conflict_parties`, which needs
+  `topic.read_parties_for_conflict` and an open decision and writes its read event before it returns
+  anything. The protocol office and the auditor see the identity through `topic.read_author_identity`, also
+  logged. The author never sees who decided: decisions reach them through `tema.author_topic_decisions`,
+  with the decider's role code only. Limit: `tema_app` can still read `tema.topics.author_id` of a visible
+  topic, so hiding the identity from a curator's screen is the server's job (DL-F05 class,
+  `docs/security/stage-0-check.md`); the database guarantees only that the conflict-step read is logged.
+- **Dated deviations from §C.2** (recorded in the plan's slice 1.4 notes): the assigned curator always reads
+  the topic; `topic.route` and `topic.write_canonical` need `levelAllowed`; the decider may not be the topic's
+  author; the conflict step needs an open decision.
+
 ## Consequences
 
 - Permission logic is in one place and fully covered by tests that read like the access matrix.

@@ -162,6 +162,27 @@ stateDiagram-v2
 `stage` is the position on the main line; `state` (active / returned / frozen / rejected / closed) and
 escalation records are overlays. This keeps funnel conversion and time-in-stage statistics correct.
 
+**As built in slice 1.4 (2026-12-14).** The human part of the line runs on the state machine of
+`tema.topic_transition_allowed` (the same table as `src/modules/pipeline/state-machine.ts`); stages are the
+system codes of §7, states `active`, `returned` and `rejected`, and the escalation overlay is
+`tema.topics.open_escalation_id`.
+
+| Transition | From | To | Who | Writes |
+|---|---|---|---|---|
+| `route` | `scored`, active, not escalated | `with_curator` | protocol office | `tema.routing_events` row; sets `routed_at`, company, line, department, curator |
+| `reroute` | `with_curator`, active, not escalated | `with_curator` | protocol office | the same, to another company, line or curator |
+| `take` | `with_curator` (curator); `with_curator` or `department_review` while escalated (top executive) | `department_review` | curator, or top executive on an escalated topic | `tema.decisions` row; the top executive's take also closes the escalation |
+| `rework` | `with_curator` or `department_review`, active | same stage, state `returned` | curator, or top executive while escalated | decision with its comment |
+| `reject` | as `rework` | same stage, state `rejected` | as `rework` | decision with a dictionary reason and its comment |
+| `escalate` | `with_curator` or `department_review`, active, not escalated | same stage, escalation open | curator | decision and `tema.escalations` row |
+| `resubmit` | state `returned` | same stage, active, same curator | author | the next card version |
+| `resubmit_reroute` | state `returned` | `scored`, active, back in the routing queue | author, when the card's proposed company changed | the next card version; company, line, department, curator and `routed_at` cleared |
+
+Every transition is one topic revision and one `tema.stage_transitions` row, written by a `SECURITY DEFINER`
+function (`tema.route_topic`, `tema.decide_topic`, `tema.resubmit_topic`); the application has no update
+grant on `tema.topics`. Frozen, the department review outcome, the two-key decision and the later stages
+arrive with their slices.
+
 ## 5. Invariants enforced in the database, not only in code
 
 1. `AuditLog` accepts inserts only; update, delete and truncate are denied to the application role.
@@ -173,17 +194,18 @@ escalation records are overlays. This keeps funnel conversion and time-in-stage 
 7. Every row readable by the application is filtered by company scope (row-level security as a backstop).
 8. `Score.total` equals the weighted sum of its criteria under `weights_version` (checked on insert).
 
-Stage 0 enforces items 1 and 7; the others arrive with their tables. The full list of what the database
-enforces today is in §7, "Database invariants enforced in Stage 0".
+Stage 0 enforces items 1 and 7; slice 1.4 adds items 3 and 6 (`tema.decisions_guard`); the others arrive with
+their tables. The full list of what the database enforces today is in §7, "Database invariants enforced in
+Stage 0, slices 1.1, 1.2, 1.3 and 1.4".
 
 ## 6. Open modelling questions
 
 - Can one topic belong to several companies (a joint project)? Draft: one owning company plus linked companies.
-- Is the author of an employee-submitted topic visible to the curator, or can submissions be anonymous inside the holding? Draft: always visible.
+- Is the author of an employee-submitted topic visible to the curator, or can submissions be anonymous inside the holding? ~~Draft: always visible.~~ Amended 2026-12-14 (slice 1.4; owner question, Stage 1 plan §L item 6): the working default is §B.4 of the plan. On the topic view, curators, department members and top executives see the author as a role and a company (`tema.topic_author_ref`). At the conflict-declaration step the decider sees the author and the sponsor who issued the author's access code, with their companies, as a logged read (`tema.conflict_parties`, permission `topic.read_parties_for_conflict`). The protocol office and the auditor see the identity through `topic.read_author_identity`, also logged. The database does not hide `tema.topics.author_id` from the application role; the server never sends it to a screen outside these paths (§7, invariant 26).
 - Retention: how long are audio, files and personal data of rejected topics kept? Needs legal input.
 - Reporting currency for cross-company analytics (KZT or USD)? Draft: KZT with USD toggle.
 
-## 7. Physical schema (as migrated: Stage 0, slices 1.1, 1.2 and 1.3)
+## 7. Physical schema (as migrated: Stage 0, slices 1.1, 1.2, 1.3 and 1.4)
 
 Source of truth: `db/migrations/` (dbmate, forward-only; a down section fails on purpose). This section
 is checked against the migrated database by `tests/data-model-doc.test.ts`: every table in the `tema`
@@ -247,6 +269,9 @@ start without their URLs. The migrations that build the schema, in order:
 | `20261214210000_intake_step_guards` | Review of slice 1.3: `tema.author_consent_live(user)`; `submissions_forward_only` (confirmed only from `awaiting_confirmation`, `TS005`; every forward move needs the author's live consent, `TS003`), `content_segments_insert` (live consent, `TS003`; one answer segment per unanswered question, `TS011`) and `card_drafts_insert` (live consent, `TS003`) replaced. No table, column, policy or grant changes |
 | `20261214220000_topic_registration_guards` | Review of slice 1.3: `topics_register` also checks the author's live consent (`TT019`), that the submission has text (`TT022`) and that the topic's language is the latest draft's (`TT021`); `topic_card_versions_insert` allows one version per topic, from the latest draft with exactly its structured fields (`TT018`, `TT016` wider); `content_texts_guard` writes card texts only in the registering transaction and equal to the draft (`TX007`); trigger `topics_no_ai_assessment` refuses assessment mode `ai` until scoring exists (`TT023`) |
 | `20261214230000_dsr_reply_guards` | Review of slice 1.3: policy `content_texts_app_read` hides an unsent reply from the requester; constraint trigger `content_texts_reply_sent` (deferred): a reply commits only with its request closed and naming it (`TX008`); `tema.own_refusal_reason_names(ids)` |
+| `20261214231000_routing` | Slice 1.4: `tema.business_lines.keywords_i18n` (`tema.is_i18n_keywords`; `dictionary_revisions_match_row` compares the whole row, so a revision carries the keywords with no trigger change); `tema.routing_proposals` (`TR008`) and `tema.routing_events` (`TR009`) with their triggers and policies; `tema.routing_curator_ok`, `tema.routing_candidates` (`TR010`), `tema.is_routing_code_value`, `tema.is_routing_explanation`; `routing.proposed` registered for `tema_worker` in `audit.writer_actions` |
+| `20261214231100_decisions` | Slice 1.4: `tema.conflict_declarations`, `tema.decisions`, `tema.escalations`, `tema.escalation_resolutions` with their guards (`TK001`–`TK011`) and policies; `tema.topics.open_escalation_id`; the foreign key of `tema.stage_transitions.decision_id`; who sees and moves a topic (`tema.actor_topic_grants`, `tema.topic_visible_to_actor`, `tema.topic_rights`, `tema.topic_decision_open`), `topics_app_read` on `tema.topic_visible_to_actor`; the topic functions `tema.route_topic` (`TR001`–`TR007`), `tema.decide_topic` and `tema.resubmit_topic` (`TT024`–`TT028`); the reads `tema.author_topic_decisions` (`TL003`), `tema.topic_author_ref` (`TL002`) and `tema.conflict_parties` (`TL001`); `tema.content_texts` owner types `decision` and `conflict_note` and human canonical English rows (`TX009`–`TX011`), CHECK `content_texts_originals_only` dropped; resubmission replaces the one-version rule (`TT018`) and widens `TS007`, `TT016`, `TT021` and `TX007` |
+| `20261214231200_topic_extract` | Slice 1.4: `audit.topic_extract` (`TL002`) and the partial index `audit_entries_chain_verified_idx` on `audit.entries` (additive: no row, body or hash changes) |
 
 **Row-level security is enabled, not forced**, on every table below. Forcing would also bind the table
 owner; it is not needed because the owner role is used only by migrations, and the `SECURITY DEFINER`
@@ -268,12 +293,17 @@ In `tema.submissions` only `state` (forward only) and `proposed_company_id` chan
 `tema.clarifying_questions` only the answer, once, and in `tema.topics` every change is the next revision
 with its stage transition. None of these can be truncated, and none of their rows is deleted.
 
+Since slice 1.4, `tema.routing_proposals`, `tema.routing_events`, `tema.conflict_declarations`,
+`tema.decisions`, `tema.escalations` and `tema.escalation_resolutions` are insert-only in the same way, and a
+topic moves along the line only through the `SECURITY DEFINER` topic functions (`tema.route_topic`,
+`tema.decide_topic`, `tema.resubmit_topic`); `tema_app` still has no update grant on `tema.topics`.
+
 ### Tables
 
 | Table | Logical entity | Notes |
 |---|---|---|
 | `tema.companies` | Company | Holding tree via `parent_id`; `revision` raised on every change; never deleted (deactivated) |
-| `tema.business_lines` | BusinessLine | Per company; same revision and no-delete rules |
+| `tema.business_lines` | BusinessLine | Per company; same revision and no-delete rules. Since slice 1.4 `keywords_i18n`: routing keywords per locale (`{"en": [...], "ru": [...]}`, at most 200 one-line keywords per locale, `tema.is_i18n_keywords`), dictionary data carried in every revision row |
 | `tema.departments` | Department | Per company; same revision and no-delete rules |
 | `tema.roles` | Role | Fixed codes; `code` is the key (no UUID) |
 | `tema.users` | User | Also the authentication library's user row (`email`, `email_verified`, `image`, `two_factor_enabled`); `sponsor_id` = issuer of the access code that created the account; staff see only users who hold a membership in their scope |
@@ -307,10 +337,16 @@ with its stage transition. None of these can be truncated, and none of their row
 | `tema.card_drafts` | — | Slice 1.3. Insert-only revisions of the card before confirmation: `revision` (the next one only, `TS009`), `origin` (`rules`, `author`; `ai` needs `tema.llm_calls` and is refused until slice 1.6), `fields` (`tema.is_card_fields`, the same rules as `cardFieldsSchema`), `field_sources` (field → segments of the same submission, `TS008`; a rules draft names the paragraphs or the answer a field came from, an author's edit keeps the sources of the fields it left unchanged), `readback` (which of amount, currency, company and counterparty the author confirmed), `language` with `language_source` (`detected`: the detector's proposal, untouched; `author`: the author chose it; both null when no offered content locale fits, and then the submission cannot be confirmed), `llm_call_id` (no foreign key until 1.6), `created_by` (the author of an `author` draft, set by the database) |
 | `tema.clarifying_questions` | Clarification | Slice 1.3. `ordinal` (set by the database), `field`, `question_key` (a catalog key `intake.clarify.<field>`, never model text), `chosen_by` (`rules`, `ai`), `asked_at`, and the answer, once: `answer_segment_id` (a `clarification` segment of the same submission naming this question, `TS008`) with `answered_at` (`TS011` for a second answer or any other change). One question per field. The insert trigger takes the submission's row lock and refuses a question past `intake.maxClarifyingQuestions` of the settings in force for the submission company (`TS010`); a missing key, a stored v1 row without it, or no settings mean zero questions |
 | `tema.topic_counters` | — | Slice 1.3. One topic-number counter per calendar year (`year`, `last_value`); written only by `tema.next_topic_number` inside the registering transaction. No role but the owner has a grant |
-| `tema.topics` | Topic | Slice 1.3. The current state of a registered proposal: `public_id` (`T-YYYY-NNNNNN`, CHECK `^T-[0-9]{4}-[0-9]{6,}$`, unique), `submission_id` (unique), `author_id`, `author_company_id`, `company_id` (until routed: the proposed company or the holding, the queue's "unassigned" group), `business_line_id`, `department_id`, `curator_id`, `stage_id`, `state` (`active`, `returned`, `rejected`), `confidentiality`, `assessment_mode` (`pending`, `ai`, `not_ai_assessed`, never pending again, `TT007`) with `assessment_reason` (exactly for `not_ai_assessed`), `original_language`, `language_source`, `card_version_id` (deferred foreign key to a card version of this topic), `revision`, `routed_at`, `deadline_at`, `created_at`, `updated_at`. Registration sets everything but the language and the card version (`topics_register`); every later change is the next revision (`TT006`) and needs its stage transition at commit (`TT008`). Never deleted |
-| `tema.topic_card_versions` | Topic (card) | Slice 1.3. Insert-only confirmed card versions: `version` (set by the database), `card_draft_id` (a draft of the topic's submission, `TT016`), `fields` (structured fields only: amount, currency, proposed company, date, level; CHECK refuses the free-text fields, which live in `tema.content_texts`), `created_by` (the topic's author, `TT015`) |
-| `tema.stage_transitions` | StageTransition | Slice 1.3. Insert-only, one row per topic revision: `action` (`register`, `assess`, `reassess`, `route`, `reroute`, `take`, `rework`, `reject`, `escalate`, `resubmit`, `resubmit_reroute`), `from_stage_id`, `from_state` and `escalation_open` (derived from the previous transition, `TT009`), `to_stage_id` and `to_state` (derived from `tema.topic_transition_allowed`, `TT010`), `actor_id`, `actor_role` (the system has no person; an author transition is the author's own and a staff one needs the role for the topic's company, `TT011`), `decision_id` (foreign key in slice 1.4). The revision is the topic's current one (`TT012`), and the topic row shows the result (`TT013`); `assess` ends the pending assessment (`TT014`) |
-| `tema.content_texts` | Translation (and the free text of cards and replies) | Slice 1.3. Insert-only: `owner_type` (`card`, `dsr_response`; `decision` and `conflict_note` refused until slice 1.4, `TX002`; `segment` never an original, `TX001`), `owner_id`, `field`, `locale`, `text`, `source_sha256` (of the original; for an original, of its own text, computed by the database), `engine` (`original`; `human`, and `machine` and `sample` from slice 1.6, `TX002`), `engine_detail`, `is_original`, `is_canonical`, `llm_call_id`, `created_by`. One original per owner and field. A card text is written by the topic's author in the topic's original language (`TX004`, `TX005`); a reply by the protocol office in the request's scope while the request is open, never by the requester (`TX004`, `TX006`). CHECK `content_texts_originals_only` holds until the slices that add canonical and machine rows (1.4, 1.6, 1.14) drop it |
+| `tema.topics` | Topic | Slice 1.3. The current state of a registered proposal: `public_id` (`T-YYYY-NNNNNN`, CHECK `^T-[0-9]{4}-[0-9]{6,}$`, unique), `submission_id` (unique), `author_id`, `author_company_id`, `company_id` (until routed: the proposed company or the holding, the queue's "unassigned" group), `business_line_id`, `department_id`, `curator_id`, `stage_id`, `state` (`active`, `returned`, `rejected`), `confidentiality`, `assessment_mode` (`pending`, `ai`, `not_ai_assessed`, never pending again, `TT007`) with `assessment_reason` (exactly for `not_ai_assessed`), `original_language`, `language_source`, `card_version_id` (deferred foreign key to a card version of this topic), `revision`, `routed_at`, `deadline_at`, `created_at`, `updated_at`. Registration sets everything but the language and the card version (`topics_register`); every later change is the next revision (`TT006`) and needs its stage transition at commit (`TT008`). Never deleted. Since slice 1.4: `open_escalation_id` (foreign key to an escalation of this topic, `topics_open_escalation_of_topic`), kept in step with the last transition (`TT026` at commit); routing, decisions and resubmission change the row only through the topic functions; a resubmission points `card_version_id` at the new version |
+| `tema.topic_card_versions` | Topic (card) | Slice 1.3. Insert-only confirmed card versions: `version` (set by the database), `card_draft_id` (a draft of the topic's submission, `TT016`), `fields` (structured fields only: amount, currency, proposed company, date, level; CHECK refuses the free-text fields, which live in `tema.content_texts`), `created_by` (the topic's author, `TT015`). Since slice 1.4 a later version is written on resubmission: while the topic is returned, from a newer author draft in the topic's language, one per transaction (`TT016`, `TT018`, `TT021`), and at commit it must be the topic's card version with its resubmission transition (`TT024`) |
+| `tema.stage_transitions` | StageTransition | Slice 1.3. Insert-only, one row per topic revision: `action` (`register`, `assess`, `reassess`, `route`, `reroute`, `take`, `rework`, `reject`, `escalate`, `resubmit`, `resubmit_reroute`), `from_stage_id`, `from_state` and `escalation_open` (derived from the previous transition, `TT009`), `to_stage_id` and `to_state` (derived from `tema.topic_transition_allowed`, `TT010`), `actor_id`, `actor_role` (the system has no person; an author transition is the author's own and a staff one needs the role for the topic's company, `TT011`), `decision_id` (since slice 1.4 a foreign key to `tema.decisions`, set exactly for `take`, `rework`, `reject` and `escalate`, CHECK `stage_transitions_decision_only_for_decisions`). Since slice 1.4 a decision transition names its decision, a route or reroute has the routing event of its revision, a resubmission has the new card version, and the resubmission's action follows the company change (`TT028`). The revision is the topic's current one (`TT012`), and the topic row shows the result (`TT013`); `assess` ends the pending assessment (`TT014`) |
+| `tema.content_texts` | Translation (and the free text of cards and replies) | Slice 1.3. Insert-only: `owner_type` (`card`, `dsr_response`, and since slice 1.4 `decision` with field `comment` and `conflict_note` with field `body`; `segment` never an original, `TX001`), `owner_id`, `field`, `locale`, `text`, `source_sha256` (of the original; for an original, of its own text, computed by the database), `engine` (`original`; `human`, and `machine` and `sample` from slice 1.6, `TX002`), `engine_detail`, `is_original`, `is_canonical`, `llm_call_id`, `created_by`. One original per owner and field. A card text is written by the topic's author in the topic's original language (`TX004`, `TX005`); a reply by the protocol office in the request's scope while the request is open, never by the requester (`TX004`, `TX006`). Since slice 1.4 CHECK `content_texts_originals_only` is dropped and an original is never canonical (`content_texts_canonical_not_original`). A canonical row is a person's English title or summary of a card whose original is not English: `engine` `human`, `is_canonical`, written by the protocol office that may route the topic or by the author (`TX004` for anyone else), with the original's `source_sha256` (`TX009`). A decision comment or a conflict note is its writer's original, written before its decision or declaration (`TX010`) and named by it at commit (`TX011`). Machine and sample rows wait for slice 1.6 |
+| `tema.routing_proposals` | — (routing proposal) | Slice 1.4. Insert-only, written by the worker as the system: `topic_id`, `topic_revision` (the topic's current one), `proposed_company_id`, `proposed_business_line_id` and `proposed_department_id` (composite foreign keys: of the proposed company), `proposed_curator_id`, `settings_version_id`, `explanation` (matched rule IDs and other codes, never user text: `tema.is_routing_explanation`). The guard refuses another revision, an inactive company, line or department, and a curator who is not a routing candidate of the company and line at the topic's level (`tema.routing_curator_ok`; `TR008`) |
+| `tema.routing_events` | — (routing decision) | Slice 1.4. Insert-only, one per `route` or `reroute` transition (`UNIQUE (topic_id, topic_revision)`): `proposal_id` (a proposal of the same topic, or null), `company_id`, `business_line_id`, `department_id` (composite foreign keys), `curator_id`, `decided_by` (the actor), `followed_proposal` (computed by the guard: the event names the proposal's company, line, department and curator). Written only by `tema.route_topic`; the topic row must show the event (`TR009`) |
+| `tema.conflict_declarations` | ConflictDeclaration | Slice 1.4. Insert-only, bound to the topic revision: `topic_id`, `topic_revision` (the current one, `TK008`), `user_id` (the actor, `TK001`), `has_conflict`, `relation` (`none`, `financial`, `family`, `employment`, `other`; a conflict is never `none`, CHECK `conflict_declarations_conflict_has_relation`), `note_text_id` (the declaration's own original note by the declarer, `TK009`). Only someone who may decide on the topic declares (`TK004`), and only while the state machine leaves them a decision in the topic's position (`tema.topic_decision_open`, `TK005`) |
+| `tema.decisions` | Decision | Slice 1.4. Insert-only, one per topic revision: `declaration_id` (unique: the decider's own declaration of the same topic and revision, `TK002`), `decided_by` (the actor, `TK001`), `actor_role` (`curator`, `top_executive`), `kind` (`take`, `rework`, `reject`, `escalate`), `rejection_reason_id`, `comment_text_id` (unique), `assessment_seen` (what the form showed: score ID, band, flags and mode, `tema.is_assessment_seen`; the topic's assessment mode, `TK010`). CHECKs `decisions_reject_explained` (a rejection has a reason and a comment), `decisions_rework_explained` (a rework has a comment), `decisions_reason_for_reject_only`. `tema.decisions_guard`: no conflict declared now or ever by the decider on the topic, and the decider is not its author (`TK003`); the role allows the action (`TK004`) and the state machine the transition (`TK005`); the reason is active, visible to the author and holding-wide or of the topic's company or a parent (`TK006`); the comment is the decision's own original by the decider (`TK007`). Written only by `tema.decide_topic` |
+| `tema.escalations` | — (the Escalated overlay) | Slice 1.4. Insert-only: `raised_by_decision_id` (unique: an `escalate` decision on the same topic), `to_role` (`top_executive`), `due_at` (from the SLA dictionary and the work calendar, or null; never in the past, `TK011`). `tema.topics.open_escalation_id` names the open one |
+| `tema.escalation_resolutions` | — | Slice 1.4. Insert-only: the escalation (`escalation_id`, unique) and the later top-executive `take`, `rework` or `reject` decision on the same topic that closed it (`decision_id`, unique; `TK011`) |
 
 ### Privileges
 
@@ -320,7 +356,7 @@ to columns:
 | Table | `tema_app` may | Not granted, so permanent or set by the database |
 |---|---|---|
 | `tema.companies` | insert; update `name_i18n`, `active`, `revision` | `code`, `parent_id`; no delete |
-| `tema.business_lines`, `tema.departments` | insert; update name, `active`, `revision`, `default_curator_id` / `head_user_id` | `code`, `company_id`; no delete |
+| `tema.business_lines`, `tema.departments` | insert; update name, `active`, `revision`, `default_curator_id` / `head_user_id`, and for business lines `keywords_i18n` (slice 1.4) | `code`, `company_id`; no delete |
 | `tema.stages` | insert; update name, `sort_order`, `is_terminal`, `active`, `revision` | `code`; no delete |
 | `tema.slas` | insert; update `duration_value`, `duration_unit`, `escalate_to_role`, `active`, `revision` | `stage_id`, `company_id`; no delete |
 | `tema.rejection_reasons` | insert; update name, `sort_order`, `visible_to_author`, `active`, `revision` | `code`, `company_id`; no delete |
@@ -341,12 +377,17 @@ to columns:
 | `tema.topics` | read; insert `submission_id`, `original_language`, `language_source`, `card_version_id` | every other column (set at registration; changed by the worker or, from slice 1.4, by the routing and decision functions); no update or delete |
 | `tema.topic_card_versions` | read; insert `id`, `topic_id`, `card_draft_id`, `fields` | `version`, `created_by`, `created_at`; no update or delete |
 | `tema.stage_transitions` | read; insert `topic_id`, `revision`, `action`, `actor_id`, `actor_role` | the from- and to-position, `escalation_open`, `decision_id`, `created_at` (derived by the guard); no update or delete |
-| `tema.content_texts` | read; insert `owner_type`, `owner_id`, `field`, `locale`, `text`, `engine`, `is_original` | `source_sha256`, `created_by`, `created_at` (set by the guard for an original), `engine_detail`, `is_canonical`, `llm_call_id`; no update or delete |
+| `tema.content_texts` | read; insert `owner_type`, `owner_id`, `field`, `locale`, `text`, `engine`, `is_original`, and since slice 1.4 `is_canonical` | `source_sha256`, `created_by`, `created_at` (set by the guard), `engine_detail`, `llm_call_id`; no update or delete |
 | `tema.topic_counters` | nothing | written only by `tema.next_topic_number` |
+| `tema.routing_proposals` | read (slice 1.4) | any write (the worker inserts them) |
+| `tema.routing_events` | read (slice 1.4) | any write (only `tema.route_topic`) |
+| `tema.conflict_declarations` | read; insert `id`, `topic_id`, `topic_revision`, `user_id`, `has_conflict`, `relation`, `note_text_id` (slice 1.4) | `created_at` (set by the guard); no update or delete |
+| `tema.decisions`, `tema.escalations`, `tema.escalation_resolutions` | read (slice 1.4) | any write (only `tema.decide_topic`) |
 
 `tema_auth` may read and write `tema.users` and the `tema.auth_*` tables only, under `tema.users_guard`.
-`tema_auditor` has `SELECT` only, and none on the eight tables of slice 1.3: the verifier needs the log, not the
-proposals, and a person in the auditor role reads topics through the application (slice 1.4). `TRUNCATE` is
+`tema_auditor` has `SELECT` only, and none on the eight tables of slice 1.3 or the six of slice 1.4: the verifier
+needs the log, not the proposals, and a person in the auditor role reads topics through the application
+(`tema.topic_visible_to_actor`, since slice 1.4). `TRUNCATE` is
 granted to nobody.
 
 `tema_worker` has `SELECT` on `tema.companies`, `tema.consent_text_versions` and `tema.stages`, `SELECT (id, company_id, code, name_i18n,
@@ -368,6 +409,13 @@ Since slice 1.3 `tema_worker` also has `SELECT` on `tema.submissions`, `tema.con
 `tema.next_topic_number`, `tema.format_topic_id`, `tema.topic_year`, `tema.topic_transition_allowed` or
 `tema.intake_choices`, register a topic, write a card version or a submission, change a topic's company or a
 submission's proposed company, or read the refusal and reply columns of the rights register.
+
+Since slice 1.4 `tema_worker` also has `SELECT` and `INSERT` (every column but `created_at`) on
+`tema.routing_proposals`, `SELECT (keywords_i18n)` on `tema.business_lines`, and `EXECUTE` on
+`tema.is_routing_code_value`, `tema.is_routing_explanation` and `tema.routing_candidates`. It has no grant on
+`tema.routing_events`, `tema.conflict_declarations`, `tema.decisions`, `tema.escalations` or
+`tema.escalation_resolutions`, cannot call the topic functions or `tema.conflict_parties`, and cannot change
+`tema.topics.open_escalation_id`, the company, line, department, curator or `routed_at` of a topic.
 
 `tema_queue` has `USAGE` and `CREATE` on schema `pgboss`, `USAGE` on schema `tema`, `SELECT` and
 `UPDATE (dispatched_at)` on `tema.job_outbox`, and `EXECUTE` on `tema.job_payload_valid` and
@@ -405,10 +453,13 @@ blocked or anonymised has no scope.
 | `tema.job_outbox` | nobody (no grant since `20261213160000`) | any transaction inserts an undispatched row |
 | `tema.submissions` | the author; the protocol office of the submission company (with its subtree) up to its level | the author inserts and updates their own (the triggers narrow both) |
 | `tema.content_segments`, `tema.card_drafts`, `tema.clarifying_questions` | the submission's author; segments also whoever sees the submission's topic (`content_segments_app_topic_read`) | the author, for their own submission: typed and clarification segments, `rules` and `author` drafts, `rules` questions and their answers |
-| `tema.topics` | the author; the protocol office of the topic's company (with its subtree) up to its level, unrouted topics included. Curator, department member, top executive and the auditor role: from slice 1.4 (`tema.topic_visible_to_actor`) | the author registers their own (`topics_register`); no update |
+| `tema.topics` | `tema.topic_visible_to_actor` (since slice 1.4): the author; staff with an active membership (second factor on) in the topic's company or a parent, at or above the topic's level: the protocol office, the top executive and the auditor role always, unrouted topics included; a curator once routed, for the membership's line or as the assigned curator; a department member once routed, for the line and the membership's department | the author registers their own (`topics_register`); no update (the topic functions move it) |
 | `tema.topic_card_versions` | whoever sees the topic | the topic's author |
 | `tema.stage_transitions` | whoever sees the topic; the author only the author's and the system's rows of their own topic, never a decider's | the author's `register` row only |
-| `tema.content_texts` | a card text: whoever sees its card version; a reply: whoever sees its request, but the requester only once it is sent (the closed request names it; since `20261214230000`) | an original, as `created_by`, of owner `card` or `dsr_response` (the guard narrows the writer) |
+| `tema.content_texts` | a card text: whoever sees its card version; a reply: whoever sees its request, but the requester only once it is sent (the closed request names it; since `20261214230000`); a decision comment or a conflict note (slice 1.4): whoever reads its decision or declaration, and its writer | an original, as `created_by`, of owner `card`, `dsr_response`, `decision` or `conflict_note`, or a human canonical card text (slice 1.4); the guard narrows the writer |
+| `tema.routing_proposals`, `tema.routing_events` | slice 1.4: staff who see the topic, never its author (a proposal names a curator) | nobody (the worker inserts proposals; `tema.route_topic` writes events) |
+| `tema.conflict_declarations`, `tema.decisions`, `tema.escalations` | slice 1.4: staff who see the topic, never its author; the author reads the decisions through `tema.author_topic_decisions` | a declaration in the actor's own name (the guard narrows it further); decisions and escalations nobody (`tema.decide_topic`) |
+| `tema.escalation_resolutions` | slice 1.4: whoever reads the escalation | nobody (`tema.decide_topic`) |
 | `tema.topic_counters` | nobody | nobody (only `tema.next_topic_number`) |
 
 `tema_worker` has its own policies: it reads every row of `tema.companies`, `tema.business_lines`,
@@ -416,17 +467,22 @@ blocked or anonymised has no scope.
 into `tema.job_outbox`. Since slice 1.3 (§E.1): it reads every row of the seven pipeline tables, and of
 `tema.content_texts` every row except replies to rights requests; it updates submissions and topics; it inserts
 segments, `rules` and `ai` drafts with no person, questions, `system` transitions of `assess` and `reassess` only,
-and machine and sample texts with no person (which the originals-only CHECK refuses in this slice). It has no other
+and machine and sample texts with no person (which the originals-only CHECK refuses in this slice). Since slice 1.4
+it reads and inserts `tema.routing_proposals` (`routing_proposals_worker_read`, `routing_proposals_worker_insert`;
+the guard checks every row) and reads no conflict note (`content_texts_worker_read`). It has no other
 policy, so it sees nothing else even where a grant exists.
 `tema_queue` has two: it reads every row of `tema.job_outbox` and updates an undispatched one.
 
 Every table except `tema.users`, `tema.consents`, `tema.data_subject_requests`, the `tema.auth_*` tables,
-`tema.job_outbox` and the tables of slice 1.3 also has a policy that lets `tema_auditor` read all rows. The auditor reads the rights
+`tema.job_outbox` and the tables of slices 1.3 and 1.4 also has a policy that lets `tema_auditor` read all rows. The auditor reads the rights
 register through the application, in the auditor role's scope, and each read is logged (`dsr.register_viewed`,
 `dsr.viewed`). Since slice 1.3 the author's topic page (`topic.viewed`, subject the topic, scope `own_card:own`),
 the segment viewer (`topic.sources_viewed`, subject the submission, scope `segments:` plus the reach) and the
 routing queue (`routing.queue_viewed`, subject the company, scope `list:subtree`) are logged the same way, before
-the content is read. The dictionaries keep
+the content is read. Since slice 1.4 two database functions write their own read event before they return
+anything, in the caller's transaction: `tema.conflict_parties` (subject the topic, scope `conflict_parties:`
+plus the reach) and `audit.topic_extract` (subject the topic, scope `log:` plus the reach, `own` for the
+author). A failed event returns nothing, and the caller records no second event. The dictionaries keep
 membership-based read policies on purpose; the application narrows them by the `dictionary.read`
 permission.
 
@@ -479,6 +535,22 @@ arguments and the acting user before they read or write past the policies.
 | `tema.topic_transition_allowed(action, stage, state, escalated, role)` | invoker | owner | Slice 1.3. The state machine of §B.2 of the Stage 1 plan: the stage code a transition leads to, or null; the same table as `src/modules/pipeline/state-machine.ts` (`tests/pipeline-state-parity.test.ts`) |
 | `tema.topic_transition_to_state(action)`, `tema.topic_transition_escalated_after(action, escalated)` | invoker | owner | Slice 1.3. The state after a transition, and whether an escalation is open after it |
 | `tema.intake_choices()` | definer | app | Slice 1.3. Active companies (ID, parent, `name_i18n`) and, for each of the actor's author companies, the levels the actor may submit at; raises 42501 without an actor. No table grant needed |
+| `tema.is_i18n_keywords(json)` | invoker | app | Slice 1.4. The CHECK of `business_lines.keywords_i18n`: locale codes to arrays of at most 200 one-line keywords of 1 to 100 characters |
+| `tema.is_routing_code_value(json)`, `tema.is_routing_explanation(json)` | invoker | worker | Slice 1.4. The CHECK of `routing_proposals.explanation`: an object with `rule_ids` (rule codes) and other keys whose values are codes (`[a-z0-9][a-z0-9_.:-]{0,63}`), integers of at most nine digits, booleans, null, or arrays of those; no sentence fits |
+| `tema.is_assessment_seen(json)` | invoker | owner | Slice 1.4. The CHECK of `decisions.assessment_seen`: exactly `score_id` (UUID or null), `band` (code or null), `flags` (codes), `mode` (`ai`, `not_ai_assessed`) |
+| `tema.routing_curator_ok(user, company, line, level)` | definer | owner | Slice 1.4. Whether the user is an active curator with the second factor, in the company or a parent, for every line or this one, at or above the level |
+| `tema.routing_candidates(company, line)` | definer | app, worker | Slice 1.4. The curator memberships a topic of the company and line may be routed to: membership and user IDs, level, whether the person is the line's default curator; nothing else about people. The application only for a company where the actor is the protocol office (`TR010`) |
+| `tema.actor_topic_grants(topic, action)` | definer | owner | Slice 1.4. The SQL twin of the topic relations of `src/modules/access/policy.ts` (§C.2 of the Stage 1 plan): the actor's staff roles, with their membership company, that allow `topic.read`, `attachment.read`, `topic.read_author_identity`, `topic.read_log`, `topic.route`, `topic.write_canonical`, `topic.decide`, `topic.declare_conflict`, `topic.read_parties_for_conflict` or `topic.escalate` on the topic. `tests/access-rls-parity.test.ts` compares both encodings |
+| `tema.topic_visible_to_actor(topic)` | definer | app | Slice 1.4. The author, or any grant of `topic.read`; the predicate of `topics_app_read` and so of every child policy that reads `tema.topics` |
+| `tema.topic_rights(topic_id)` | definer | app | Slice 1.4. The topic actions the actor holds on a visible topic, per role, with the reach (`company`, `subtree`, `own`); the author's are `topic.read`, `attachment.read`, `topic.write_canonical` and, while returned, `topic.resubmit` |
+| `tema.topic_decision_open(topic, role)` | definer | owner | Slice 1.4. Whether the state machine leaves the role a `take`, `rework`, `reject` or `escalate` in the topic's position; the conflict step and its parties exist only then |
+| `tema.route_topic(topic, revision, company, line, department, curator, proposal)` | definer | app | Slice 1.4. Route (`scored`, unrouted) or reroute (`with_curator`, not escalated) as the protocol office, at the topic's level and in its scope (`TR001`, `TR002`); demands the revision the caller saw (`TT025`); refuses a topic not in position (`TR003`), a line or department not of the target company (`TR004`), a curator who is not a candidate (`TR005`), a foreign proposal (`TR006`), and, while `languages.requireHumanCanonicalSummary` is on and the card is not English, a card without its human English title and summary (`TR007`). Writes the next revision, its routing event and transition; returns the event, the action, the new revision, `followed_proposal`, the stages and the previous company, line, department and curator |
+| `tema.decide_topic(topic, revision, decision, declaration, kind, role, reason, comment, assessment_seen, escalation_due)` | definer | app | Slice 1.4. Take, rework, reject or escalate as a curator, or as the top executive on an escalated topic. The caller creates the decision ID and writes the comment and the declaration first; `tema.decisions_guard` decides (`TK001`–`TK011`). Writes the decision, the escalation or its resolution, the next revision and its transition; returns the decision, escalation and resolved-escalation IDs, the revision and the from- and to-positions |
+| `tema.resubmit_topic(topic, revision, card_version)` | definer | app | Slice 1.4. The author resubmits a returned topic (`TT027`, `TT025`, `TT019`) from the submission's latest draft: the next card version and revision; a changed proposed company sends it back to the routing queue (`resubmit_reroute`: stage `scored`, the proposed company or the holding, no line, department, curator or `routed_at`; `TT004` for an inactive company). Returns the version, the action, whether rerouting is required, the revision, the company and the positions |
+| `tema.author_topic_decisions(topic_id)` | definer | app | Slice 1.4. For the topic's author only (`TL003`): each decision's ID, revision, kind, decider role code (never the person), time, reason ID and `name_i18n` (whatever the reason's state since), and the comment texts |
+| `tema.topic_author_ref(topic_id)` | definer | app | Slice 1.4. For whoever sees the topic (`TL002`): the author's kind (`external`, `employee`) and author company ID, never who |
+| `tema.conflict_parties(topic_id, request_id)` | definer | app | Slice 1.4. For a decider while a decision is open to them (`TL001`): the author and the sponsor who issued the author's access code (else `users.sponsor_id`), with display names and companies; writes its read event first (subject the topic, scope `conflict_parties:company` or `:subtree`) |
+| `audit.topic_extract(topic_id, request_id)` | definer | app | Slice 1.4. For whoever sees the topic (`TL002`): the entries whose `after` names the topic or its submission, across every chain, with per-chain verification status (`verified`, `failed`, `not_verified`) from the last verifier run that covered the chain; `actor_id` only for a holder of `topic.read_log`, else null with the `curator_id` keys of `before` and `after` nulled; consent and rights entries only where the actor is the protocol office or the auditor; writes its read event first (scope `log:company`, `:subtree` or `:own`) |
 
 ### Triggers
 
@@ -517,8 +589,18 @@ arguments and the acting user before they read or write past the policies.
 | `content_texts_guard`, `content_texts_insert_only`, `content_texts_no_truncate` | `tema.content_texts` | Slice 1.3: owner types, engines, fields, owners and writers (`TX001`–`TX006`); for an original sets `source_sha256`, `created_by` and the time; insert-only. Since the review: a card text only in the transaction that wrote its card version, equal to the draft's field (`TX007`) |
 | `content_texts_reply_sent` (constraint trigger, deferred) | `tema.content_texts` | Review of slice 1.3: at commit, a reply's request is closed and names it (`TX008`), so a reply left behind cannot block the real one |
 | `data_subject_requests_subject_topic` | `tema.data_subject_requests` | Slice 1.3: a request names a topic of its requester (`TD006`) |
+| `routing_proposals_guard`, `routing_proposals_insert_only`, `routing_proposals_no_truncate` (`ENABLE ALWAYS`) | `tema.routing_proposals` | Slice 1.4: the topic's current revision; an active company, line and department that belong together; a curator who is a candidate at the topic's level (`TR008`); sets the time; insert-only |
+| `routing_events_guard`, `routing_events_insert_only`, `routing_events_no_truncate` (`ENABLE ALWAYS`) | `tema.routing_events` | Slice 1.4: decided by the actor, and the topic row shows the event (`TR009`); computes `followed_proposal`; insert-only |
+| `conflict_declarations_guard`, `conflict_declarations_insert_only`, `conflict_declarations_no_truncate` (`ENABLE ALWAYS`) | `tema.conflict_declarations` | Slice 1.4: in the actor's own name (`TK001`), at the current revision (`TK008`), by someone who may decide on the topic (`TK004`) while a decision is open to them (`TK005`), with the declaration's own note (`TK009`); insert-only |
+| `decisions_guard`, `decisions_insert_only`, `decisions_no_truncate` (`ENABLE ALWAYS`) | `tema.decisions` | Slice 1.4: `TK001`–`TK008`, `TK010` (see the table above); insert-only |
+| `escalations_guard`, `escalation_resolutions_guard` with their `*_insert_only` and `*_no_truncate` (`ENABLE ALWAYS`) | `tema.escalations`, `tema.escalation_resolutions` | Slice 1.4: raised by an `escalate` decision on the same topic, due in the future or not at all; resolved by a later top-executive `take`, `rework` or `reject` on the same topic (`TK011`); insert-only |
+| `stage_transitions_guard` (replaced) | `tema.stage_transitions` | Slice 1.4: as before, plus a decision transition names its decision, a route or reroute has the routing event of its revision, a resubmission its new card version, and the resubmission's action follows the company change (`TT028`) |
+| `topics_revision_has_transition` (replaced) | `tema.topics` | Slice 1.4: as before, plus `open_escalation_id` matches the last transition: set by an `escalate` to its escalation, cleared by the resolving decision (`TT026`) |
+| `card_drafts_insert` (replaced) | `tema.card_drafts` | Slice 1.4: an author draft also on a confirmed submission whose topic is returned (`TS007` otherwise) |
+| `topic_card_versions_insert` (replaced), `topic_card_versions_resubmitted` (constraint trigger, deferred, `ENABLE ALWAYS`) | `tema.topic_card_versions` | Slice 1.4: a later version only while the topic is returned, from a newer author draft in the topic's language, one per transaction (`TT016`, `TT018`, `TT021`); at commit it is the topic's card version with a resubmission transition of the same transaction (`TT024`) |
+| `content_texts_guard` (replaced), `content_texts_owner_named` (constraint trigger, deferred, `ENABLE ALWAYS`) | `tema.content_texts` | Slice 1.4: decision comments and conflict notes are their writer's originals, written before their decision or declaration (`TX010`) and named by it at commit (`TX011`); a canonical row is a person's English title or summary of a non-English card original (`TX009`), by the protocol office that may route the topic or by the author (`TX004`) |
 
-### Database invariants enforced in Stage 0, slices 1.1, 1.2 and 1.3
+### Database invariants enforced in Stage 0, slices 1.1, 1.2, 1.3 and 1.4
 
 Section 5 lists the invariants of the whole model. So far the database enforces:
 
@@ -590,15 +672,42 @@ Section 5 lists the invariants of the whole model. So far the database enforces:
 22. **The author's consent is live at every step** (review of slice 1.3): every forward move of a submission,
     every segment and card draft, and registration check it under the person's consent lock, so a withdrawal
     in another tab stops the next step. Every TEMA database is UTF-8 (`TE001`), so text limits count characters.
+23. **Who sees a topic is one predicate in two encodings** (slice 1.4): `tema.topic_visible_to_actor` decides
+    `tema.topics` and, through `EXISTS (SELECT 1 FROM tema.topics …)`, its card versions, segments, transitions,
+    texts, proposals, routing events, declarations, decisions and escalations. `tests/access-rls-parity.test.ts`
+    checks it against `policy.ts` case by case. A curator or department member sees nothing before routing.
+24. **A topic moves only through its functions** (slice 1.4): routing, decisions and resubmission each demand
+    the revision the caller saw (`TT025`), write the next revision with the record that caused it (routing
+    event, decision, card version; `TT028`), and keep the open escalation in step with the transitions (`TT026`).
+25. **A decision needs a clean declaration, and a rejection is explained** (§5 items 3 and 6; slice 1.4): every
+    decision names its decider's own declaration of the same revision; any conflict the decider ever declared on
+    the topic, or being its author, blocks every later decision of theirs. A rejection has an active reason
+    visible to the author from the holding's or the topic company chain's dictionary and its own comment; a
+    rework has its comment. The author reads every decision, reason and comment through
+    `tema.author_topic_decisions`, never the decider.
+26. **Identity reads are logged by the database** (slice 1.4): `tema.conflict_parties` and `audit.topic_extract`
+    write their read event before returning anything, in the caller's transaction. Not enforced by the
+    database: that a curator's screen never shows `tema.topics.author_id`, which `tema_app` can read for a
+    visible topic; the server sends the author only as `tema.topic_author_ref` (role code and company ID).
+    Not enforced by the database either: that routing, every decision, escalation, resubmission and canonical
+    text write their log entries (`topic.routed`, `topic.rerouted`, `topic.taken`, `topic.returned`,
+    `topic.rejected`, `topic.escalated`, `topic.escalation_resolved`, `topic.resubmitted`,
+    `conflict.declared`, `content.canonical_written`); the domain module does it in the same transaction
+    (the DL-F05 class).
+27. **Routing proposals are codes, not text** (slice 1.4): an explanation holds rule IDs and other codes only,
+    and a proposal's company, line, department and curator belong together at the topic's level.
+28. **A canonical text is a person's English** (slice 1.4): only the title and summary, only for a non-English
+    original, only by the protocol office that may route the topic or by the author, with the original's hash.
+    Machine and sample rows wait for slice 1.6.
 
 ### Not built yet
 
 Entities of sections 2–3 without a table: ChannelIdentity, EntryLink (beyond access codes), Attachment,
 Transcript and DocumentChunk as their own sources (their text goes into `tema.content_segments`), Score,
-Embedding, TopicLink, Assignment, Decision, Approval, Reminder, OutboundMessage, MoneyEvent, Attribution,
-RatingSnapshot, ConflictDeclaration, AffiliationLink, OutsideProtocolReport, EvalRun. Translation exists as
-`tema.content_texts` with originals only. They arrive with the stages in `docs/ROADMAP.md`, each in the
-migration that first needs it. Deferred from slice 1.3 to 1.4: `tema.topic_visible_to_actor`, the curator,
-department-member, top-executive and auditor-role topic policies, `tema.author_topic_decisions`, and the
-`decision` and `conflict_note` owners of `tema.content_texts`.
+Embedding, TopicLink, Assignment, Approval, Reminder, OutboundMessage, MoneyEvent, Attribution,
+RatingSnapshot, AffiliationLink, OutsideProtocolReport, EvalRun. Translation exists as `tema.content_texts`
+with originals and, since slice 1.4, human canonical English titles and summaries; machine translation
+arrives in slice 1.6. They arrive with the stages in `docs/ROADMAP.md`, each in the migration that first
+needs it. Decision and ConflictDeclaration exist since slice 1.4 (`tema.decisions`,
+`tema.conflict_declarations`), without the two-key approval and the department-review outcome.
 

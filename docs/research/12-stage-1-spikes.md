@@ -877,3 +877,51 @@ research 13: Stage 1 speech and document spikes", which adds that file only, 777
 
 The draft rule-6 record for the FLEURS clips is in research 13 §7, not yet in `docs/DEPENDENCIES.md`; slice 1.11
 copies it there after re-checking the source.
+
+## Slice 1.4, part A1 — database (2026-12-14)
+
+The plan marks no external fact of slice 1.4 *to verify*. The three migrations of part A1
+(`20261214231000_routing`, `20261214231100_decisions`, `20261214231200_topic_extract`) depend on the PostgreSQL
+behaviours below; each was seen here and, where the documentation states it, read there on the date above.
+
+### Checked here (build container, PostgreSQL 18.7, Node.js v26.15.0, vitest 5.1.2)
+
+| Fact | How it was checked | Result |
+|---|---|---|
+| A policy can pass its whole row to a function | `topics_app_read` is `USING (tema.topic_visible_to_actor(topics))`, a `SECURITY DEFINER` function taking `tema.topics` | Works: what `tema_app` reads equals `can(topic.read)` for every person and topic of `tests/access-rls-parity.test.ts`; curators see nothing unrouted (`tests/routing-db.test.ts`) |
+| A child policy's `EXISTS (SELECT 1 FROM tema.topics …)` is filtered by the topic policy of the querying role | Card versions, segments, transitions, proposals, routing events, declarations and decisions read as `tema_app` by each person of the parity world | Each child table widens and narrows with the topic; the author reads only author and system transitions, and no proposal, routing event, declaration or decision (`tests/access-rls-parity.test.ts`, `tests/author-decisions-fn.test.ts`) |
+| The dictionary revision trigger needs no change for a new column | `dictionary_revisions_match_row` compares `to_jsonb` of the whole row; a revision of a business line written without `keywords_i18n` | Refused with 23514; a revision with the keywords is accepted and carries them (`tests/routing-db.test.ts`) |
+| A BEFORE row trigger's error comes before a CHECK constraint's | A rejection without a reason, which both `tema.decisions_guard` (`TK006`) and CHECK `decisions_reject_explained` refuse | `TK006`; a rejection with a valid reason and no comment gets 23514 from the CHECK (`tests/decisions-guard.test.ts`) |
+| A deferred constraint trigger's error at commit rolls everything back | `content_texts_owner_named` (`TX011`), `topic_card_versions_resubmitted` (`TT024`), `topics_revision_has_transition` (`TT026`) | Each fails at commit and nothing is kept: a note no declaration names (`tests/decisions-guard.test.ts`, `tests/content-texts-db.test.ts`), a second card version without its resubmission, a system transition that clears an open escalation (`tests/topic-moves-db.test.ts`) |
+| A row written inside a savepoint does not carry the top-level transaction ID in `xmin` | `BEGIN; INSERT …; SAVEPOINT s; INSERT …; SELECT xmin = pg_current_xact_id()::xid` | The first row `true`, the second `false`. So the "written in this transaction" checks of `TX007`, `TT024` and `TT028` refuse rows written in a savepoint; the domain must not wrap these writes in nested transactions (Kysely's `transaction()` inside a transaction, or a savepoint) |
+| A function that writes a read event and then returns rows loses both when the insert fails | `tema.conflict_parties` and `audit.topic_extract` with a test trigger that raises on `audit.read_events` | The call raises; no event and no rows (`tests/conflict-parties-db.test.ts`, `tests/topic-extract.test.ts`) |
+| The new migrations keep the witnessed log verifiable | A scratch database at the migrations before `20261214231000`, seeded (170 entries, 6 chains), checkpoint with the file-system witness, then the three migrations, then `pnpm audit:verify --witness-dir` | VERIFIED: 6 chains, 171 entries, 1 checkpoint, 1 witness file (ADR 0007, amendment of slice 1.4) |
+
+### Sources (read 2026-12-14)
+
+- [CREATE POLICY](https://www.postgresql.org/docs/18/sql-createpolicy.html): "Since policy expressions are
+  added to the user's query directly, they will be run with the rights of the user running the overall
+  query." "WITH CHECK expressions are enforced after BEFORE triggers are fired, and before any actual data
+  modifications are made." "WITH CHECK expressions are enforced before any other constraints."
+- [CREATE TRIGGER](https://www.postgresql.org/docs/18/sql-createtrigger.html): a trigger can fire "before the
+  operation is attempted on a row (before constraints are checked and the INSERT, UPDATE, or DELETE is
+  attempted)".
+- [CREATE FUNCTION, "Writing SECURITY DEFINER Functions Safely"](https://www.postgresql.org/docs/18/sql-createfunction.html):
+  the temporary schema "is searched first by default, and is normally writable by anyone. A secure
+  arrangement can be obtained by forcing the temporary schema to be searched last. To do this, write pg_temp
+  as the last entry in search_path." And: "by default, execute privilege is granted to PUBLIC for newly
+  created functions … you must revoke the default PUBLIC privileges and then grant execute privilege
+  selectively." Every function of the three migrations sets `search_path = pg_catalog, pg_temp` (security
+  check DL-F07) and revokes `PUBLIC`.
+- [System Information Functions](https://www.postgresql.org/docs/18/functions-info.html): `pg_current_xact_id()`
+  "If executed in a subtransaction, this will return the top-level transaction ID".
+- [Subtransactions](https://www.postgresql.org/docs/18/subxacts.html): "Read-only subtransactions are not
+  assigned subxids, but once they attempt to write, they will be assigned one." The page does not say that
+  the rows carry the subxid; the check above shows it.
+
+### Not verified
+
+- How `audit.topic_extract` performs on a log of pilot size: the two expression indexes of slice 1.3 and the
+  partial index of this slice are used by construction, but no large log exists here.
+- `tema.routing_candidates` and `tema.actor_topic_grants` walk the company tree with a recursive query capped
+  at depth 64; no holding of that depth was tried.
