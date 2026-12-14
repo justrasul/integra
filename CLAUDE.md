@@ -4,10 +4,10 @@ TEMA is the single protocol through which business proposals enter a Kazakhstan 
 voice and files, structured card, advisory AI score (Tema-meter), routing, transparent pipeline,
 immutable-by-evidence log, money and ratings.
 
-**Current stage: 0 (skeleton).** The owner approved the plan on 2026-12-12 (`docs/OWNER_DECISIONS.md`).
+**Current stage: 1 (funnel MVP), slice 1.1 done.** The owner approved the plan on 2026-12-12 (`docs/OWNER_DECISIONS.md`).
 Work in vertical slices; each stage ends with the acceptance criteria in `docs/ROADMAP.md` met.
-Stage 0 is built and CI passes on it, review fixes included (commit `97e12a4`). Still open before it closes
-(`docs/ROADMAP.md`, Stage 0): the one-command container run has not been executed yet.
+Stage 0 is closed: CI passes on it, review fixes included (commit `97e12a4`), and the one-command container run
+passed on GitHub (job `compose-smoke`, run 49139940348). Stage 1 follows `docs/plans/stage-1.md`.
 
 ## Language protocol (strict)
 
@@ -85,7 +85,7 @@ Node 26 and pnpm 12 (pinned in `package.json`). Outside containers, copy `.env.e
 - `pnpm i18n:lint` — message catalogs; `pnpm i18n:pseudo` — regenerate the pseudo-locales en-XA and ar-XB.
 - `pnpm test` — unit and database tests (Vitest; needs PostgreSQL); `pnpm test:access` — access tests only.
 - `pnpm e2e:prepare` — recreate and seed the `tema_e2e` database; `pnpm e2e` — Playwright tests (stop `pnpm dev` first; once: `pnpm exec playwright install chromium`).
-- `pnpm db:bootstrap` — create the four database roles and the database.
+- `pnpm db:bootstrap` — create the six database roles and the database.
 - `pnpm db:migrate` — apply `db/migrations/` as `tema_owner`.
 - `pnpm db:seed` — load the fictional demo holding (needs `TEMA_DEMO=1`).
 - `pnpm db:reset` — drop, bootstrap, migrate and seed (only when `TEMA_DEPLOYMENT` is development, test or demo).
