@@ -56,6 +56,19 @@ export const AUDIT_ACTIONS = {
   // Slice 1.4: the system's routing proposal for a scored topic, on the topic company's chain,
   // registered for tema_worker in audit.writer_actions (20261214231000_routing.sql).
   'routing.proposed': { version: 1, lane: 'decision' },
+  // Slice 1.4, the human funnel (body fields in bodies.ts): staff moves on the topic's current company
+  // chain (routing: the company after the move), the author's resubmission on the submission company's
+  // chain. Comments, notes and canonical texts never enter a body: their content text IDs do.
+  'topic.routed': { version: 1, lane: 'decision' },
+  'topic.rerouted': { version: 1, lane: 'decision' },
+  'content.canonical_written': { version: 1, lane: 'decision' },
+  'conflict.declared': { version: 1, lane: 'decision' },
+  'topic.taken': { version: 1, lane: 'decision' },
+  'topic.returned': { version: 1, lane: 'decision' },
+  'topic.rejected': { version: 1, lane: 'decision' },
+  'topic.escalated': { version: 1, lane: 'decision' },
+  'topic.escalation_resolved': { version: 1, lane: 'decision' },
+  'topic.resubmitted': { version: 1, lane: 'decision' },
 
   // Intake (subject: submission; body fields in bodies.ts, plan §F.0.1): the author's steps before a
   // topic exists, on the submission company's chain, role `author`. Never the typed text: counts, IDs,
@@ -75,6 +88,13 @@ export const AUDIT_ACTIONS = {
   'topic.viewed': { version: 1, lane: 'read' },
   'topic.sources_viewed': { version: 1, lane: 'read' },
   'routing.queue_viewed': { version: 1, lane: 'read' },
+  // Read-lane labels of slice 1.4 (§F.0.2; views in read-views.ts): the author's identity on a staff
+  // screen, the parties at the conflict step (written by tema.conflict_parties itself) and the sources
+  // on the card review before confirmation. The staff topic view keeps the label topic.viewed (view
+  // `card`); the log extract keeps audit.log_viewed (view `log`, written by audit.topic_extract).
+  'topic.author_viewed': { version: 1, lane: 'read' },
+  'topic.parties_viewed': { version: 1, lane: 'read' },
+  'submission.sources_viewed': { version: 1, lane: 'read' },
 
   // Dictionaries (subject_type = dictionary kind: company, business_line, department, stage, sla,
   // rejection_reason)

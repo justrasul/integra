@@ -3,27 +3,38 @@
 export { AUDIT_ACTIONS, type AuditAction, type AuditActionSpec, isAuditAction } from './actions';
 export { type AppendAuditInput, type AppendedEntry, type AuditActorRole, appendAudit } from './append';
 export {
+  type AssessmentSeenBody,
   AUDIT_BODY_SPECS,
   type AuditBody,
   type AuditBodySpec,
   type BodiedAction,
   type CardEditValues,
+  type ConflictRelation,
+  canonicalWrittenBody,
   cardDraftedBody,
   cardEditedBody,
   clarificationAnsweredBody,
   clarificationAskedBody,
+  conflictDeclaredBody,
   consentRecordedBody,
   consentWithdrawnBody,
+  type DecisionKind,
   dsrClosedBody,
   dsrReceivedBody,
+  escalationResolvedBody,
+  type RoutingPlace,
   routingProposedBody,
   submissionClarificationRequestedBody,
   submissionCreatedBody,
   submissionProcessingStartedBody,
   submissionReadyBody,
   submissionTextAddedBody,
+  type TopicPositionBody,
   topicAssessedBody,
+  topicDecisionBody,
   topicRegisteredBody,
+  topicResubmittedBody,
+  topicRoutedBody,
 } from './bodies';
 export { CanonicalJsonError, canonicalize, type JsonValue } from './canonical';
 export {
@@ -41,9 +52,11 @@ export {
   type ReadSubject,
   type ReadView,
   type ReadViewSpec,
+  readViewOf,
   recordView,
 } from './read-views';
 export { type RecordReadInput, recordRead, type SealedReadBatch, sealPendingReadBatches } from './reads';
+export { type ChainStatus, getTopicLogExtract, type TopicLogEntry } from './topic-extract';
 export { type VerifyNowOptions, type VerifyNowResult, verifyNow } from './verify';
 export {
   type AnchorRecord,

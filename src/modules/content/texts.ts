@@ -33,8 +33,15 @@ export const CARD_CONTENT_FIELDS = [
 ] as const;
 export type CardContentFieldCode = (typeof CARD_CONTENT_FIELDS)[number];
 
-/** The owner types slice 1.3 writes originals for. */
-export type OriginalOwnerType = Extract<ContentOwnerType, 'card' | 'dsr_response'>;
+/**
+ * The owner types originals are written for: slice 1.3 the card and the reply to a rights request,
+ * slice 1.4 a decision's comment (field comment) and a conflict declaration's note (field body), each
+ * written before the decision or declaration that names it, in the same transaction (TX010, TX011).
+ */
+export type OriginalOwnerType = Extract<
+  ContentOwnerType,
+  'card' | 'dsr_response' | 'decision' | 'conflict_note'
+>;
 
 export interface ContentText {
   id: string;

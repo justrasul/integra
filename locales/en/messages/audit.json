@@ -109,7 +109,17 @@
       "registered": "Topic registered",
       "assessed": "Topic assessment recorded",
       "viewed": "Topic page viewed",
-      "sources_viewed": "Topic sources viewed"
+      "sources_viewed": "Topic sources viewed",
+      "routed": "Topic routed",
+      "rerouted": "Topic rerouted",
+      "taken": "Topic taken to department review",
+      "returned": "Topic returned for rework",
+      "rejected": "Topic rejected",
+      "escalated": "Topic escalated to the top executive",
+      "escalation_resolved": "Escalation resolved",
+      "resubmitted": "Topic sent again after rework",
+      "author_viewed": "Topic author identity viewed",
+      "parties_viewed": "Parties viewed at the conflict check"
     },
     "dictionary": {
       "created": "Dictionary entry created",
@@ -134,7 +144,8 @@
       "text_added": "Proposal text added",
       "processing_started": "Text processing started",
       "clarification_requested": "Clarifying questions sent to the author",
-      "ready_for_confirmation": "Submission ready for confirmation"
+      "ready_for_confirmation": "Submission ready for confirmation",
+      "sources_viewed": "Sources viewed on the card review"
     },
     "card": {
       "drafted": "Card draft prepared",
@@ -147,6 +158,12 @@
     "routing": {
       "proposed": "Routing proposed",
       "queue_viewed": "Routing queue viewed"
+    },
+    "content": {
+      "canonical_written": "English title or summary written"
+    },
+    "conflict": {
+      "declared": "Conflict of interest declaration made"
     }
   },
   "subjects": {
@@ -168,7 +185,10 @@
     "submission": "Submission",
     "routing_queue": "Routing queue",
     "data_subject_request": "Personal data request",
-    "dsr_register": "Register of requests"
+    "dsr_register": "Register of requests",
+    "content_text": "Text",
+    "conflict_declaration": "Conflict of interest declaration",
+    "escalation": "Escalation"
   },
   "entries": {
     "title": "Records",

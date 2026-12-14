@@ -22,7 +22,8 @@ import { addAuthor, addSettingsVersion, addStages, type Person } from './topic-f
 // one read event with its subject_type and scope, in the transaction of the read and before the content
 // returns; when the event cannot be written, the loader returns nothing. Slice 1.2 adds the first two
 // loaders (Office → Requests and one request); slice 1.3 the author's topic page, the segment viewer
-// and the routing queue; later slices add theirs here. DB; runs here. Fictional people and companies.
+// and the routing queue; slice 1.4's loaders are in tests/funnel-read-events.test.ts. DB; runs here.
+// Fictional people and companies.
 
 let t: TestDatabase;
 let holding = '';

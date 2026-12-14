@@ -15,7 +15,19 @@
 //   chooseLanguage(proposal, authorChoice) -> { language, languageSource }: the author's choice wins
 //   replyLanguage(text, interfaceLocale) -> the language stored with an office reply (never a pseudo-locale)
 //   isStorableLocale(tag): a tag stored text may carry (well-formed, no private-use region)
+// Slice 1.4:
+//   writeOriginal also stores decision comments (owner decision, field comment) and conflict notes
+//   (owner conflict_note, field body), written before the decision or declaration that names them
+//   writeHumanCanonical(tx, { cardVersionId, field, text }) -> ContentText: a person's canonical English
+//   title or summary (engine human); readHumanCanonical(tx, cardVersionId) -> the current ones by field
 
+export {
+  CANONICAL_FIELDS,
+  CANONICAL_LOCALE,
+  type CanonicalField,
+  readHumanCanonical,
+  writeHumanCanonical,
+} from './canonical';
 export {
   chooseLanguage,
   detectableLanguages,

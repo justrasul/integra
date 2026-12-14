@@ -37,6 +37,48 @@ const CARD_EDIT_VALUE_KEYS = ['amount_minor', 'currency', 'proposed_company_id',
 /** The `after` keys of clarification.asked and clarification.answered. */
 const CLARIFICATION_KEYS = ['submission_id', 'question_id', 'field', 'chosen_by', 'ordinal'] as const;
 
+/** Where a topic sits after routing: company, line, department and curator (IDs or null). */
+const ROUTING_PLACE_KEYS = ['company_id', 'business_line_id', 'department_id', 'curator_id'] as const;
+
+/** topic.routed and topic.rerouted (slice 1.4): the routing event and the place before and after. */
+const ROUTING_SPEC = {
+  subjectType: 'topic',
+  before: [...ROUTING_PLACE_KEYS, 'stage'],
+  after: [
+    'topic_id',
+    'submission_id',
+    'routing_event_id',
+    'proposal_id',
+    'followed_proposal',
+    ...ROUTING_PLACE_KEYS,
+    'to_stage',
+    'revision',
+  ],
+} as const;
+
+/** The position of a topic before a decision. */
+const DECISION_BEFORE_KEYS = ['stage', 'state', 'escalated'] as const;
+
+/**
+ * The `after` keys of every decision (slice 1.4): the decision, the declaration it rests on, the ID of
+ * the comment text (never the text), what the decision form showed of the assessment, and the position.
+ */
+const DECISION_AFTER_KEYS = [
+  'topic_id',
+  'submission_id',
+  'decision_id',
+  'declaration_id',
+  'comment_text_id',
+  'seen_mode',
+  'seen_score_id',
+  'seen_band',
+  'seen_flags',
+  'to_stage',
+  'state',
+  'escalated',
+  'revision',
+] as const;
+
 export const AUDIT_BODY_SPECS = {
   'consent.recorded': {
     subjectType: 'consent',
@@ -83,6 +125,54 @@ export const AUDIT_BODY_SPECS = {
     subjectType: 'topic',
     before: [],
     after: ['topic_id', 'submission_id', 'proposal_id', 'rule_ids', 'settings_version_id'],
+  },
+  // Slice 1.4: the human funnel (docs/plans/stage-1.md slice 1.4 "Audit actions").
+  'topic.routed': ROUTING_SPEC,
+  'topic.rerouted': ROUTING_SPEC,
+  // A person's canonical English title or summary: the text's ID, field and locale, never the text.
+  'content.canonical_written': {
+    subjectType: 'content_text',
+    before: [],
+    after: ['topic_id', 'submission_id', 'card_version_id', 'field', 'locale', 'engine'],
+  },
+  // The note of a declared conflict is a content text: its ID only.
+  'conflict.declared': {
+    subjectType: 'conflict_declaration',
+    before: [],
+    after: ['topic_id', 'submission_id', 'topic_revision', 'has_conflict', 'relation', 'note_text_id'],
+  },
+  'topic.taken': { subjectType: 'topic', before: DECISION_BEFORE_KEYS, after: DECISION_AFTER_KEYS },
+  'topic.returned': { subjectType: 'topic', before: DECISION_BEFORE_KEYS, after: DECISION_AFTER_KEYS },
+  'topic.rejected': {
+    subjectType: 'topic',
+    before: DECISION_BEFORE_KEYS,
+    after: [...DECISION_AFTER_KEYS, 'rejection_reason_id'],
+  },
+  'topic.escalated': {
+    subjectType: 'topic',
+    before: DECISION_BEFORE_KEYS,
+    after: [...DECISION_AFTER_KEYS, 'escalation_id', 'due_at'],
+  },
+  'topic.escalation_resolved': {
+    subjectType: 'escalation',
+    before: ['status'],
+    after: ['topic_id', 'submission_id', 'escalation_id', 'decision_id', 'resolution', 'status'],
+  },
+  // The author's resubmission, on the submission company's chain.
+  'topic.resubmitted': {
+    subjectType: 'topic',
+    before: ['stage', 'state', 'company_id', 'card_version_id'],
+    after: [
+      'topic_id',
+      'submission_id',
+      'card_version_id',
+      'card_version',
+      'rerouting_required',
+      'company_id',
+      'to_stage',
+      'state',
+      'revision',
+    ],
   },
   'submission.created': {
     subjectType: 'submission',
@@ -311,6 +401,240 @@ export function routingProposedBody(input: {
       proposal_id: input.proposalId,
       rule_ids: [...input.ruleIds],
       settings_version_id: input.settingsVersionId,
+    },
+  };
+}
+
+/** Where a topic sits: company, line, department and curator. */
+export interface RoutingPlace {
+  companyId: string;
+  businessLineId: string | null;
+  departmentId: string | null;
+  curatorId: string | null;
+}
+
+/**
+ * The protocol office routed (`route`, from the queue) or rerouted (`reroute`, from the curator) the
+ * topic: the routing event, the proposal it followed or not, and the place before and after.
+ */
+export function topicRoutedBody(input: {
+  action: 'route' | 'reroute';
+  topicId: string;
+  submissionId: string;
+  routingEventId: string;
+  proposalId: string | null;
+  followedProposal: boolean;
+  before: RoutingPlace & { stage: string };
+  after: RoutingPlace;
+  toStage: string;
+  revision: number;
+}): AuditBody<'topic.routed' | 'topic.rerouted'> {
+  return {
+    action: input.action === 'route' ? 'topic.routed' : 'topic.rerouted',
+    subject: { type: 'topic', id: input.topicId },
+    before: {
+      company_id: input.before.companyId,
+      business_line_id: input.before.businessLineId,
+      department_id: input.before.departmentId,
+      curator_id: input.before.curatorId,
+      stage: input.before.stage,
+    },
+    after: {
+      topic_id: input.topicId,
+      submission_id: input.submissionId,
+      routing_event_id: input.routingEventId,
+      proposal_id: input.proposalId,
+      followed_proposal: input.followedProposal,
+      company_id: input.after.companyId,
+      business_line_id: input.after.businessLineId,
+      department_id: input.after.departmentId,
+      curator_id: input.after.curatorId,
+      to_stage: input.toStage,
+      revision: input.revision,
+    },
+  };
+}
+
+/** A person wrote the canonical English title or summary of a card in another language (engine human). */
+export function canonicalWrittenBody(input: {
+  textId: string;
+  topicId: string;
+  submissionId: string;
+  cardVersionId: string;
+  field: 'title' | 'summary';
+  locale: string;
+}): AuditBody<'content.canonical_written'> {
+  return {
+    action: 'content.canonical_written',
+    subject: { type: 'content_text', id: input.textId },
+    before: null,
+    after: {
+      topic_id: input.topicId,
+      submission_id: input.submissionId,
+      card_version_id: input.cardVersionId,
+      field: input.field,
+      locale: input.locale,
+      engine: 'human',
+    },
+  };
+}
+
+export type ConflictRelation = 'none' | 'financial' | 'family' | 'employment' | 'other';
+
+/** A decider's conflict declaration for one topic revision; the note's text ID, never the note. */
+export function conflictDeclaredBody(input: {
+  declarationId: string;
+  topicId: string;
+  submissionId: string;
+  topicRevision: number;
+  hasConflict: boolean;
+  relation: ConflictRelation;
+  noteTextId: string | null;
+}): AuditBody<'conflict.declared'> {
+  return {
+    action: 'conflict.declared',
+    subject: { type: 'conflict_declaration', id: input.declarationId },
+    before: null,
+    after: {
+      topic_id: input.topicId,
+      submission_id: input.submissionId,
+      topic_revision: input.topicRevision,
+      has_conflict: input.hasConflict,
+      relation: input.relation,
+      note_text_id: input.noteTextId,
+    },
+  };
+}
+
+/** What the decision form showed of the assessment (tema.decisions.assessment_seen). */
+export interface AssessmentSeenBody {
+  mode: 'ai' | 'not_ai_assessed';
+  scoreId: string | null;
+  band: string | null;
+  flags: readonly string[];
+}
+
+export type DecisionKind = 'take' | 'rework' | 'reject' | 'escalate';
+
+/** A position of a topic: its stage code, state and whether an escalation is open. */
+export interface TopicPositionBody {
+  stage: string;
+  state: 'active' | 'returned' | 'rejected';
+  escalated: boolean;
+}
+
+const DECISION_ACTION = {
+  take: 'topic.taken',
+  rework: 'topic.returned',
+  reject: 'topic.rejected',
+  escalate: 'topic.escalated',
+} as const;
+
+/**
+ * A decision on a topic (take → topic.taken, rework → topic.returned, reject → topic.rejected, escalate →
+ * topic.escalated): IDs, codes and the position before and after. A rejection adds its dictionary reason,
+ * an escalation its ID and due time. The comment is referred to by its content text ID only.
+ */
+export function topicDecisionBody(input: {
+  kind: DecisionKind;
+  topicId: string;
+  submissionId: string;
+  decisionId: string;
+  declarationId: string;
+  commentTextId: string | null;
+  seen: AssessmentSeenBody;
+  from: TopicPositionBody;
+  to: TopicPositionBody;
+  revision: number;
+  rejectionReasonId?: string | null;
+  escalationId?: string | null;
+  dueAt?: Date | string | null;
+}): AuditBody<'topic.taken' | 'topic.returned' | 'topic.rejected' | 'topic.escalated'> {
+  const after: Record<string, JsonValue> = {
+    topic_id: input.topicId,
+    submission_id: input.submissionId,
+    decision_id: input.decisionId,
+    declaration_id: input.declarationId,
+    comment_text_id: input.commentTextId,
+    seen_mode: input.seen.mode,
+    seen_score_id: input.seen.scoreId,
+    seen_band: input.seen.band,
+    seen_flags: [...input.seen.flags],
+    to_stage: input.to.stage,
+    state: input.to.state,
+    escalated: input.to.escalated,
+    revision: input.revision,
+  };
+  if (input.kind === 'reject') after.rejection_reason_id = input.rejectionReasonId ?? null;
+  if (input.kind === 'escalate') {
+    after.escalation_id = input.escalationId ?? null;
+    after.due_at = iso(input.dueAt ?? null);
+  }
+  return {
+    action: DECISION_ACTION[input.kind],
+    subject: { type: 'topic', id: input.topicId },
+    before: { stage: input.from.stage, state: input.from.state, escalated: input.from.escalated },
+    after,
+  };
+}
+
+/** A decision of the top executive closed the open escalation (`resolution`: the decision's kind). */
+export function escalationResolvedBody(input: {
+  escalationId: string;
+  topicId: string;
+  submissionId: string;
+  decisionId: string;
+  resolution: 'take' | 'rework' | 'reject';
+}): AuditBody<'topic.escalation_resolved'> {
+  return {
+    action: 'topic.escalation_resolved',
+    subject: { type: 'escalation', id: input.escalationId },
+    before: { status: 'open' },
+    after: {
+      topic_id: input.topicId,
+      submission_id: input.submissionId,
+      escalation_id: input.escalationId,
+      decision_id: input.decisionId,
+      resolution: input.resolution,
+      status: 'resolved',
+    },
+  };
+}
+
+/**
+ * The author resubmitted a topic returned for rework: the new card version, whether the changed company
+ * sends it back to routing (`rerouting_required`), and the position and company before and after.
+ */
+export function topicResubmittedBody(input: {
+  topicId: string;
+  submissionId: string;
+  cardVersionId: string;
+  cardVersion: number;
+  reroutingRequired: boolean;
+  before: { stage: string; state: 'returned'; companyId: string; cardVersionId: string };
+  companyId: string;
+  toStage: string;
+  revision: number;
+}): AuditBody<'topic.resubmitted'> {
+  return {
+    action: 'topic.resubmitted',
+    subject: { type: 'topic', id: input.topicId },
+    before: {
+      stage: input.before.stage,
+      state: input.before.state,
+      company_id: input.before.companyId,
+      card_version_id: input.before.cardVersionId,
+    },
+    after: {
+      topic_id: input.topicId,
+      submission_id: input.submissionId,
+      card_version_id: input.cardVersionId,
+      card_version: input.cardVersion,
+      rerouting_required: input.reroutingRequired,
+      company_id: input.companyId,
+      to_stage: input.toStage,
+      state: 'active',
+      revision: input.revision,
     },
   };
 }

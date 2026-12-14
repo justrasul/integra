@@ -24,12 +24,20 @@
 //     topic.sources_viewed
 //   pure: splitTypedText, chooseQuestions, answerPatch, CLARIFY_RULES, checkLevel, offeredLevels, and the
 //     rule prefill (prefill/)
+// Slice 1.4:
+//   resubmitCard(db, actor, { topicId, expectedRevision, fields, jobs }) -> ResubmittedCard
+//     the author's new card draft (card.edited) and the pipeline's resubmission (topic.resubmitted, the
+//     scoring job); a changed proposed company sends the topic back to routing
+//   getSubmissionSources(db, actor, submissionId) -> SubmissionSources: the sources on the card review,
+//     read event submission.sources_viewed (card_review:own)
+//   getTopicSources now serves every staff reader of the topic (tema.topic_visible_to_actor)
 //
 // Error codes (DomainError, catalog namespace errors): errors.intake.level_c3, level_not_accepted,
 // level_above_own, level_fixed, wrong_state, language_not_offered, question_limit, already_answered;
 // errors.not_found, errors.forbidden, errors.auth.two_factor_required, errors.validation,
 // errors.conflict.stale_revision, errors.field.{required,too_long,invalid_format},
-// errors.consent.{personal_data_required,reacceptance_incomplete}, errors.dictionary.reference_inactive.
+// errors.consent.{personal_data_required,reacceptance_incomplete}, errors.dictionary.reference_inactive;
+// slice 1.4: errors.resubmit.not_returned.
 
 export { type EditCardInput, type EditedCard, editCard } from './card';
 export {
@@ -44,7 +52,14 @@ export {
 export { type ConfirmSubmissionInput, confirmSubmission } from './confirm';
 export { checkLevel, type IntakeSettings, offeredLevels, type SubmissionLevel } from './levels';
 export * as prefill from './prefill';
-export { getTopicSources, type SourceSegmentView, type TopicSources } from './segment-viewer';
+export { type ResubmitCardInput, type ResubmittedCard, resubmitCard } from './resubmit';
+export {
+  getSubmissionSources,
+  getTopicSources,
+  type SourceSegmentView,
+  type SubmissionSources,
+  type TopicSources,
+} from './segment-viewer';
 export { MAX_TYPED_SEGMENTS, splitTypedText, type TypedParagraph } from './segments';
 export type { IntakeCompany } from './shared';
 export {

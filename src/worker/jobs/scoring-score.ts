@@ -1,7 +1,9 @@
 import { liveConsentsIn } from '@/modules/access';
 import { getAiSwitches } from '@/modules/config';
+import { prefill } from '@/modules/intake';
 import { type AiConsentState, type AiRoute, consentsFrom, decideAiRoute, switchesFor } from '@/modules/llm';
 import { assessManual } from '@/modules/pipeline';
+import { proposeRouting } from '@/modules/routing';
 import type { Tx } from '@/platform/db';
 import { resolveDeployment } from '@/platform/deployment';
 import type { JobPayload } from '@/platform/jobs';
@@ -17,6 +19,11 @@ import type { PipelineJobContext, PipelineJobDefinition } from './pipeline-jobs'
 // would be (assessmentReasonFor). Slice 1.6/1.7 replaces the body with the scoring path; its failure path
 // ends the same way with reason `ai_unavailable`. A redelivered job finds the topic past the revision and
 // does nothing.
+//
+// Slice 1.4: in the same transaction, the routing module proposes where the topic should go
+// (routing.proposed as the system) when it waits in the routing queue with no proposal for its current
+// revision: after registration, and after a resubmission that changed the company. The dictionary match
+// of the intake module is passed in here, the composition root (routing may not import intake).
 
 /** The scoring task's route inputs that do not come from the database (slice 1.3 has no model at all). */
 const NO_MODEL = { replay: false, selfHosted: false, foreign: false, evalGate: false } as const;
@@ -102,10 +109,19 @@ export async function runScoringScore(
       expectedRevision: payload.revision,
       reason,
     });
-    return { assessed, reason };
+    const proposal = await proposeRouting(tx, {
+      topicId: payload.topic_id,
+      matcher: prefill.matchDictionary,
+    });
+    return { assessed, reason, proposal };
   });
   ctx.log.info(
-    { topicId: result.assessed.topicId, status: result.assessed.status, reason: result.reason },
+    {
+      topicId: result.assessed.topicId,
+      status: result.assessed.status,
+      reason: result.reason,
+      proposal: result.proposal?.status ?? null,
+    },
     'scoring.score: not AI-assessed',
   );
   return result.assessed;

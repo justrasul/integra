@@ -13,6 +13,8 @@
 // Work calendar: `proposeCalendar`, `approveCalendar`, `listCalendarVersions`, and
 // `getEffectiveCalendar(tx)` inside an actor's transaction, `readEffectiveCalendar(db, actor)` for a
 // screen (src/platform/work-calendar.ts).
+// Reference data for the routing rules (slice 1.4): `activeCompanyIds(tx, ids)` and
+// `activeBusinessLines(tx, companyId)` (names and routing keywords per locale), for the worker and the app.
 
 export {
   approveCalendar,
@@ -42,6 +44,7 @@ export {
 } from './dictionary-kinds';
 export { DURATION_UNITS, type DurationUnit, NAME_MAX_LENGTH } from './fields';
 export { rejectionReasonNames } from './reason-names';
+export { activeBusinessLines, activeCompanyIds, type RoutingLineEntry } from './reference';
 export {
   type AiSwitches,
   approveSettings,

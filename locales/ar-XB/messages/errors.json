@@ -77,5 +77,27 @@
     "language_not_offered": "‏‮Choose‬‏ ‏‮one‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮languages‬‏ ‏‮offered‬‏ ‏‮for‬‏ ‏‮proposals.‬‏",
     "question_limit": "‏‮No‬‏ ‏‮more‬‏ ‏‮clarifying‬‏ ‏‮questions‬‏ ‏‮can‬‏ ‏‮be‬‏ ‏‮asked‬‏ ‏‮for‬‏ ‏‮this‬‏ ‏‮submission.‬‏",
     "already_answered": "‏‮This‬‏ ‏‮question‬‏ ‏‮has‬‏ ‏‮already‬‏ ‏‮been‬‏ ‏‮answered.‬‏"
+  },
+  "routing": {
+    "company_not_allowed": "‏‮You‬‏ ‏‮cannot‬‏ ‏‮route‬‏ ‏‮to‬‏ ‏‮this‬‏ ‏‮company:‬‏ ‏‮it‬‏ ‏‮is‬‏ ‏‮inactive,‬‏ ‏‮outside‬‏ ‏‮your‬‏ ‏‮companies,‬‏ ‏‮or‬‏ ‏‮your‬‏ ‏‮level‬‏ ‏‮there‬‏ ‏‮is‬‏ ‏‮below‬‏ ‏‮the‬‏ ‏‮topic''s.‬‏",
+    "not_routable": "‏‮This‬‏ ‏‮topic‬‏ ‏‮cannot‬‏ ‏‮be‬‏ ‏‮routed‬‏ ‏‮now.‬‏ ‏‮Reload‬‏ ‏‮the‬‏ ‏‮page‬‏ ‏‮to‬‏ ‏‮see‬‏ ‏‮where‬‏ ‏‮it‬‏ ‏‮stands.‬‏",
+    "line_or_department_invalid": "‏‮Choose‬‏ ‏‮an‬‏ ‏‮active‬‏ ‏‮business‬‏ ‏‮line‬‏ ‏‮and‬‏ ‏‮department‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮chosen‬‏ ‏‮company.‬‏",
+    "curator_not_candidate": "‏‮This‬‏ ‏‮person‬‏ ‏‮cannot‬‏ ‏‮curate‬‏ ‏‮the‬‏ ‏‮topic.‬‏ ‏‮Choose‬‏ ‏‮a‬‏ ‏‮curator‬‏ ‏‮of‬‏ ‏‮the‬‏ ‏‮company‬‏ ‏‮and‬‏ ‏‮line‬‏ ‏‮who‬‏ ‏‮may‬‏ ‏‮see‬‏ ‏‮the‬‏ ‏‮topic''s‬‏ ‏‮level.‬‏",
+    "proposal_mismatch": "‏‮The‬‏ ‏‮proposal‬‏ ‏‮shown‬‏ ‏‮is‬‏ ‏‮not‬‏ ‏‮this‬‏ ‏‮topic''s.‬‏ ‏‮Reload‬‏ ‏‮the‬‏ ‏‮page.‬‏",
+    "canonical_required": "‏‮The‬‏ ‏‮card‬‏ ‏‮is‬‏ ‏‮not‬‏ ‏‮in‬‏ ‏‮English.‬‏ ‏‮Write‬‏ ‏‮the‬‏ ‏‮English‬‏ ‏‮title‬‏ ‏‮and‬‏ ‏‮summary,‬‏ ‏‮then‬‏ ‏‮route‬‏ ‏‮the‬‏ ‏‮topic.‬‏"
+  },
+  "content": {
+    "canonical_not_needed": "‏‮An‬‏ ‏‮English‬‏ ‏‮version‬‏ ‏‮is‬‏ ‏‮needed‬‏ ‏‮only‬‏ ‏‮for‬‏ ‏‮a‬‏ ‏‮title‬‏ ‏‮or‬‏ ‏‮summary‬‏ ‏‮written‬‏ ‏‮in‬‏ ‏‮another‬‏ ‏‮language.‬‏",
+    "canonical_exists": "‏‮An‬‏ ‏‮English‬‏ ‏‮version‬‏ ‏‮of‬‏ ‏‮this‬‏ ‏‮text‬‏ ‏‮is‬‏ ‏‮already‬‏ ‏‮saved.‬‏"
+  },
+  "decision": {
+    "declaration_required": "‏‮Confirm‬‏ ‏‮first‬‏ ‏‮whether‬‏ ‏‮you‬‏ ‏‮have‬‏ ‏‮a‬‏ ‏‮conflict‬‏ ‏‮of‬‏ ‏‮interest‬‏ ‏‮on‬‏ ‏‮this‬‏ ‏‮topic.‬‏",
+    "conflict_declared": "‏‮You‬‏ ‏‮declared‬‏ ‏‮a‬‏ ‏‮conflict‬‏ ‏‮of‬‏ ‏‮interest‬‏ ‏‮on‬‏ ‏‮this‬‏ ‏‮topic,‬‏ ‏‮so‬‏ ‏‮you‬‏ ‏‮cannot‬‏ ‏‮decide‬‏ ‏‮on‬‏ ‏‮it.‬‏ ‏‮Ask‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office‬‏ ‏‮to‬‏ ‏‮reroute‬‏ ‏‮it.‬‏",
+    "not_open": "‏‮This‬‏ ‏‮decision‬‏ ‏‮is‬‏ ‏‮not‬‏ ‏‮available‬‏ ‏‮for‬‏ ‏‮the‬‏ ‏‮topic‬‏ ‏‮now.‬‏ ‏‮Reload‬‏ ‏‮the‬‏ ‏‮page‬‏ ‏‮to‬‏ ‏‮see‬‏ ‏‮where‬‏ ‏‮it‬‏ ‏‮stands.‬‏",
+    "reason_not_allowed": "‏‮Choose‬‏ ‏‮an‬‏ ‏‮active‬‏ ‏‮rejection‬‏ ‏‮reason‬‏ ‏‮from‬‏ ‏‮the‬‏ ‏‮list:‬‏ ‏‮the‬‏ ‏‮author‬‏ ‏‮must‬‏ ‏‮be‬‏ ‏‮able‬‏ ‏‮to‬‏ ‏‮read‬‏ ‏‮it.‬‏",
+    "assessment_changed": "‏‮The‬‏ ‏‮topic''s‬‏ ‏‮assessment‬‏ ‏‮has‬‏ ‏‮changed.‬‏ ‏‮Reload‬‏ ‏‮the‬‏ ‏‮page‬‏ ‏‮and‬‏ ‏‮check‬‏ ‏‮it‬‏ ‏‮before‬‏ ‏‮you‬‏ ‏‮decide.‬‏"
+  },
+  "resubmit": {
+    "not_returned": "‏‮Only‬‏ ‏‮a‬‏ ‏‮topic‬‏ ‏‮returned‬‏ ‏‮for‬‏ ‏‮rework‬‏ ‏‮can‬‏ ‏‮be‬‏ ‏‮sent‬‏ ‏‮again.‬‏ ‏‮Reload‬‏ ‏‮the‬‏ ‏‮page‬‏ ‏‮to‬‏ ‏‮see‬‏ ‏‮where‬‏ ‏‮it‬‏ ‏‮stands.‬‏"
   }
 }

@@ -99,7 +99,7 @@ export async function applyRulesPatch(
   });
 }
 
-async function writeDraft(
+export async function writeDraft(
   tx: Tx,
   actor: Actor,
   s: SubmissionRow,
@@ -112,6 +112,11 @@ async function writeDraft(
     languageSource: LanguageSource | null;
     /** The revision an author's edit replaces (card.edited records it before and after). */
     previous?: DraftRow;
+    /**
+     * False for a resubmission (slice 1.4): the submission is confirmed and immutable, and the topic's
+     * company follows the card version (tema.resubmit_topic), not the submission.
+     */
+    syncProposedCompany?: boolean;
   },
 ): Promise<DraftRow> {
   const id = await insertDraft(tx, {
@@ -124,7 +129,7 @@ async function writeDraft(
     languageSource: d.languageSource,
   });
   const proposed = d.fields.proposed_company_id ?? null;
-  if (proposed !== s.proposed_company_id) {
+  if (d.syncProposedCompany !== false && proposed !== s.proposed_company_id) {
     await setProposedCompany(tx, s.id, proposed);
     s.proposed_company_id = proposed;
   }

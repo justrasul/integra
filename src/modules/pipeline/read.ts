@@ -7,11 +7,14 @@ import type {
   AssessmentMode,
   AssessmentReason,
   ConfidentialityLevel,
+  DeciderRole,
+  DecisionKind,
   LanguageSource,
   RoleCode,
   TopicState,
   TransitionAction,
 } from '@/platform/schema';
+import { authorResource, readTopicRow, staffResource, type TopicRow } from './topic-row';
 
 // The read lane of slice 1.3 (docs/plans/stage-1.md §F.0.2): the author's own topic page and the routing
 // queue of the protocol office. Each loader authorises, opens the actor's transaction, writes its read
@@ -24,20 +27,14 @@ import type {
 // its code, the queue group is `unassigned` or a company ID, and the page renders them from the catalog
 // and the dictionary. The segment viewer is the intake module's (it owns the segments); it asks
 // topicReadAccess here for the topic's facts and the reader's role.
+//
+// Slice 1.4 widens the readers to every staff role of §B.4 (tema.topic_visible_to_actor in row-level
+// security; topicReader below with every relation attribute), adds the author's result to the author's
+// page (tema.author_topic_decisions: reason and comment, never the decider), and marks a queue row whose
+// resubmission changed its company ("Re-routing required"). The staff views are in staff-view.ts.
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/** The facts of a topic that decide who may read it. */
-export interface TopicFacts {
-  topicId: string;
-  submissionId: string;
-  authorId: string;
-  /** The submission company: the chain of the author's entries. */
-  authorCompanyId: string;
-  /** The current company: the proposed company, or the holding while unrouted. */
-  companyId: string;
-  confidentiality: ConfidentialityLevel;
-}
+/** The facts of a topic that decide who may read it and how (a TopicRow, topic-row.ts). */
+export type TopicFacts = TopicRow;
 
 /** How the actor reads a topic: the role, the company whose scope it runs under and the reach. */
 export interface TopicReader {
@@ -46,46 +43,31 @@ export interface TopicReader {
   reach: ReadReach;
 }
 
-async function topicFacts(tx: Tx, topicId: string): Promise<TopicFacts | null> {
-  if (typeof topicId !== 'string' || !UUID_RE.test(topicId)) return null;
-  const row = await tx
-    .selectFrom('tema.topics')
-    .select(['id', 'submission_id', 'author_id', 'author_company_id', 'company_id', 'confidentiality'])
-    .where('id', '=', topicId)
-    .executeTakeFirst();
-  return row
-    ? {
-        topicId: row.id,
-        submissionId: row.submission_id,
-        authorId: row.author_id,
-        authorCompanyId: row.author_company_id,
-        companyId: row.company_id,
-        confidentiality: row.confidentiality,
-      }
-    : null;
-}
-
 /**
- * Who reads the topic, and how: its author as `author` on the submission company (reach `own`), else
- * the protocol office in the topic's company scope up to its level (reach `company` when the role's
- * membership is in the topic's company, else `subtree`). ForbiddenError otherwise.
+ * Who reads the topic, and how: its author as `author` on the submission company (reach `own`), else a
+ * staff role that the relations of slice 1.4 allow topic.read on the topic's current company (protocol
+ * office, top executive and auditor up to their level; a curator on a routed topic of their line or
+ * assigned to them; a department member of the topic's line and department). The reach is `company`
+ * when the role's membership is in the topic's company, else `subtree`. ForbiddenError otherwise.
+ * Row-level security (tema.topic_visible_to_actor) is the same rule in SQL (tests/access-rls-parity).
  */
 export function topicReader(actor: Actor, facts: TopicFacts): TopicReader {
-  const own = {
-    companyId: facts.authorCompanyId,
-    ownerId: facts.authorId,
-    confidentiality: facts.confidentiality,
-  };
+  const own = authorResource(facts);
   if (facts.authorId === actor.userId && can(actor, 'topic.read', own)) {
     return { role: 'author', companyId: facts.authorCompanyId, reach: 'own' };
   }
-  const staff = {
-    companyId: facts.companyId,
-    ownerId: facts.authorId,
-    confidentiality: facts.confidentiality,
-  };
-  authorize(actor, 'topic.read', staff);
-  const role = actingRole(actor, 'topic.read', staff);
+  return staffReader(actor, facts, 'topic.read');
+}
+
+/** The staff role the actor acts in for `action` on the topic, with its reach; ForbiddenError otherwise. */
+export function staffReader(
+  actor: Actor,
+  facts: TopicFacts,
+  action: 'topic.read' | 'topic.read_author_identity' | 'attachment.read',
+): TopicReader {
+  const staff = staffResource(facts);
+  authorize(actor, action, staff);
+  const role = actingRole(actor, action, staff);
   if (!role) throw new Error('unreachable: authorised without a role');
   return {
     role: role.role,
@@ -104,9 +86,33 @@ export async function topicReadAccess(
   actor: Actor,
   topicId: string,
 ): Promise<{ facts: TopicFacts; reader: TopicReader }> {
-  const facts = await topicFacts(tx, topicId);
+  const facts = await readTopicRow(tx, topicId);
   if (!facts) throw new DomainError('errors.not_found');
   return { facts, reader: topicReader(actor, facts) };
+}
+
+/** A card version as stored: its structured fields and its free text (content field → original text). */
+export interface CardVersionContent {
+  fields: Record<string, unknown>;
+  texts: Record<string, string>;
+}
+
+/**
+ * The structured fields and the free-text originals of a card version, in the caller's transaction (the
+ * staff view; the routing rules, as the worker). Errors: errors.not_found (no such version, or hidden).
+ */
+export async function readCardVersion(tx: Tx, cardVersionId: string): Promise<CardVersionContent> {
+  const version = await tx
+    .selectFrom('tema.topic_card_versions')
+    .select('fields')
+    .where('id', '=', cardVersionId)
+    .executeTakeFirst();
+  if (!version) throw new DomainError('errors.not_found');
+  const texts = await readOriginals(tx, { ownerType: 'card', ownerId: cardVersionId });
+  return {
+    fields: version.fields as Record<string, unknown>,
+    texts: Object.fromEntries(texts.map((x) => [x.field, x.text])),
+  };
 }
 
 /** The topic of a submission, once registered (the intake module's view of its own submission). */
@@ -150,7 +156,56 @@ export interface OwnTopic {
   /** The card's free text: content field → original text, in the original language. */
   texts: Record<string, string>;
   transitions: TopicTransitionView[];
+  /** The author's result: every decision on the topic, with reason and comment, never the decider. */
+  decisions: AuthorDecision[];
   createdAt: Date;
+}
+
+/** A decision as its topic's author reads it (tema.author_topic_decisions). */
+export interface AuthorDecision {
+  decisionId: string;
+  /** The topic revision the decision was made on. */
+  revision: number;
+  kind: DecisionKind;
+  /** The decider's role code (curator, top_executive): never who decided. */
+  actorRole: DeciderRole;
+  decidedAt: Date;
+  /** The rejection reason (dictionary), whatever its state now; null for other kinds. */
+  reasonId: string | null;
+  /** The reason's names per locale (dictionary data); the page picks the reader's locale. */
+  reasonNames: Record<string, string> | null;
+  /** The comment: its original first, then any translation (slices 1.6, 1.14). */
+  comments: { textId: string; locale: string; text: string; engine: string; isOriginal: boolean }[];
+}
+
+/** The author's result on their own topic, in the author's transaction (TL003 for anyone else). */
+async function authorDecisions(tx: Tx, topicId: string): Promise<AuthorDecision[]> {
+  const { rows } = await sql<{
+    decision_id: string;
+    topic_revision: number;
+    kind: DecisionKind;
+    actor_role: DeciderRole;
+    decided_at: Date;
+    reason_id: string | null;
+    reason_name_i18n: Record<string, string> | null;
+    comment_texts: { text_id: string; locale: string; text: string; engine: string; is_original: boolean }[];
+  }>`select * from tema.author_topic_decisions(${topicId}::uuid)`.execute(tx);
+  return rows.map((r) => ({
+    decisionId: r.decision_id,
+    revision: r.topic_revision,
+    kind: r.kind,
+    actorRole: r.actor_role,
+    decidedAt: r.decided_at,
+    reasonId: r.reason_id,
+    reasonNames: r.reason_name_i18n,
+    comments: r.comment_texts.map((c) => ({
+      textId: c.text_id,
+      locale: c.locale,
+      text: c.text,
+      engine: c.engine,
+      isOriginal: c.is_original,
+    })),
+  }));
 }
 
 /**
@@ -159,13 +214,9 @@ export interface OwnTopic {
  */
 export async function getOwnTopic(db: Db, actor: Actor, topicId: string): Promise<OwnTopic> {
   return withActor(db, { userId: actor.userId, requestId: actor.requestId }, async (tx) => {
-    const facts = await topicFacts(tx, topicId);
+    const facts = await readTopicRow(tx, topicId);
     if (!facts || facts.authorId !== actor.userId) throw new DomainError('errors.not_found');
-    authorize(actor, 'topic.read', {
-      companyId: facts.authorCompanyId,
-      ownerId: facts.authorId,
-      confidentiality: facts.confidentiality,
-    });
+    authorize(actor, 'topic.read', authorResource(facts));
     await recordView(
       tx,
       'topic.viewed',
@@ -209,6 +260,7 @@ export async function getOwnTopic(db: Db, actor: Actor, topicId: string): Promis
       .where('x.topic_id', '=', facts.topicId)
       .orderBy('x.revision')
       .execute();
+    const decisions = await authorDecisions(tx, facts.topicId);
     return {
       topicId: t.id,
       publicId: t.public_id,
@@ -233,6 +285,7 @@ export async function getOwnTopic(db: Db, actor: Actor, topicId: string): Promis
         actorRole: x.actor_role,
         createdAt: x.created_at,
       })),
+      decisions,
       createdAt: t.created_at,
     };
   });
@@ -251,6 +304,10 @@ export interface TopicListRow {
   originalLanguage: string;
   /** The card title in the original language (the author's words), or null when the card has none. */
   title: string | null;
+  /** The topic revision (a routing form sends it back as the revision it saw). */
+  revision: number;
+  /** The last move was a resubmission that changed the company: the queue shows "Re-routing required". */
+  reroutingRequired: boolean;
   createdAt: Date;
 }
 
@@ -273,6 +330,8 @@ async function listRows(tx: Tx, where: (q: ReturnType<typeof baseList>) => Retur
     assessmentReason: r.assessment_reason,
     originalLanguage: r.original_language,
     title: titleOf.get(r.card_version_id) ?? null,
+    revision: r.revision,
+    reroutingRequired: r.rerouting_required === true,
     createdAt: r.created_at,
   }));
 }
@@ -292,6 +351,10 @@ function baseList(tx: Tx) {
       't.assessment_reason',
       't.original_language',
       't.card_version_id',
+      't.revision',
+      sql<boolean>`exists (select 1 from tema.stage_transitions x
+                            where x.topic_id = t.id and x.revision = t.revision
+                              and x.action = 'resubmit_reroute')`.as('rerouting_required'),
       't.created_at',
     ]);
 }

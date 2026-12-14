@@ -6,14 +6,17 @@ import {
   type AuditBody,
   assertNoPersonalData,
   type BodiedAction,
+  canonicalWrittenBody,
   cardDraftedBody,
   cardEditedBody,
   clarificationAnsweredBody,
   clarificationAskedBody,
+  conflictDeclaredBody,
   consentRecordedBody,
   consentWithdrawnBody,
   dsrClosedBody,
   dsrReceivedBody,
+  escalationResolvedBody,
   routingProposedBody,
   submissionClarificationRequestedBody,
   submissionCreatedBody,
@@ -21,7 +24,10 @@ import {
   submissionReadyBody,
   submissionTextAddedBody,
   topicAssessedBody,
+  topicDecisionBody,
   topicRegisteredBody,
+  topicResubmittedBody,
+  topicRoutedBody,
 } from '../src/modules/audit';
 import { buildEntryBody } from '../src/modules/audit/append';
 import { READ_VIEWS } from '../src/modules/audit/read-views';
@@ -32,8 +38,10 @@ import { READ_VIEWS } from '../src/modules/audit/read-views';
 // added to the registry after Stage 0 without a builder (decision lane) or a view (read lane) fails.
 // The real audit.append of each action, with the verifier over the chain, is in tests/consent-v3.test.ts
 // (consent.*, dsr.received, dsr.answered), tests/topics-db.test.ts (topic.registered, topic.assessed),
-// tests/content-texts-db.test.ts (dsr.refused) and tests/intake-flow-db.test.ts (submission.*, card.*,
-// clarification.*).
+// tests/content-texts-db.test.ts (dsr.refused), tests/intake-flow-db.test.ts (submission.*, card.*,
+// clarification.*) and tests/funnel-domain-db.test.ts (slice 1.4: topic.routed, topic.rerouted,
+// content.canonical_written, conflict.declared, topic.taken, topic.returned, topic.rejected,
+// topic.escalated, topic.escalation_resolved, topic.resubmitted, routing.proposed).
 
 /** The registry as Stage 0 closed it (commit 97e12a4); written out so that a new action cannot hide. */
 const STAGE_0_ACTIONS = [
@@ -214,7 +222,112 @@ const BODIES: AuditBody[] = [
   ...(['processing', 'awaiting_clarification'] as const).map((before) =>
     submissionReadyBody({ submissionId: ID, before }),
   ),
+  // Slice 1.4: the human funnel.
+  ...(['route', 'reroute'] as const).map((action) =>
+    topicRoutedBody({
+      action,
+      topicId: ID,
+      submissionId: USER,
+      routingEventId: COMPANY,
+      proposalId: action === 'route' ? COMPANY : null,
+      followedProposal: action === 'route',
+      before: {
+        companyId: COMPANY,
+        businessLineId: null,
+        departmentId: null,
+        curatorId: action === 'route' ? null : USER,
+        stage: action === 'route' ? 'scored' : 'with_curator',
+      },
+      after: { companyId: COMPANY, businessLineId: ID, departmentId: null, curatorId: USER },
+      toStage: 'with_curator',
+      revision: 3,
+    }),
+  ),
+  ...(['title', 'summary'] as const).map((field) =>
+    canonicalWrittenBody({
+      textId: ID,
+      topicId: ID,
+      submissionId: USER,
+      cardVersionId: COMPANY,
+      field,
+      locale: 'en',
+    }),
+  ),
+  conflictDeclaredBody({
+    declarationId: ID,
+    topicId: ID,
+    submissionId: USER,
+    topicRevision: 3,
+    hasConflict: false,
+    relation: 'none',
+    noteTextId: null,
+  }),
+  conflictDeclaredBody({
+    declarationId: ID,
+    topicId: ID,
+    submissionId: USER,
+    topicRevision: 3,
+    hasConflict: true,
+    relation: 'family',
+    noteTextId: COMPANY,
+  }),
+  ...(['take', 'rework', 'reject', 'escalate'] as const).map((kind) =>
+    topicDecisionBody({
+      kind,
+      topicId: ID,
+      submissionId: USER,
+      decisionId: COMPANY,
+      declarationId: ID,
+      commentTextId: kind === 'take' ? null : COMPANY,
+      seen: { mode: 'not_ai_assessed', scoreId: null, band: null, flags: [] },
+      from: { stage: 'with_curator', state: 'active', escalated: false },
+      to: {
+        stage: kind === 'take' ? 'department_review' : 'with_curator',
+        state: kind === 'rework' ? 'returned' : kind === 'reject' ? 'rejected' : 'active',
+        escalated: kind === 'escalate',
+      },
+      revision: 4,
+      rejectionReasonId: kind === 'reject' ? ID : null,
+      escalationId: kind === 'escalate' ? ID : null,
+      dueAt: kind === 'escalate' ? AT : null,
+    }),
+  ),
+  topicDecisionBody({
+    kind: 'take',
+    topicId: ID,
+    submissionId: USER,
+    decisionId: COMPANY,
+    declarationId: ID,
+    commentTextId: null,
+    seen: { mode: 'ai', scoreId: ID, band: 'workable', flags: ['low_confidence', 'stale.score'] },
+    from: { stage: 'with_curator', state: 'active', escalated: true },
+    to: { stage: 'department_review', state: 'active', escalated: false },
+    revision: 6,
+  }),
+  escalationResolvedBody({
+    escalationId: ID,
+    topicId: ID,
+    submissionId: USER,
+    decisionId: COMPANY,
+    resolution: 'reject',
+  }),
+  ...([true, false] as const).map((reroutingRequired) =>
+    topicResubmittedBody({
+      topicId: ID,
+      submissionId: USER,
+      cardVersionId: COMPANY,
+      cardVersion: 2,
+      reroutingRequired,
+      before: { stage: 'with_curator', state: 'returned', companyId: COMPANY, cardVersionId: ID },
+      companyId: COMPANY,
+      toStage: reroutingRequired ? 'scored' : 'with_curator',
+      revision: 5,
+    }),
+  ),
 ];
+
+/** The registry labels of the read-lane views (READ_VIEWS keys may differ from their labels). */
+const readLabels: string[] = Object.values(READ_VIEWS).map((v) => v.label);
 
 describe('audit bodies (§F.0.1)', () => {
   it('has a builder for every decision action added after Stage 0, and a view for every read action', () => {
@@ -223,14 +336,17 @@ describe('audit bodies (§F.0.1)', () => {
     for (const action of added) {
       if (AUDIT_ACTIONS[action].lane === 'decision')
         expect(Object.keys(AUDIT_BODY_SPECS), action).toContain(action);
-      else expect(Object.keys(READ_VIEWS), action).toContain(action);
+      else expect(readLabels, action).toContain(action);
     }
     for (const action of Object.keys(AUDIT_BODY_SPECS)) {
       expect(AUDIT_ACTIONS[action as AuditAction]?.lane, action).toBe('decision');
     }
-    for (const action of Object.keys(READ_VIEWS)) {
-      expect(AUDIT_ACTIONS[action as AuditAction]?.lane, action).toBe('read');
+    // A view key names one view; several views may share a label (topic.viewed: own_card and card).
+    for (const [key, spec] of Object.entries(READ_VIEWS)) {
+      expect(AUDIT_ACTIONS[spec.label as AuditAction]?.lane, key).toBe('read');
     }
+    const views = Object.values(READ_VIEWS).map((v) => `${v.subjectType}/${v.view}`);
+    expect(new Set(views).size, 'one subject type and view per key').toBe(views.length);
   });
 
   it('builds a body for every action with a spec', () => {
