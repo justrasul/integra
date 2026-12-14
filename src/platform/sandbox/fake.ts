@@ -7,13 +7,16 @@ import {
   type SandboxTaskKind,
   sandboxRequestSchema,
 } from './contract';
+import { assertMatchesRef, digestOf, pairTaskFiles } from './files';
 import type { SandboxRunner, SandboxTask } from './port';
 
 // FakeSandboxRunner (docs/plans/stage-1.md §D.2 "SandboxRunner"): returns fixtures keyed by the SHA-256
 // of the task's input file, for unit tests where the bytes are fixed. No process, no spool. It checks
-// the request and each fixture against the same contract as the real runners and applies the same
-// output caps, so a test cannot pass on a result the real runner would refuse. Production start-up
-// refuses it (src/platform/adapters.ts). First version (slice 1.1a).
+// the request, the files handed over (./files.ts, the same check as the real runners: count, names,
+// size and SHA-256 of the bytes) and each fixture against the same contract, and applies the same
+// output caps, so a test cannot pass on a task or a result the real runner would refuse. A stream body
+// is read to its end. Production start-up refuses it (src/platform/adapters.ts). First version (slice
+// 1.1a).
 
 export type SandboxFixture = {
   [K in SandboxTaskKind]: { kind: K; output: SandboxOutput<K> };
@@ -44,6 +47,9 @@ export class FakeSandboxRunner implements SandboxRunner {
       limits: task.limits,
     });
     if (!request.success) throw new Error('FakeSandboxRunner: the request does not match the contract');
+    for (const { ref, file } of pairTaskFiles(task.input, task.files)) {
+      assertMatchesRef(ref, await digestOf(file.body));
+    }
     task.signal.throwIfAborted();
     const sha256 = (task.input as { file?: { sha256: string } }).file?.sha256 ?? null;
     this.calls.push({ kind: task.kind, sha256 });

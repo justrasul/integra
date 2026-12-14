@@ -4,10 +4,12 @@ import type { SandboxInput, SandboxLimits, SandboxResult, SandboxTaskKind } from
 // The SandboxRunner port (docs/plans/stage-1.md §D.2, §E.3). A platform port because documents, stt and
 // scoring (embeddings) all use it and none of them may import another for it (§D.1).
 //
-// Runners: ProcessSandboxRunner (./process.ts; local, `unshare -n`, rlimits and an unprivileged user,
-// generated fictional fixtures only) and FakeSandboxRunner (./fake.ts; unit tests) since slice 1.1a;
-// SpoolSandboxRunner (compose: the shared tmpfs spool and the sandbox container without network) in
-// slice 1.9. Production start-up refuses the fake and the process runner (src/platform/adapters.ts).
+// Runners: ProcessSandboxRunner (./process.ts; local: its own root, network, IPC and mount namespaces,
+// rlimits and an unprivileged user; generated fictional fixtures only, development and test) and
+// FakeSandboxRunner (./fake.ts; unit tests) since slice 1.1a; SpoolSandboxRunner (compose: the shared
+// tmpfs spool and the sandbox container without network) in slice 1.9. Every runner throws only
+// SandboxRequestError and SandboxUnavailableError (./errors.ts) and checks the files against the input
+// (./files.ts). Production start-up refuses the fake and the process runner (src/platform/adapters.ts).
 
 export type { SandboxInput, SandboxLimits, SandboxResult, SandboxTaskKind } from './contract';
 

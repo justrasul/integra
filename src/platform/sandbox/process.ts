@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
-import { constants, existsSync, statSync } from 'node:fs';
-import { access, chmod, copyFile, mkdir, readdir, readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { constants, existsSync } from 'node:fs';
+import { access, chmod, chown, copyFile, mkdir, readdir, readFile } from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Logger } from 'pino';
@@ -13,53 +15,86 @@ import {
   type SandboxOutput,
   type SandboxResult,
   type SandboxTaskKind,
-  type SpoolFileRef,
   sandboxRequestSchema,
   sandboxResultSchema,
 } from './contract';
+import { SandboxRequestError, SandboxUnavailableError } from './errors';
+import { assertMatchesRef, pairTaskFiles } from './files';
 import type { SandboxRunner, SandboxTask } from './port';
 import {
+  clearSpoolRoot,
   createJobDir,
+  jobDirIdentity,
   prepareSpoolRoot,
   REQUEST_FILE,
   RESULT_FILE,
   readSpoolFile,
   removeJobDir,
+  SpoolError,
+  sameJobDir,
   writeSpoolFile,
 } from './spool';
 
+export { SandboxRequestError, SandboxUnavailableError } from './errors';
+
 // ProcessSandboxRunner (docs/plans/stage-1.md §D.2 "SandboxRunner", §E.3 "Here (no Docker)"): runs the
-// Python entry point once per job on this machine, for development, test and demo on generated
-// fictional fixtures only (src/platform/adapters.ts refuses `process` in staging and production). The
-// real rails, first version (slice 1.1a); the compose runner of slice 1.9 shares the spool rules and the
-// contract.
+// Python entry point once per job on this machine, for development and test on generated fictional
+// fixtures only (src/platform/adapters.ts refuses `process` in demo, staging and production). The real
+// rails, first version (slice 1.1a, hardened after its review); the compose runner of slice 1.9 shares
+// the spool rules and the contract.
 //
 // One job:
-//   1. the job's spool directory is created (spool.ts: mode 2770, the spool group); the input files and
-//      request.json are written there (0660) and checked against the input's references;
+//   1. the input files are paired with the input's references (./files.ts); the job's spool directory
+//      is created (spool.ts: mode 2770, the spool group); the files and request.json are written there
+//      (0660) and checked against the references (size and SHA-256);
 //   2. the entry point starts as
-//        unshare -n -- prlimit <limits> -- setpriv --reuid U --regid G --clear-groups --no-new-privs
-//          --inh-caps=-all --bounding-set=-all -- python3 -I -S main.py <job directory>
-//      so it has no network (a new network namespace with only a loopback that is down), runs as an
-//      unprivileged user with no supplementary group, no capability and no way to gain one, and has the
-//      request's RLIMIT_AS, RLIMIT_CPU, RLIMIT_FSIZE and RLIMIT_NOFILE, plus no core files and a bound
-//      on its processes. The environment is a fixed, clean one; stdin is /dev/null;
+//        setpriv --pdeathsig=KILL -- unshare -n -m -i -u -- /bin/sh -c <ROOT_SCRIPT> ...
+//          chroot <root> prlimit <limits> -- setpriv --reuid U --regid G --clear-groups --no-new-privs
+//            --inh-caps=-all --bounding-set=-all --pdeathsig=KILL -- python3 -I -S /code/main.py /job
+//      ROOT_SCRIPT, still root but in the new mount namespace, builds the job's own root on a tmpfs: /usr
+//      and the library directories read-only, /etc holding only ld.so.cache, a /dev with null, zero,
+//      full, random and urandom, a fresh /tmp and /dev/shm (tmpfs, at most maxFileBytes each, gone with
+//      the job), a /proc of its own that shows only the sandbox's own processes (hidepid=invisible), the
+//      entry point read-only at /code and the job directory at /job; the root is then made read-only.
+//      So the sandbox:
+//        - has no network: no interface but a loopback that is down (IP), no Unix socket of the host
+//          (its file system is not visible; abstract sockets belong to the network namespace), its own
+//          System V IPC and host name;
+//        - sees no file of the host but the system's programs and libraries: not the repository, not
+//          .env.local, not the spool root or another job;
+//        - runs as an unprivileged user with no supplementary group, no capability and no way to gain
+//          one; a chrooted process may not create a user namespace (unshare(2), EPERM), so it cannot
+//          regain capabilities there either (review of slice 1.1a);
+//        - has the request's RLIMIT_AS, RLIMIT_CPU, RLIMIT_FSIZE and RLIMIT_NOFILE, no core files and a
+//          bound on its processes; a fixed, clean environment; stdin /dev/null;
+//        - is killed when the worker dies (PR_SET_PDEATHSIG, set again after the user change, which
+//          clears it);
 //   3. a wall-clock timer kills the whole process group (the child leads a new session); when the child
-//      exits, the group is killed again, and any process still running as the sandbox user is killed
-//      and waited for (a process that left the group with setsid does not outlive its job);
-//   4. result.json is read without following links, checked against the contract and the output caps;
-//   5. the job directory is removed, whatever happened.
+//      exits, the group is killed again, and any process still running as the sandbox user is killed as
+//      that user (`kill -9 -1`, never a PID root picked, which could have been reused) and waited for;
+//   4. the job directory must still be the one the worker created (device and inode); result.json is
+//      read without following links, checked against the contract and the output caps;
+//   5. the job directory and anything else in the spool root are removed, whatever happened; a failure
+//      to remove is logged and does not replace the job's result.
 // stdout and stderr are drained and counted, never logged: they may echo the input.
 //
-// Requirements: root (for `unshare -n` and setpriv) and util-linux's unshare, prlimit and setpriv. When
-// the process is not root, the runner refuses unless `allowUnisolated` is set (development only:
-// SANDBOX_ALLOW_UNISOLATED, which adapters.ts refuses elsewhere); it then runs under prlimit alone, as
-// the current user, with the network. One job at a time per runner, and the sandbox user belongs to
-// this runner: two runners must not share a user (step 3 would kill the other's job).
+// One runner per sandbox user: create() takes a lock on the user for the runner's lifetime (an abstract
+// Unix socket, released when the process dies), refuses a user or group that has an account on this
+// machine (the sweep kills every process of the user), kills what an earlier runner of the user left,
+// empties the spool, and runs a self-check through the same chain: the right user, no Unix socket of
+// the host reachable, no IP route, no user namespace, no host path visible. Any failure is a
+// SandboxUnavailableError. One job at a time per runner.
 //
-// What this runner does not isolate (the container of slice 1.9 does): the file system. The sandbox
-// user reads what any user may read and writes where any user may write (for example /tmp); only the
-// spool's modes keep it out of the worker's files. Inputs are generated fictional fixtures here.
+// Requirements: root (namespaces, mounts, setpriv), util-linux's unshare, prlimit, setpriv and mount,
+// coreutils' chroot, and a python3 below /usr. When the process is not root, the runner refuses unless
+// `allowUnisolated` is set (development only: SANDBOX_ALLOW_UNISOLATED, which adapters.ts refuses
+// elsewhere); it then runs under prlimit alone, as the current user, with the network and the host's
+// file system.
+//
+// What it does not do (the container of slice 1.9 does, or a dated note in the plan says who): no
+// seccomp filter (an AF_VSOCK socket can still be created; nothing listens to it here), no cgroup (the
+// tmpfs pages and the job directory's file count are bounded by the tmpfs size and nothing else), and
+// the system's programs and libraries stay readable.
 
 /** User and group of the sandbox (§E.3: "10001:10001"); the group is the spool group. */
 export const SANDBOX_UID = 10001;
@@ -72,6 +107,8 @@ const CLOSE_GRACE_MS = 2000;
 const STRAY_WAIT_MS = 2000;
 /** result.json may be larger than its text: JSON escapes and the fixed fields. */
 const RESULT_OVERHEAD_BYTES = 256 * 1024;
+/** Inodes per tmpfs of a job (/tmp, /dev/shm): a technical bound on what a job can create there. */
+const TMPFS_INODES = 4096;
 
 const ENTRY_POINT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -90,36 +127,115 @@ const CLEAN_ENV = Object.freeze({
   LC_ALL: 'C.UTF-8',
   TZ: 'UTC',
   HOME: '/nonexistent',
+  TMPDIR: '/tmp',
 });
 
-export class SandboxUnavailableError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SandboxUnavailableError';
-  }
-}
+/**
+ * Builds the job's root and enters it (run by /bin/sh as root, inside the new mount namespace; the
+ * mounts vanish with the namespace when the job ends). Arguments: root, code directory, job
+ * directory, tmpfs size in bytes, chroot, then the command to run inside. No value from a task reaches
+ * this script: the paths are the runner's and the sizes are numbers.
+ */
+const ROOT_SCRIPT = `set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+root=$1; code=$2; job=$3; tmpsize=$4; chroot=$5; shift 5
+mount -t tmpfs -o mode=0755,size=1m,nr_inodes=256,nosuid,nodev tmpfs "$root"
+for d in usr bin sbin lib lib32 lib64 libx32; do
+  if [ -L "/$d" ]; then ln -s "$(readlink "/$d")" "$root/$d"
+  elif [ -d "/$d" ]; then
+    mkdir "$root/$d"; mount --bind "/$d" "$root/$d"; mount -o remount,bind,ro,nosuid,nodev "$root/$d"
+  fi
+done
+mkdir "$root/etc" "$root/dev" "$root/proc" "$root/tmp" "$root/code" "$root/job"
+if [ -f /etc/ld.so.cache ]; then
+  : > "$root/etc/ld.so.cache"
+  mount --bind /etc/ld.so.cache "$root/etc/ld.so.cache"; mount -o remount,bind,ro "$root/etc/ld.so.cache"
+fi
+mount -t tmpfs -o mode=0755,size=64k,nr_inodes=64,nosuid,noexec tmpfs "$root/dev"
+for n in null zero full random urandom; do : > "$root/dev/$n"; mount --bind "/dev/$n" "$root/dev/$n"; done
+mkdir "$root/dev/shm"
+for t in "$root/dev/shm" "$root/tmp"; do
+  mount -t tmpfs -o "mode=1777,size=$tmpsize,nr_inodes=${TMPFS_INODES},nosuid,nodev,noexec" tmpfs "$t"
+done
+mount -t proc -o nosuid,nodev,noexec,hidepid=invisible,subset=pid proc "$root/proc"
+mount --bind "$code" "$root/code"; mount -o remount,bind,ro,nosuid,nodev "$root/code"
+mount --bind "$job" "$root/job"; mount -o remount,bind,nosuid,nodev,noexec "$root/job"
+mount -o remount,bind,ro "$root"
+PATH=${CLEAN_ENV.PATH}
+unset PWD OLDPWD
+exec "$chroot" "$root" "$@"
+`;
 
-/** The caller's task does not match the contract (a bug in the worker, not in the sandbox). */
-export class SandboxRequestError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SandboxRequestError';
-  }
+/**
+ * The start-up self-check, run inside the sandbox through the same chain. Writes what it found to
+ * /job/selfcheck.json. argv[1]: a host path that must not be visible; /job/sockets.txt: the host's
+ * Unix socket paths (abstract ones start with @), none of which may be reachable.
+ */
+const SELF_CHECK = `import ctypes, errno, json, os, socket, sys
+def code(n):
+    return errno.errorcode.get(n, str(n))
+reached = 0
+with open("/job/sockets.txt", encoding="utf-8") as f:
+    paths = [line.rstrip("\\n") for line in f if line.strip()]
+for p in paths:
+    a = "\\0" + p[1:] if p.startswith("@") else p
+    for t in (socket.SOCK_STREAM, socket.SOCK_DGRAM, socket.SOCK_SEQPACKET):
+        s = socket.socket(socket.AF_UNIX, t)
+        try:
+            s.settimeout(0.5)
+            s.connect(a)
+            reached += 1
+            break
+        except OSError:
+            pass
+        finally:
+            s.close()
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+try:
+    s.settimeout(1)
+    s.connect(("192.0.2.1", 9))
+    inet = "connected"
+except OSError as e:
+    inet = code(e.errno) if e.errno else type(e).__name__
+finally:
+    s.close()
+libc = ctypes.CDLL(None, use_errno=True)
+userns = "created" if libc.unshare(0x10000000) == 0 else code(ctypes.get_errno())
+result = {
+    "uid": os.getuid(), "gid": os.getgid(), "groups": os.getgroups(),
+    "sockets": len(paths), "unixReached": reached, "inet": inet, "userns": userns,
+    "hostPathVisible": os.path.exists(sys.argv[1]),
 }
+with open("/job/selfcheck.json", "w", encoding="utf-8") as f:
+    json.dump(result, f)
+`;
+
+const SELF_CHECK_LIMITS: SandboxLimits = {
+  wallClockMs: 15_000,
+  cpuSeconds: 10,
+  memoryBytes: 512 * 1024 * 1024,
+  maxFileBytes: 1024 * 1024,
+  maxOpenFiles: 64,
+  maxOutputBytes: 64 * 1024,
+  maxSegments: 1,
+  maxSegmentChars: 1,
+};
+/** Most host socket paths the self-check tries (/proc/net/unix can be long on a busy machine). */
+const SELF_CHECK_MAX_SOCKETS = 2048;
 
 export interface ProcessSandboxRunnerOptions {
-  /** Directory of the runner: `code/` (the entry point, read-only) and `spool/` are made inside. */
+  /** Directory of the runner: `code/` (the entry point), `root/` (mount point) and `spool/` inside. */
   baseDir: string;
-  /** The sandbox user and group (also the spool group). Default 10001:10001. */
+  /** The sandbox user and group (also the spool group); no account may use them. Default 10001:10001. */
   uid?: number;
   gid?: number;
   /** Python file to run; default sandbox/tema_sandbox/main.py. Tests pass a probe. */
   entryPoint?: string;
-  /** Python interpreter; default the first python3 in the system directories. */
+  /** Python interpreter; default the first python3 in the system directories. Must be below /usr. */
   python?: string;
-  /** Not root: run without `unshare -n` and setpriv (development only). */
+  /** Not root: run under prlimit alone, without namespaces, root or user change (development only). */
   allowUnisolated?: boolean;
-  log?: Pick<Logger, 'info' | 'warn'>;
+  log?: Pick<Logger, 'info' | 'warn' | 'error'>;
 }
 
 /** What the child process did, without anything it printed. */
@@ -135,24 +251,20 @@ export interface ProcessOutcome {
   strays: number;
 }
 
+interface Bins {
+  prlimit: string;
+  unshare: string;
+  setpriv: string;
+  chroot: string;
+  sh: string;
+}
+
 function findBinary(name: string, dirs = SYSTEM_DIRS): string | null {
   for (const d of dirs) {
     const p = path.join(d, name);
     if (existsSync(p)) return p;
   }
   return null;
-}
-
-/** Each directory from `dir` up to `/` must let others through (the sandbox user reaches the spool). */
-function untraversable(dir: string): string | null {
-  let d = path.resolve(dir);
-  for (;;) {
-    const mode = statSync(d).mode;
-    if ((mode & 0o001) === 0) return d;
-    const parent = path.dirname(d);
-    if (parent === d) return null;
-    d = parent;
-  }
 }
 
 /**
@@ -175,23 +287,46 @@ export async function sandboxProcesses(uid: number): Promise<number[]> {
   return pids;
 }
 
-/** Kills every live process of `uid` and waits (up to STRAY_WAIT_MS) until none is left; the count killed. */
-async function sweep(uid: number): Promise<number> {
-  let killed = 0;
+/** Runs a command and resolves with its exit code; stdio is ignored. */
+function runQuiet(file: string, args: string[]): Promise<number | null> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, {
+      stdio: 'ignore',
+      env: { PATH: '/usr/bin:/bin' } as unknown as NodeJS.ProcessEnv,
+    });
+    child.on('error', reject);
+    child.on('exit', (code) => resolve(code));
+  });
+}
+
+/**
+ * Kills every live process of the sandbox user as that user (`kill -9 -1` signals exactly the
+ * processes the user may signal, and a reused PID of another user is not among them) and waits until
+ * none is left. Returns how many there were.
+ */
+async function sweep(uid: number, gid: number, bins: Bins): Promise<number> {
+  const found = (await sandboxProcesses(uid)).length;
+  if (found === 0) return 0;
   const deadline = performance.now() + STRAY_WAIT_MS;
   for (;;) {
-    const pids = await sandboxProcesses(uid);
-    if (pids.length === 0) return killed;
+    // kill -1 never signals the caller itself; sh's exit status is not meaningful here (nothing may be
+    // left to signal), the /proc check below is. `kill -9 -1`, not `kill -s KILL -1`: dash reads the
+    // latter's -1 as an option.
+    await runQuiet(bins.setpriv, [
+      `--reuid=${uid}`,
+      `--regid=${gid}`,
+      '--clear-groups',
+      '--no-new-privs',
+      '--inh-caps=-all',
+      '--bounding-set=-all',
+      '--',
+      bins.sh,
+      '-c',
+      'kill -9 -1 2>/dev/null; exit 0',
+    ]);
+    if ((await sandboxProcesses(uid)).length === 0) return found;
     if (performance.now() > deadline) {
       throw new SandboxUnavailableError('processes of the sandbox user survived SIGKILL');
-    }
-    for (const pid of pids) {
-      try {
-        process.kill(pid, 'SIGKILL');
-        killed += 1;
-      } catch {
-        // Gone already.
-      }
     }
     await new Promise((r) => setTimeout(r, 20));
   }
@@ -206,24 +341,72 @@ function killGroup(pid: number | undefined): void {
   }
 }
 
-/** The input's file references (the tasks that take a file). */
-function fileRefsOf(input: unknown): SpoolFileRef[] {
-  const file = (input as { file?: SpoolFileRef } | null)?.file;
-  return file ? [file] : [];
+/** True if a line of /etc/passwd (field 3) or /etc/group (field 3) uses `id`. */
+async function accountUses(file: string, id: number): Promise<boolean> {
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch {
+    return false;
+  }
+  return text.split('\n').some((line) => line.split(':')[2] === String(id));
+}
+
+/**
+ * The lock on a sandbox user: an abstract Unix socket named after the user, in this machine's network
+ * namespace. A second listener gets EADDRINUSE; the kernel releases it when the process dies, so a
+ * crashed worker leaves no stale lock.
+ */
+function lockSandboxUser(uid: number): Promise<net.Server> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer((c) => c.destroy());
+    server.once('error', (error: NodeJS.ErrnoException) => {
+      reject(
+        error.code === 'EADDRINUSE'
+          ? new SandboxUnavailableError(`sandbox user ${uid} belongs to another runner on this machine`)
+          : new SandboxUnavailableError(`the lock on sandbox user ${uid} failed: ${error.message}`),
+      );
+    });
+    server.listen(`\0tema-sandbox-uid-${uid}`, () => {
+      server.unref();
+      resolve(server);
+    });
+  });
+}
+
+/** The host's Unix socket paths, from /proc/net/unix (column 8; abstract ones start with @). */
+async function hostSocketPaths(): Promise<string[]> {
+  const text = await readFile('/proc/net/unix', 'utf8');
+  const paths = text
+    .split('\n')
+    .slice(1)
+    .map((l) => l.trim().split(/\s+/)[7])
+    .filter((p): p is string => Boolean(p) && !p?.includes('\n'));
+  return [...new Set(paths)].slice(0, SELF_CHECK_MAX_SOCKETS);
 }
 
 /** Signals that mean a limit ended the process: CPU, file size, or a kill the runner did not send. */
 const LIMIT_SIGNALS = new Set<NodeJS.Signals>(['SIGXCPU', 'SIGXFSZ', 'SIGKILL', 'SIGSEGV', 'SIGBUS']);
+
+/** Wraps an unexpected spool or file-system error; a request error passes through. */
+function unavailable(error: unknown, what: string): Error {
+  if (error instanceof SandboxRequestError || error instanceof SandboxUnavailableError) return error;
+  return new SandboxUnavailableError(`the sandbox spool failed while ${what}`, { cause: error });
+}
 
 export class ProcessSandboxRunner implements SandboxRunner {
   readonly isolated: boolean;
   readonly uid: number;
   readonly gid: number;
   readonly spoolRoot: string;
+  readonly #rootDir: string;
+  readonly #codeDir: string;
   readonly #entry: string;
   readonly #python: string;
-  readonly #bins: { unshare: string; prlimit: string; setpriv: string | null };
+  readonly #bins: Bins;
   readonly #log: ProcessSandboxRunnerOptions['log'];
+  readonly #lock: net.Server | null;
+  #closed = false;
   #tail: Promise<unknown> = Promise.resolve();
 
   private constructor(o: {
@@ -231,30 +414,37 @@ export class ProcessSandboxRunner implements SandboxRunner {
     uid: number;
     gid: number;
     spoolRoot: string;
+    rootDir: string;
+    codeDir: string;
     entry: string;
     python: string;
-    bins: { unshare: string; prlimit: string; setpriv: string | null };
+    bins: Bins;
     log: ProcessSandboxRunnerOptions['log'];
+    lock: net.Server | null;
   }) {
     this.isolated = o.isolated;
     this.uid = o.uid;
     this.gid = o.gid;
     this.spoolRoot = o.spoolRoot;
+    this.#rootDir = o.rootDir;
+    this.#codeDir = o.codeDir;
     this.#entry = o.entry;
     this.#python = o.python;
     this.#bins = o.bins;
     this.#log = o.log;
+    this.#lock = o.lock;
   }
 
   /**
-   * Checks the machine, copies the entry point into `<baseDir>/code/` (read-only for everyone, owned by
-   * this process) and prepares `<baseDir>/spool/`, removing what an earlier run left there.
+   * Checks the machine, locks the sandbox user, kills what an earlier runner of the user left, copies
+   * the entry point into `<baseDir>/code/` (read-only), prepares `<baseDir>/spool/` (empty) and runs the
+   * isolation self-check. Call close() when done.
    */
   static async create(opts: ProcessSandboxRunnerOptions): Promise<ProcessSandboxRunner> {
     const root = process.getuid?.() === 0;
     if (!root && !opts.allowUnisolated) {
       throw new SandboxUnavailableError(
-        'the process sandbox needs root for `unshare -n` and setpriv; in development only, SANDBOX_ALLOW_UNISOLATED=1 runs it without them',
+        'the process sandbox needs root for its namespaces, mounts and setpriv; in development only, SANDBOX_ALLOW_UNISOLATED=1 runs it without them',
       );
     }
     const isolated = root;
@@ -262,50 +452,91 @@ export class ProcessSandboxRunner implements SandboxRunner {
     const gid = isolated ? (opts.gid ?? SANDBOX_GID) : (process.getgid?.() ?? 0);
     if (isolated && (uid === 0 || gid === 0))
       throw new SandboxUnavailableError('the sandbox user is not root');
-    const prlimit = findBinary('prlimit');
-    const unshare = findBinary('unshare');
-    const setpriv = findBinary('setpriv');
-    if (!prlimit || (isolated && (!unshare || !setpriv))) {
-      throw new SandboxUnavailableError('util-linux unshare, prlimit and setpriv are needed');
+    if (isolated && ((await accountUses('/etc/passwd', uid)) || (await accountUses('/etc/group', gid)))) {
+      throw new SandboxUnavailableError(
+        `sandbox user ${uid} or group ${gid} has an account on this machine; the runner kills every process of its user, so it takes only unused IDs`,
+      );
+    }
+    const bins = {
+      prlimit: findBinary('prlimit'),
+      unshare: findBinary('unshare'),
+      setpriv: findBinary('setpriv'),
+      chroot: findBinary('chroot'),
+      sh: findBinary('sh', ['/bin', '/usr/bin']),
+    };
+    if (!bins.prlimit || (isolated && (!bins.unshare || !bins.setpriv || !bins.chroot || !bins.sh))) {
+      throw new SandboxUnavailableError(
+        'util-linux unshare, prlimit and setpriv, chroot and /bin/sh are needed',
+      );
     }
     const python = opts.python ?? findBinary('python3');
     if (!python) throw new SandboxUnavailableError('no python3 in the system directories');
+    if (isolated && !python.startsWith('/usr/')) {
+      throw new SandboxUnavailableError(
+        'the sandbox sees only /usr and the library directories: python3 must be below /usr',
+      );
+    }
     const source = opts.entryPoint ?? ENTRY_POINT;
     await access(source, constants.R_OK);
 
-    const base = path.resolve(opts.baseDir);
-    await mkdir(base, { recursive: true });
-    await chmod(base, 0o711);
-    if (isolated) {
-      const blocked = untraversable(base);
-      if (blocked) {
-        throw new SandboxUnavailableError(
-          `the sandbox user cannot reach the spool: ${blocked} does not let others through (mode o+x)`,
-        );
-      }
+    const lock = isolated ? await lockSandboxUser(uid) : null;
+    try {
+      const full = bins as Bins;
+      if (isolated) await sweep(uid, gid, full);
+      const base = path.resolve(opts.baseDir);
+      await mkdir(base, { recursive: true });
+      // The worker and the spool group pass through; others see nothing. The sandbox itself reaches its
+      // job directory through a bind mount, not through these paths.
+      if (isolated) await chown(base, 0, gid);
+      await chmod(base, 0o710);
+      const rootDir = path.join(base, 'root');
+      await mkdir(rootDir, { recursive: true });
+      await chmod(rootDir, 0o700);
+      const codeDir = path.join(base, 'code');
+      await mkdir(codeDir, { recursive: true });
+      await chmod(codeDir, 0o755);
+      const entry = path.join(codeDir, 'main.py');
+      await chmod(entry, 0o644).catch(() => undefined);
+      await copyFile(source, entry);
+      await chmod(entry, 0o444);
+      const spoolRoot = path.join(base, 'spool');
+      await prepareSpoolRoot(spoolRoot, gid);
+      const runner = new ProcessSandboxRunner({
+        isolated,
+        uid,
+        gid,
+        spoolRoot,
+        rootDir,
+        codeDir,
+        entry,
+        python,
+        bins: full,
+        log: opts.log,
+        lock,
+      });
+      if (isolated) await runner.#selfCheck();
+      return runner;
+    } catch (error) {
+      lock?.close();
+      throw error instanceof SandboxUnavailableError
+        ? error
+        : new SandboxUnavailableError('the process sandbox could not be prepared', { cause: error });
     }
-    const codeDir = path.join(base, 'code');
-    await mkdir(codeDir, { recursive: true });
-    await chmod(codeDir, 0o755);
-    const entry = path.join(codeDir, 'main.py');
-    await chmod(entry, 0o644).catch(() => undefined);
-    await copyFile(source, entry);
-    await chmod(entry, 0o444);
-    const spoolRoot = path.join(base, 'spool');
-    await prepareSpoolRoot(spoolRoot, gid);
-    return new ProcessSandboxRunner({
-      isolated,
-      uid,
-      gid,
-      spoolRoot,
-      entry,
-      python,
-      bins: { unshare: unshare ?? '', prlimit, setpriv },
-      log: opts.log,
+  }
+
+  /** Releases the sandbox user. Jobs already queued still run; new ones are refused. */
+  async close(): Promise<void> {
+    if (this.#closed) return;
+    this.#closed = true;
+    await this.#tail.catch(() => undefined);
+    await new Promise<void>((resolve) => {
+      if (!this.#lock) resolve();
+      else this.#lock.close(() => resolve());
     });
   }
 
   run<K extends SandboxTaskKind>(task: SandboxTask<K>): Promise<SandboxResult<K>> {
+    if (this.#closed) return Promise.reject(new SandboxUnavailableError('the sandbox runner is closed'));
     if (!(SANDBOX_TASK_KINDS as readonly string[]).includes(task.kind)) {
       return Promise.reject(new SandboxRequestError('unknown sandbox task kind'));
     }
@@ -320,34 +551,50 @@ export class ProcessSandboxRunner implements SandboxRunner {
       const where = parsed.error.issues.map((i) => i.path.join('.') || 'request').join(', ');
       return Promise.reject(new SandboxRequestError(`sandbox request refused at: ${where}`));
     }
-    // One job at a time: the sandbox user belongs to this runner (see the stray sweep).
-    const next = this.#tail.then(() => this.#runOne(task, parsed.data));
+    let pairs: ReturnType<typeof pairTaskFiles>;
+    try {
+      pairs = pairTaskFiles(task.input, task.files);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    // One job at a time: the sandbox user belongs to this runner (see the sweep).
+    const next = this.#tail.then(() => this.#runOne(task, parsed.data, pairs));
     this.#tail = next.catch(() => undefined);
     return next;
   }
 
-  async #runOne<K extends SandboxTaskKind>(task: SandboxTask<K>, request: object): Promise<SandboxResult<K>> {
-    const dir = await createJobDir(this.spoolRoot, task.jobId, this.gid);
+  async #runOne<K extends SandboxTaskKind>(
+    task: SandboxTask<K>,
+    request: object,
+    pairs: ReturnType<typeof pairTaskFiles>,
+  ): Promise<SandboxResult<K>> {
+    let dir: string;
     try {
-      const refs = fileRefsOf(task.input);
-      if (task.files.length !== refs.length) {
-        throw new SandboxRequestError('the files given are not the files the input refers to');
+      dir = await createJobDir(this.spoolRoot, task.jobId, this.gid);
+    } catch (error) {
+      throw unavailable(error, 'creating the job directory');
+    }
+    try {
+      const identity = await jobDirIdentity(dir).catch((error) => {
+        throw unavailable(error, 'reading the job directory');
+      });
+      for (const { ref, file } of pairs) {
+        const written = await writeSpoolFile(dir, file.name, file.body, this.gid).catch((error) => {
+          throw unavailable(error, 'writing an input file');
+        });
+        assertMatchesRef(ref, written);
       }
-      for (const ref of refs) {
-        const file = task.files.find((f) => f.name === ref.name);
-        if (!file) throw new SandboxRequestError('a file the input refers to was not given');
-        const written = await writeSpoolFile(dir, file.name, file.body, this.gid);
-        if (written.sizeBytes !== ref.sizeBytes || written.sha256 !== ref.sha256) {
-          throw new SandboxRequestError('an input file differs from its reference (size or SHA-256)');
-        }
-      }
-      await writeSpoolFile(dir, REQUEST_FILE, JSON.stringify(request), this.gid);
+      await writeSpoolFile(dir, REQUEST_FILE, JSON.stringify(request), this.gid).catch((error) => {
+        throw unavailable(error, 'writing the request');
+      });
 
       const outcome = await this.spawnEntry(dir, task.limits, task.signal);
       if (outcome.aborted) {
         throw task.signal.reason instanceof Error ? task.signal.reason : new Error('sandbox job aborted');
       }
-      const result = await this.#readResult(task, dir, outcome);
+      const result = (await sameJobDir(dir, identity))
+        ? await this.#readResult(task, dir, outcome)
+        : ({ status: 'failed', kind: task.kind, reason: 'contract_violation' } satisfies SandboxResult<K>);
       this.#log?.info(
         {
           sandbox: 'process',
@@ -365,7 +612,33 @@ export class ProcessSandboxRunner implements SandboxRunner {
       );
       return result;
     } finally {
+      await this.#cleanUp(dir, task.jobId);
+    }
+  }
+
+  /** Removes the job directory and anything else in the spool root; logs, never throws. */
+  async #cleanUp(dir: string, jobId: string): Promise<void> {
+    try {
       await removeJobDir(dir);
+    } catch (error) {
+      this.#log?.error(
+        { sandbox: 'process', jobId, error: error instanceof SpoolError ? error.message : String(error) },
+        'sandbox job directory could not be removed',
+      );
+    }
+    try {
+      const extra = await clearSpoolRoot(this.spoolRoot);
+      if (extra.length > 0) {
+        this.#log?.warn(
+          { sandbox: 'process', jobId, entries: extra.length },
+          'unexpected entries in the spool root',
+        );
+      }
+    } catch (error) {
+      this.#log?.error(
+        { sandbox: 'process', jobId, error: error instanceof SpoolError ? error.message : String(error) },
+        'the spool root could not be cleared',
+      );
     }
   }
 
@@ -411,8 +684,55 @@ export class ProcessSandboxRunner implements SandboxRunner {
     return enforceOutputCaps(result, task.limits);
   }
 
-  /** The command line of one job (exported for tests and the research record). */
-  commandFor(dir: string, limits: SandboxLimits): { file: string; args: string[] } {
+  /** The self-check of create(): see the header. */
+  async #selfCheck(): Promise<void> {
+    const dir = await createJobDir(this.spoolRoot, randomUUID(), this.gid);
+    try {
+      await writeSpoolFile(dir, 'sockets.txt', `${(await hostSocketPaths()).join('\n')}\n`, this.gid);
+      const outcome = await this.#spawn(
+        dir,
+        SELF_CHECK_LIMITS,
+        new AbortController().signal,
+        [this.#python, '-I', '-S', '-c', SELF_CHECK, this.spoolRoot],
+        true,
+      );
+      const read = await readSpoolFile(dir, 'selfcheck.json', 64 * 1024).catch(() => ({
+        kind: 'missing' as const,
+      }));
+      if (read.kind !== 'ok') {
+        throw new SandboxUnavailableError(
+          `the sandbox self-check did not run (exit ${outcome.exitCode ?? outcome.signal}): ${outcome.stderr.slice(-2000)}`,
+        );
+      }
+      const found = JSON.parse(read.bytes.toString('utf8')) as Record<string, unknown>;
+      const expected = {
+        uid: this.uid,
+        gid: this.gid,
+        groups: [] as number[],
+        unixReached: 0,
+        inet: 'ENETUNREACH',
+        userns: 'EPERM',
+        hostPathVisible: false,
+      };
+      const wrong = Object.entries(expected).filter(
+        ([k, v]) => JSON.stringify(found[k]) !== JSON.stringify(v),
+      );
+      if (wrong.length > 0) {
+        throw new SandboxUnavailableError(
+          `the sandbox self-check failed: ${wrong.map(([k]) => `${k}=${JSON.stringify(found[k])}`).join(', ')}`,
+        );
+      }
+      this.#log?.info(
+        { sandbox: 'process', uid: this.uid, sockets: found.sockets, durationMs: outcome.durationMs },
+        'sandbox self-check passed',
+      );
+    } finally {
+      await removeJobDir(dir);
+    }
+  }
+
+  /** The command line of one job, running `inner` inside the sandbox (exported for tests and records). */
+  commandFor(dir: string, limits: SandboxLimits, inner?: string[]): { file: string; args: string[] } {
     const limitArgs = [
       `--as=${limits.memoryBytes}`,
       `--cpu=${limits.cpuSeconds}:${limits.cpuSeconds + 1}`,
@@ -421,25 +741,48 @@ export class ProcessSandboxRunner implements SandboxRunner {
       '--core=0',
       ...(this.isolated ? [`--nproc=${SANDBOX_MAX_PROCESSES}`] : []),
     ];
-    const python = [this.#python, '-I', '-S', this.#entry, dir];
-    if (!this.isolated) return { file: this.#bins.prlimit, args: [...limitArgs, '--', ...python] };
+    if (!this.isolated) {
+      return {
+        file: this.#bins.prlimit,
+        args: [...limitArgs, '--', ...(inner ?? [this.#python, '-I', '-S', this.#entry, dir])],
+      };
+    }
+    const b = this.#bins;
     return {
-      file: this.#bins.unshare,
+      file: b.setpriv,
       args: [
-        '-n',
+        '--pdeathsig=KILL',
         '--',
-        this.#bins.prlimit,
+        b.unshare,
+        '--net',
+        '--mount',
+        '--ipc',
+        '--uts',
+        '--propagation',
+        'private',
+        '--',
+        b.sh,
+        '-c',
+        ROOT_SCRIPT,
+        'tema-sandbox-root',
+        this.#rootDir,
+        this.#codeDir,
+        dir,
+        String(limits.maxFileBytes),
+        b.chroot,
+        b.prlimit,
         ...limitArgs,
         '--',
-        this.#bins.setpriv ?? 'setpriv',
+        b.setpriv,
         `--reuid=${this.uid}`,
         `--regid=${this.gid}`,
         '--clear-groups',
         '--no-new-privs',
         '--inh-caps=-all',
         '--bounding-set=-all',
+        '--pdeathsig=KILL',
         '--',
-        ...python,
+        ...(inner ?? [this.#python, '-I', '-S', `/code/${path.basename(this.#entry)}`, '/job']),
       ],
     };
   }
@@ -448,16 +791,28 @@ export class ProcessSandboxRunner implements SandboxRunner {
    * Starts the entry point on a job directory and waits for it, under the limits and the wall clock.
    * Public for the sandbox's own tests; pipeline code calls run().
    */
-  spawnEntry(dir: string, limits: SandboxLimits, signal: AbortSignal): Promise<ProcessOutcome> {
-    const { file, args } = this.commandFor(dir, limits);
+  async spawnEntry(dir: string, limits: SandboxLimits, signal: AbortSignal): Promise<ProcessOutcome> {
+    const { stderr: _stderr, ...outcome } = await this.#spawn(dir, limits, signal, undefined, false);
+    return outcome;
+  }
+
+  #spawn(
+    dir: string,
+    limits: SandboxLimits,
+    signal: AbortSignal,
+    inner: string[] | undefined,
+    keepStderr: boolean,
+  ): Promise<ProcessOutcome & { stderr: string }> {
+    const { file, args } = this.commandFor(dir, limits, inner);
     const started = performance.now();
-    return new Promise<ProcessOutcome>((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       let timedOut = false;
       let aborted = false;
       let stdoutBytes = 0;
       let stderrBytes = 0;
+      let stderr = '';
       const child = spawn(file, args, {
-        cwd: dir,
+        cwd: this.isolated ? '/' : dir,
         // Next.js types declare NODE_ENV on every ProcessEnv; the sandbox gets none.
         env: { ...CLEAN_ENV } as unknown as NodeJS.ProcessEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -468,6 +823,8 @@ export class ProcessSandboxRunner implements SandboxRunner {
       });
       child.stderr.on('data', (b: Buffer) => {
         stderrBytes += b.length;
+        // Only the self-check keeps stderr (no task data reaches it); a job's stderr may echo its input.
+        if (keepStderr && stderr.length < 8192) stderr += b.toString('utf8');
       });
       const timer = setTimeout(() => {
         timedOut = true;
@@ -491,7 +848,7 @@ export class ProcessSandboxRunner implements SandboxRunner {
         let strays = 0;
         if (this.isolated) {
           try {
-            strays = await sweep(this.uid);
+            strays = await sweep(this.uid, this.gid, this.#bins);
           } catch (error) {
             reject(error);
             return;
@@ -508,6 +865,7 @@ export class ProcessSandboxRunner implements SandboxRunner {
           stderrBytes,
           durationMs: Math.round(performance.now() - started),
           strays,
+          stderr,
         });
       };
       child.on('error', (error) => {

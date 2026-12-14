@@ -79,14 +79,26 @@ export const SANDBOX_INPUTS = {
 export type SandboxInput<K extends SandboxTaskKind> = z.infer<(typeof SANDBOX_INPUTS)[K]>;
 
 const flag = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
+/** Most flags on one extraction or one chunk: flags are codes, so a technical bound (review of 1.1a). */
+export const MAX_FLAGS = 32;
+const flags = z.array(flag).max(MAX_FLAGS);
 const engineName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$/);
+
+/**
+ * Text the sandbox extracted or transcribed: well-formed (no lone surrogate, which would be stored as
+ * U+FFFD without notice) and without NUL, which PostgreSQL refuses in text, so one such result would
+ * fail its job on every retry (review of slice 1.1a). Either is a contract violation.
+ */
+const contentText = z
+  .string()
+  .refine((s) => s.isWellFormed() && !s.includes('\u0000'), 'well-formed text without NUL');
 
 const chunk = z.strictObject({
   ordinal: positive,
   locator: locatorSchema,
-  text: z.string(),
+  text: contentText,
   hidden: z.boolean(),
-  flags: z.array(flag),
+  flags,
 });
 
 const extraction = z.strictObject({
@@ -94,7 +106,7 @@ const extraction = z.strictObject({
   parserVersion: engineName,
   ocr: z.strictObject({ engine: engineName, version: engineName }).optional(),
   pageCount: count,
-  flags: z.array(flag),
+  flags,
   chunks: z.array(chunk),
 });
 
@@ -102,7 +114,7 @@ export const SANDBOX_OUTPUTS = {
   echo: extraction,
   detect: z.strictObject({
     detectedType: z.string().regex(/^[a-z]+\/[a-z0-9.+-]+$/),
-    flags: z.array(flag),
+    flags,
   }),
   'pdf.extract': extraction,
   'office.render_extract': extraction,
@@ -118,7 +130,7 @@ export const SANDBOX_OUTPUTS = {
       z.strictObject({
         startMs: count,
         endMs: count,
-        text: z.string(),
+        text: contentText,
         confidence: z.number().min(0).max(1),
         language: contentLanguage.nullable(),
       }),
