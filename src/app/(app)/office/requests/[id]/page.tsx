@@ -17,7 +17,7 @@ import { loadMessages } from '@/modules/i18n';
 import { db } from '@/platform/db';
 import { isDomainError } from '@/platform/errors';
 import { isUuid } from '@/platform/ids';
-import { DSR_STATUS_BADGE } from '../display';
+import { companyChain, DSR_STATUS_BADGE } from '../display';
 import { CloseRequestButtons } from './CloseRequestButtons';
 
 type Params = Promise<{ id: string }>;
@@ -53,14 +53,13 @@ export default async function RequestPage({ params }: { params: Params }) {
     readDsrResponses(db(), actor, request.responseTextId ? [request.id] : []),
   ]);
   const company = companies.find((c) => c.id === request.companyId);
-  // The reasons a refusal may use: active, visible to the person, and holding-wide or of the request's
-  // own company. The database also accepts a reason of a parent company (TD004), but the person could not
-  // read its name in Cabinet → Privacy (rejection_reasons_app_read follows memberships down, not up), so a
-  // refusal would reach them without its reason; those are left out (plan, slice 1.4 note).
+  // The reasons a refusal may use, as the database checks them (TD004): active, visible to the person, and
+  // holding-wide or of the request's company or one of its parents. The person reads the name of the reason
+  // of their own refusal in Cabinet → Privacy, a parent company's included (tema.own_refusal_reason_names,
+  // migration 20261214230000).
+  const chain = companyChain(companies, request.companyId);
   const reasons = allReasons
-    .filter(
-      (r) => r.active && r.visibleToAuthor && (r.companyId === null || r.companyId === request.companyId),
-    )
+    .filter((r) => r.active && r.visibleToAuthor && (r.companyId === null || chain.has(r.companyId)))
     .map((r) => ({ id: r.id, name: localizedName(r.name, fmt.locale) }));
   const refusalReason = request.refusalReasonId
     ? allReasons.find((r) => r.id === request.refusalReasonId)

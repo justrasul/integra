@@ -14,6 +14,7 @@ import {
 import { manifestFor, manifestPath } from '@/app/_lib/manifest';
 import { nameIn } from '@/app/_lib/names';
 import { topicIdFromParam } from '@/app/(app)/cabinet/display';
+import { companyChain } from '@/app/(app)/office/requests/display';
 import { currencyMinorDigits, t } from '@/modules/i18n';
 import { DomainError } from '@/platform/errors';
 
@@ -292,5 +293,26 @@ describe('amountDisplay (slice 1.3 review: the card showed raw minor units)', ()
       expect(t(locale, 'intake.card.amountNoCurrency')).not.toContain('150000');
       expect(t(locale, 'intake.card.amountUnknownCurrency', { currency: 'XYZ' })).toContain('XYZ');
     }
+  });
+});
+
+describe('companyChain (slice 1.3 review: the refusal reasons offered match the TD004 check)', () => {
+  const companies = [
+    { id: 'holding', parentId: null },
+    { id: 'division', parentId: 'holding' },
+    { id: 'plant', parentId: 'division' },
+    { id: 'sibling', parentId: 'holding' },
+    { id: 'loop-a', parentId: 'loop-b' },
+    { id: 'loop-b', parentId: 'loop-a' },
+  ];
+
+  it('holds the company and every parent up to the holding, and no sibling', () => {
+    expect([...companyChain(companies, 'plant')]).toEqual(['plant', 'division', 'holding']);
+    expect(companyChain(companies, 'plant').has('sibling')).toBe(false);
+  });
+
+  it('ends at a missing parent or a loop', () => {
+    expect([...companyChain(companies, 'unknown')]).toEqual(['unknown']);
+    expect([...companyChain(companies, 'loop-a')]).toEqual(['loop-a', 'loop-b']);
   });
 });

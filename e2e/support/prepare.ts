@@ -175,6 +175,13 @@ async function main(): Promise<void> {
       locale: null,
     });
     log('fixture: a second open access code from curator A');
+    // Fixture: a third one, so the withdrawal case of submit-text joins a fresh author of its own.
+    const withdrawalCode = await issueAccessCode(app, curatorA, {
+      companyId: need(companies, 'demo-construction'),
+      label: 'Demo partner: withdrawal check',
+      locale: null,
+    });
+    log('fixture: a third open access code from curator A');
 
     const client = new pg.Client({ connectionString: urls.auditor });
     await client.connect();
@@ -195,6 +202,7 @@ async function main(): Promise<void> {
       password,
       openAccessCode: summary.openAccessCode,
       consentAccessCode: consentCode.code,
+      withdrawalAccessCode: withdrawalCode.code,
       accounts: accounts as Record<AccountKey, E2eAccount>,
       companies,
       departments,

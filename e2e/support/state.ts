@@ -43,6 +43,8 @@ export interface E2eState {
   openAccessCode: string;
   /** A second single-use code from curator A, for the consent v3 spec (join-by-code uses the first). */
   consentAccessCode: string;
+  /** A third single-use code from curator A, for the withdrawal case of the submit-text spec. */
+  withdrawalAccessCode: string;
   accounts: Record<AccountKey, E2eAccount>;
   /** Company id by company code. */
   companies: Record<string, string>;

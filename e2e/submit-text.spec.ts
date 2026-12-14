@@ -222,7 +222,7 @@ test('a consent withdrawn in Privacy stops a confirmation from a tab opened befo
   await test.step('join with the consent and AI review, and bring a submission to confirmation', async () => {
     await page.goto('/join');
     await hydrated(page.getByTestId('join-code-submit'));
-    await page.getByTestId('join-code').fill(readState().consentAccessCode);
+    await page.getByTestId('join-code').fill(readState().withdrawalAccessCode);
     await page.getByTestId('join-code-submit').click();
     await expect(page.getByTestId('join-account-form')).toBeVisible();
     await page.getByTestId('join-name').fill(author.displayName);
