@@ -57,7 +57,8 @@ which hard-links the verified binary over the placeholder. Checked here with a c
 - The path of the Node.js binary in the distroless `app` image, for an exec-form compose health check
   (plan, slice 1.1 "Compose health check"). Until then the runner-side poll is the check.
 - `pull_request.base.sha` as the path filter's base: no pull request is opened from this branch, so no run has
-  shown it. The other path-filter facts are checked in "Slice 1.1, Track B" below.
+  shown it. The other path-filter facts are checked in "Slice 1.1, Track B" below. *(No longer needed since
+  2026-12-14: the base now comes from the Actions API; see "Review fixes of slice 1.1".)*
 
 ## Slice 1.1, Track A — database and worker rails
 

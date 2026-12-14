@@ -3253,6 +3253,7 @@ A fact that research 11 does not record is not treated as settled in this plan. 
     - GitHub serves a base commit fetched by its SHA with depth 1.
 
     Read the GitHub documentation, record it in `docs/research/12-stage-1-spikes.md`, and confirm in the first CI run of slice 1.1. Until then the rule "no proof means run everything" keeps the path filters safe.
+    *Done on 2026-12-14 (research 12, "Review fixes of slice 1.1"):* the workflow syntax reference says scheduled workflows run on the latest commit on the default branch; CI run 49207957141 fetched its base commit by SHA with depth 1 and diffed it. A pull request's run has not been seen yet.
 16. clamd option names and reply strings for the packaged 1.5.5: alert-on-exceed, the scan-time limit, the macro and encrypted-file alerts, and the reply that reports an exceeded limit. Research 05 names the options; research 11 §4 records only the five defaults above. Slice 1.8.
 17. The speech source for the bench and the nightly smoke: the FLEURS licence and the exact file revisions re-read at the source before use; whether an offline text-to-speech engine with an acceptable licence has usable Russian and Kazakh voices. Research track; §L item 26.
 18. The Node binary's path in the distroless `app` image (for the Compose health check), and `docker compose up --wait` with a one-shot service. Slice 1.1.
