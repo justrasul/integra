@@ -1,7 +1,8 @@
 // Background worker (ARCHITECTURE §3, docs/OPERATIONS.md): runs the scheduled jobs through pg-boss and
-// hands outbox jobs to it. Two database handles (docs/plans/stage-1.md §E.1): DATABASE_APP_URL for the
-// queue, the dispatcher and the audit jobs; DATABASE_WORKER_URL (tema_worker) for the pipeline handlers.
-// It reads only its own variables (workerEnv: no session secret, no authentication role).
+// hands outbox jobs to it. Three database handles, one role each (docs/plans/stage-1.md §E.1 and its
+// slice 1.1 amendment): DATABASE_QUEUE_URL (tema_queue) for pg-boss and the outbox dispatcher,
+// DATABASE_APP_URL (tema_app) for the audit jobs, DATABASE_WORKER_URL (tema_worker) for the pipeline
+// handlers. It reads only its own variables (workerEnv: no session secret, no authentication role).
 //   pnpm worker              run until SIGTERM or SIGINT
 //   pnpm worker --run-now    also run every job once right after start (checkpoint, then verify)
 // Logs are JSON lines (pino). Exit code 0 after a clean stop, 1 when the worker cannot start or
@@ -77,8 +78,8 @@ async function main(): Promise<number> {
     const config = workerEnv();
     log = logger.child({ component: 'worker' }, { level: config.LOG_LEVEL });
     log.info({ deployment: config.TEMA_DEPLOYMENT, pid: process.pid }, 'worker starting');
-    // Adapters and the production pilot blockers (docs/plans/stage-1.md §D.2). The database is read only
-    // in production, through a pool of one connection that is closed again here.
+    // Adapters and the pilot blockers (docs/plans/stage-1.md §D.2). The database is read only outside
+    // development, test and demo, through a pool of one connection that is closed again here.
     let checkDb: Db | undefined;
     try {
       await runStartupChecks({
@@ -95,6 +96,7 @@ async function main(): Promise<number> {
     }
     worker = await startWorker({
       appUrl: config.DATABASE_APP_URL,
+      queueUrl: config.DATABASE_QUEUE_URL,
       workerUrl: config.DATABASE_WORKER_URL,
       auditorUrl: config.DATABASE_AUDITOR_URL,
       witnessDir: config.AUDIT_WITNESS_DIR,

@@ -7,12 +7,15 @@ import { DISPATCH_BATCH_SIZE, DISPATCH_POLL_MS, DISPATCH_RELISTEN_MS } from './j
 
 // The outbox dispatcher (docs/plans/stage-1.md §E.1): hands tema.job_outbox rows to pg-boss.
 //
-// It runs in the worker on the queue handle (tema_app, no actor). In one transaction it locks a batch
-// of undispatched rows (FOR UPDATE SKIP LOCKED), inserts each job through pg-boss `send` with
-// `{ db }` set to that same transaction, and marks the rows dispatched. Either the job and the mark
-// both commit or neither does, and two dispatchers never take the same row: a job is handed over
-// exactly once. It wakes on `LISTEN tema_job_outbox` (an insert trigger notifies at commit) and polls
-// as well, so a lost notification costs at most one poll interval.
+// It runs in the worker on the queue handle (tema_queue; migration 20261213160000). The web
+// application's role can enqueue, but can neither read the outbox nor mark a row. In one transaction
+// the dispatcher locks a batch of undispatched rows (FOR UPDATE SKIP LOCKED), inserts each job through
+// pg-boss `send` with `{ db }` set to that same transaction, and marks the rows dispatched. Either the
+// job and the mark both commit or neither does, and two dispatchers never take the same row: a job is
+// handed over exactly once. The mark's time is the database clock at the update (the trigger sets it),
+// not this transaction's start: a row may have been enqueued after the transaction began. It wakes on
+// `LISTEN tema_job_outbox` (an insert trigger notifies at commit) and polls as well, so a lost
+// notification costs at most one poll interval.
 //
 // This module and the audit scheduling in worker.ts are the only callers of pg-boss `send`
 // (tests/job-enqueue-boundary.test.ts).
@@ -29,7 +32,7 @@ export interface OutboxRow {
 }
 
 export interface DispatchOptions {
-  /** Queue handle: tema_app, without an actor. */
+  /** Queue handle: tema_queue. */
   db: Db;
   boss: Pick<PgBoss, 'send'>;
   log: Logger;
@@ -80,7 +83,7 @@ export async function dispatchBatch(opts: DispatchOptions): Promise<DispatchResu
 
     const ids = rows.map((r) => r.id);
     const marked = await sql`
-      update tema.job_outbox set dispatched_at = now()
+      update tema.job_outbox set dispatched_at = clock_timestamp()
        where id = any(${ids}::bigint[]) and dispatched_at is null`.execute(tx);
     if (Number(marked.numAffectedRows ?? 0n) !== ids.length) {
       throw new Error(`dispatcher marked ${String(marked.numAffectedRows)} of ${ids.length} locked rows`);
@@ -94,7 +97,7 @@ export async function dispatchBatch(opts: DispatchOptions): Promise<DispatchResu
 }
 
 export interface DispatcherOptions extends DispatchOptions {
-  /** DATABASE_APP_URL: a dedicated connection that listens for the outbox notification. */
+  /** DATABASE_QUEUE_URL: a dedicated connection that listens for the outbox notification. */
   listenUrl: string;
   pollMs?: number;
   relistenMs?: number;

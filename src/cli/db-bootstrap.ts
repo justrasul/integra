@@ -1,5 +1,5 @@
 // Creates database roles and the application database for local development and CI.
-//   pnpm db:bootstrap            create the five roles and the database if missing, and let every
+//   pnpm db:bootstrap            create the six roles and the database if missing, and let every
 //                                login role connect to it (also to a database made before the role)
 //   pnpm db:bootstrap --reset    drop and recreate the database, and empty the development witness
 //                                directory (refused unless TEMA_DEPLOYMENT is development, test or demo)
@@ -34,6 +34,11 @@ const roles = {
   worker: need(
     'DATABASE_WORKER_URL',
     ': the worker role tema_worker needs its own URL and password; it never uses the application role',
+  ),
+  // The job queue's role: pg-boss and the outbox dispatcher (migration 20261213160000).
+  queue: need(
+    'DATABASE_QUEUE_URL',
+    ': the queue role tema_queue needs its own URL and password; it never uses the application role',
   ),
 };
 const name = databaseNameOf(roles.owner);

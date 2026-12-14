@@ -26,6 +26,7 @@ export function testUrls(): { admin: string; roles: RoleUrls } {
       auth: need('DATABASE_AUTH_URL'),
       auditor: need('DATABASE_AUDITOR_URL'),
       worker: need('DATABASE_WORKER_URL'),
+      queue: need('DATABASE_QUEUE_URL'),
     },
   };
 }
@@ -43,6 +44,8 @@ export interface TestDatabase {
   auth: Db;
   /** Worker role (pipeline handlers): sees rows only through policies written TO tema_worker. */
   worker: Db;
+  /** Queue role (pg-boss and the outbox dispatcher): reads and marks the outbox, nothing else. */
+  queue: Db;
   close(): Promise<void>;
 }
 
@@ -85,12 +88,14 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     auth: withDatabase(roles.auth, name),
     auditor: withDatabase(roles.auditor, name),
     worker: withDatabase(roles.worker, name),
+    queue: withDatabase(roles.queue, name),
   };
   const app = createDb(urls.app, { max: 4 });
   const owner = createDb(urls.owner, { max: 2 });
   const auditor = createDb(urls.auditor, { max: 2 });
   const auth = createDb(urls.auth, { max: 2 });
   const worker = createDb(urls.worker, { max: 2 });
+  const queue = createDb(urls.queue, { max: 2 });
   return {
     name,
     urls,
@@ -99,6 +104,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     auditor,
     auth,
     worker,
+    queue,
     async close() {
       await Promise.all([
         app.destroy(),
@@ -106,6 +112,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
         auditor.destroy(),
         auth.destroy(),
         worker.destroy(),
+        queue.destroy(),
       ]);
       // Let the closing connections (these pools', and any a test opened itself) go first; a session
       // still connected after the wait is ended by the forced drop, as before.

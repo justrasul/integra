@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import { holdsFictionalDataOnly } from './deployment';
 import {
   type AdapterProblem,
   type AdapterSelection,
@@ -17,11 +18,13 @@ import {
 // Every deployment:
 //   - the adapter rules of src/platform/adapters.ts (unknown adapter, a double outside development, test
 //     and demo, a missing adapter in staging or production, the unisolated sandbox outside development).
-// Production only (the pilot blockers):
+// Every deployment that may hold real data, which is every one except development, test and demo (the
+// allow-list of src/platform/deployment.ts; staging included, because it may hold a copy of real data).
+// These are the pilot blockers:
 //   - OBJECT_STORE_IN_COUNTRY is not `attested`;
 //   - the office suite the sandbox converts with is below OFFICE_SUITE_FLOOR, or its version is unknown
-//     (in every other deployment this is a logged warning: the build container has an older suite and
-//     converts only generated fictional fixtures);
+//     (in development, test and demo this is a logged warning: the build container has an older suite
+//     and converts only generated fictional fixtures);
 //   - the consent text is a draft (it still carries the placeholder for the lawyers' wording);
 //   - the consent or AI-notice text of an offered locale is not marked human-reviewed;
 //   - retention.audioDays or dataSubjectRequests.responseDays is not set;
@@ -39,7 +42,7 @@ export const OFFICE_SUITE_FLOOR = '26.8.3';
 
 export type StartupProcess = 'web' | 'worker';
 
-/** Facts read by the composition root for a production start. */
+/** Facts read by the composition root for a start outside development, test and demo. */
 export interface PilotFacts {
   consentTextVersion: string;
   /** The consent text still carries the placeholder that waits for the lawyers' wording. */
@@ -63,7 +66,7 @@ export interface StartupInput {
    * read, undefined when this process converts nothing.
    */
   officeSuiteVersion?: string | null;
-  /** Production only. null or undefined: the facts could not be read, which refuses. */
+  /** Outside development, test and demo. null or undefined: the facts could not be read, which refuses. */
   pilot?: PilotFacts | null;
 }
 
@@ -106,16 +109,21 @@ export function compareVersions(a: readonly number[], b: readonly number[]): num
   return 0;
 }
 
+/** True for every deployment that may hold real data: all but development, test and demo. */
+export function requiresPilotChecks(deployment: Deployment): boolean {
+  return !holdsFictionalDataOnly(deployment);
+}
+
 export function evaluateStartup(input: StartupInput): StartupResult {
   const source = input.env ?? process.env;
-  const production = input.deployment === 'production';
+  const realData = requiresPilotChecks(input.deployment);
   const findings: StartupFinding[] = [];
   const refuse = (code: StartupCode, message: string) => findings.push({ level: 'refuse', code, message });
 
   const { selection, problems } = readAdapters(input.deployment, source);
   for (const p of problems) refuse(p.code, describeAdapterProblem(p));
 
-  if (production && source.OBJECT_STORE_IN_COUNTRY?.trim() !== 'attested') {
+  if (realData && source.OBJECT_STORE_IN_COUNTRY?.trim() !== 'attested') {
     refuse(
       'object_store_not_attested',
       'OBJECT_STORE_IN_COUNTRY must be "attested": the object store holding originals and audio must be in Kazakhstan',
@@ -123,7 +131,7 @@ export function evaluateStartup(input: StartupInput): StartupResult {
   }
 
   if (input.officeSuiteVersion !== undefined) {
-    const level = production ? 'refuse' : 'warn';
+    const level = realData ? 'refuse' : 'warn';
     const parsed =
       input.officeSuiteVersion === null ? null : parseOfficeSuiteVersion(input.officeSuiteVersion);
     const floor = parseOfficeSuiteVersion(OFFICE_SUITE_FLOOR) ?? [];
@@ -138,13 +146,13 @@ export function evaluateStartup(input: StartupInput): StartupResult {
         level,
         code: 'office_suite_below_floor',
         message: `office suite ${parsed.join('.')} is below the patched floor ${OFFICE_SUITE_FLOOR}${
-          production ? '' : '; convert only generated fictional fixtures here'
+          realData ? '' : '; convert only generated fictional fixtures here'
         }`,
       });
     }
   }
 
-  if (production) {
+  if (realData) {
     const p = input.pilot;
     if (!p) {
       refuse('pilot_facts_unavailable', 'the consent text, settings and AI switches could not be read');

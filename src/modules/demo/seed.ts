@@ -15,6 +15,7 @@ import {
 import { appendAudit, canonicalize, type JsonValue } from '@/modules/audit';
 import { DRAFT_SETTINGS_V1, dictionaries, proposeCalendar } from '@/modules/config';
 import { createDb, type Db, sql, type Tx } from '@/platform/db';
+import { FICTIONAL_DATA_DEPLOYMENTS, holdsFictionalDataOnly, resolveDeployment } from '@/platform/deployment';
 import type { RoleCode } from '@/platform/schema';
 import {
   DEMO_ACCESS_CODES,
@@ -47,7 +48,7 @@ import { hotp, storedTotp, totpFromStored, totpParams } from './totp';
 // the dictionaries and grants every membership; curator A issues the access codes; the author joins
 // through the access module's redemption. Each of those writes its own audit entries.
 //
-// Refused in production and outside demo mode (seedRefusal). Idempotent: a database that already
+// Refused outside development, test and demo and outside demo mode (seedRefusal). Idempotent: a database that already
 // carries the seed's completion marker is left alone. Finishes by verifying every audit chain with the
 // independent verifier; a chain that does not verify fails the seed.
 
@@ -131,13 +132,20 @@ export class SeedStateError extends Error {
   }
 }
 
-/** Why the seed must not run in this environment, or null if it may. */
+/**
+ * Why the seed must not run in this environment, or null if it may. The seed creates accounts with a
+ * published password, so it runs only where the deployment is development, test or demo (the allow-list
+ * of src/platform/deployment.ts; security check SEC-F02): staging, production, an unknown name and an
+ * unset TEMA_DEPLOYMENT are all refused.
+ */
 export function seedRefusal(source: Record<string, string | undefined> = process.env): string | null {
   if (source.NODE_ENV === 'production') {
     return 'NODE_ENV is production: the demo seed never runs in production';
   }
-  if (source.TEMA_DEPLOYMENT === 'production') {
-    return 'TEMA_DEPLOYMENT is production: the demo seed never runs in a production deployment';
+  const resolved = resolveDeployment(source);
+  if (resolved.problem !== undefined) return `${resolved.problem}: the demo seed did not run`;
+  if (!holdsFictionalDataOnly(resolved.deployment)) {
+    return `TEMA_DEPLOYMENT is ${resolved.deployment}: the demo seed runs only in ${FICTIONAL_DATA_DEPLOYMENTS.join(', ')}`;
   }
   if (source.TEMA_DEMO !== '1') {
     return 'TEMA_DEMO is not 1: the seed creates demo accounts with a published password, so it runs in demo mode only';

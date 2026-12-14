@@ -1,8 +1,10 @@
 #!/usr/bin/env sh
 # One-command local run in containers: database, migrations, fictional seed, web app and worker.
 # Creates .env.compose.local with random development secrets on first run (git-ignored). A file made by
-# an earlier version gets the keys it lacks appended (for example TEMA_WORKER_PASSWORD, slice 1.1), so a
-# machine that ran Stage 0 keeps working; values already in the file are never changed.
+# an earlier version gets the keys it lacks appended (for example TEMA_WORKER_PASSWORD and
+# TEMA_QUEUE_PASSWORD, slice 1.1), so a machine that ran Stage 0 keeps working; values already in the
+# file are never changed. The file also states that this is the demo (TEMA_DEPLOYMENT=demo, TEMA_DEMO=1):
+# compose.yaml has no default for either.
 set -eu
 cd "$(dirname "$0")/.."
 ENV_FILE=.env.compose.local
@@ -27,6 +29,7 @@ add_key TEMA_APP_PASSWORD "$(rnd 16)"
 add_key TEMA_AUTH_PASSWORD "$(rnd 16)"
 add_key TEMA_AUDITOR_PASSWORD "$(rnd 16)"
 add_key TEMA_WORKER_PASSWORD "$(rnd 16)"
+add_key TEMA_QUEUE_PASSWORD "$(rnd 16)"
 add_key AUTH_SECRET "$(rnd 32)"
 add_key NEXT_SERVER_ACTIONS_ENCRYPTION_KEY "$(head -c 32 /dev/urandom | base64)"
 add_key TEMA_DEMO 1

@@ -24,7 +24,7 @@ import {
   PIPELINE_POOL_MAX,
   PIPELINE_QUEUE_OPTIONS,
 } from './jobs/pipeline-settings';
-import { APP_POOL_MAX, BOSS_POOL_MAX, SHUTDOWN_TIMEOUT_MS } from './jobs/settings';
+import { APP_POOL_MAX, BOSS_POOL_MAX, QUEUE_POOL_MAX, SHUTDOWN_TIMEOUT_MS } from './jobs/settings';
 import {
   type ResolvedSchedules,
   resolveSchedules,
@@ -32,12 +32,17 @@ import {
   type WorkerScheduleConfig,
 } from './schedules';
 
-/** Schema that holds pg-boss's tables (migration 20261212140000_worker.sql). */
+/** Schema that holds pg-boss's tables (migrations 20261212140000_worker.sql, 20261213160000_queue_role.sql). */
 export const PGBOSS_SCHEMA = 'pgboss';
 
 export interface WorkerOptions {
-  /** DATABASE_APP_URL, the queue handle: pg-boss, the outbox dispatcher and the audit jobs, as tema_app. */
+  /** DATABASE_APP_URL, the application handle: the audit jobs and the schedule settings, as tema_app. */
   appUrl: string;
+  /**
+   * DATABASE_QUEUE_URL, the queue handle: pg-boss and the outbox dispatcher, as tema_queue (migration
+   * 20261213160000). The web application holds no such credential.
+   */
+  queueUrl: string;
   /** DATABASE_WORKER_URL, the pipeline handle: every pipeline handler, as tema_worker (§E.1). */
   workerUrl: string;
   /** DATABASE_AUDITOR_URL: the verifier's read-only connection. */
@@ -65,8 +70,10 @@ export interface RunNowResult {
 
 export interface RunningWorker {
   boss: PgBoss;
-  /** Queue handle (tema_app). */
+  /** Application handle (tema_app): the audit jobs. */
   db: Db;
+  /** Queue handle (tema_queue): the outbox dispatcher. */
+  queueDb: Db;
   /** Pipeline handle (tema_worker). */
   pipelineDb: Db;
   dispatcher: Dispatcher;
@@ -87,9 +94,10 @@ export class WorkerStartError extends Error {
 
 /**
  * Starts the background worker: checks its prerequisites, starts pg-boss in the `pgboss` schema as
- * tema_app, creates the queues, applies the schedules, starts a handler per queue and the outbox
- * dispatcher. Two database handles (§E.1): the queue handle as tema_app, the pipeline handle as
- * tema_worker.
+ * tema_queue, creates the queues, applies the schedules, starts a handler per queue and the outbox
+ * dispatcher. Three database handles, one role each: the queue handle as tema_queue (pg-boss and the
+ * dispatcher), the application handle as tema_app (the audit jobs), the pipeline handle as tema_worker
+ * (§E.1).
  */
 export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
   const log = opts.log;
@@ -97,17 +105,24 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
   const witnessDir = path.resolve(opts.witnessDir);
   const witnesses: Witness[] = [new FilesystemWitness(witnessDir)];
   const db = createDb(opts.appUrl, { max: APP_POOL_MAX });
+  const queueDb = createDb(opts.queueUrl, { max: QUEUE_POOL_MAX });
   const pipelineDb = createDb(opts.workerUrl, { max: PIPELINE_POOL_MAX });
+  const closeHandles = () =>
+    Promise.all([
+      db.destroy().catch(() => undefined),
+      queueDb.destroy().catch(() => undefined),
+      pipelineDb.destroy().catch(() => undefined),
+    ]);
   let boss: PgBoss | null = null;
   let dispatcher: Dispatcher | null = null;
 
   try {
-    await preflight(db, witnessDir);
-    await preflightPipeline(db, pipelineDb);
+    await preflight(db, queueDb, witnessDir);
+    await preflightRoles(db, queueDb, pipelineDb);
     const schedules = await resolveSchedules(db, opts.schedules ?? WORKER_SCHEDULES);
 
     const started = new PgBoss({
-      connectionString: opts.appUrl,
+      connectionString: opts.queueUrl,
       schema: PGBOSS_SCHEMA,
       // The schema exists (migration); creating it would need CREATE on the database.
       createSchema: false,
@@ -177,10 +192,10 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
     }
 
     dispatcher = startDispatcher({
-      db,
+      db: queueDb,
       boss: started,
       log,
-      listenUrl: opts.appUrl,
+      listenUrl: opts.queueUrl,
       pollMs: opts.dispatchPollMs ?? DISPATCH_POLL_MS,
     });
     log.info(
@@ -199,6 +214,7 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
     return {
       boss: started,
       db,
+      queueDb,
       pipelineDb,
       dispatcher: runningDispatcher,
       schedules,
@@ -209,7 +225,7 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
             await runningDispatcher.stop();
             await started.stop({ graceful: true, timeout: SHUTDOWN_TIMEOUT_MS });
           } finally {
-            await Promise.all([db.destroy(), pipelineDb.destroy()]);
+            await Promise.all([db.destroy(), queueDb.destroy(), pipelineDb.destroy()]);
           }
         })();
         return stopping;
@@ -218,7 +234,7 @@ export async function startWorker(opts: WorkerOptions): Promise<RunningWorker> {
   } catch (error) {
     await dispatcher?.stop().catch(() => undefined);
     await boss?.stop({ graceful: false, timeout: 1000 }).catch(() => undefined);
-    await Promise.all([db.destroy().catch(() => undefined), pipelineDb.destroy().catch(() => undefined)]);
+    await closeHandles();
     throw error;
   }
 }
@@ -261,29 +277,41 @@ async function runPipelineJob(
   }
 }
 
-/**
- * The pipeline handle must be the worker role, a role other than the queue handle's: a pipeline
- * handler never runs as tema_app (§E.1).
- */
-async function preflightPipeline(db: Db, pipelineDb: Db): Promise<void> {
-  let role: string | undefined;
+/** The login role of a handle, or a start error that names the variable (never the URL). */
+async function roleOfHandle(handle: Db, variable: string): Promise<string> {
   try {
-    const r = await sql<{ role: string }>`select session_user::text as role`.execute(pipelineDb);
-    role = r.rows[0]?.role;
+    const r = await sql<{ role: string }>`select session_user::text as role`.execute(handle);
+    return r.rows[0]?.role ?? 'nobody';
   } catch (error) {
+    throw new WorkerStartError(`cannot connect with ${variable}: ${(error as Error).message}`, {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * Each handle must be its own role: the pipeline handle tema_worker (a pipeline handler never runs as
+ * tema_app, §E.1), the queue handle tema_queue (pg-boss and the dispatcher never run as the role the
+ * web application has), and the application handle neither of them.
+ */
+async function preflightRoles(db: Db, queueDb: Db, pipelineDb: Db): Promise<void> {
+  const pipelineRole = await roleOfHandle(pipelineDb, 'DATABASE_WORKER_URL');
+  if (pipelineRole !== 'tema_worker') {
     throw new WorkerStartError(
-      `cannot connect as the worker role (DATABASE_WORKER_URL): ${(error as Error).message}`,
-      { cause: error },
+      `DATABASE_WORKER_URL connects as ${pipelineRole}, not tema_worker: run pnpm db:bootstrap and set the worker's own URL`,
     );
   }
-  if (role !== 'tema_worker') {
+  const queueRole = await roleOfHandle(queueDb, 'DATABASE_QUEUE_URL');
+  if (queueRole !== 'tema_queue') {
     throw new WorkerStartError(
-      `DATABASE_WORKER_URL connects as ${role ?? 'nobody'}, not tema_worker: run pnpm db:bootstrap and set the worker's own URL`,
+      `DATABASE_QUEUE_URL connects as ${queueRole}, not tema_queue: run pnpm db:bootstrap and set the queue's own URL`,
     );
   }
-  const app = await sql<{ role: string }>`select session_user::text as role`.execute(db);
-  if (app.rows[0]?.role === role) {
-    throw new WorkerStartError('DATABASE_APP_URL and DATABASE_WORKER_URL must name different roles');
+  const appRole = await roleOfHandle(db, 'DATABASE_APP_URL');
+  if (appRole === pipelineRole || appRole === queueRole) {
+    throw new WorkerStartError(
+      'DATABASE_APP_URL, DATABASE_QUEUE_URL and DATABASE_WORKER_URL must name three different roles',
+    );
   }
 }
 
@@ -313,20 +341,26 @@ async function runJob(
  * Checks what the worker needs before pg-boss starts, so that a missing migration or an unwritable
  * witness directory is a clear start error rather than a failure at 02:00.
  */
-async function preflight(db: Db, witnessDir: string): Promise<void> {
-  let privileges: { exists: boolean; usable: boolean; holding: boolean } | undefined;
+async function preflight(db: Db, queueDb: Db, witnessDir: string): Promise<void> {
   try {
-    const r = await sql<{ exists: boolean; usable: boolean; holding: boolean }>`
-      select to_regnamespace(${PGBOSS_SCHEMA}) is not null as exists,
-             coalesce(has_schema_privilege(to_regnamespace(${PGBOSS_SCHEMA}), 'USAGE, CREATE'), false) as usable,
-             tema.holding_id() is not null as holding`.execute(db);
-    privileges = r.rows[0];
+    await sql`select tema.holding_id()`.execute(db);
   } catch (error) {
     throw new WorkerStartError(
       `cannot query the database as the application role: ${(error as Error).message}`,
-      {
-        cause: error,
-      },
+      { cause: error },
+    );
+  }
+  let privileges: { exists: boolean; usable: boolean } | undefined;
+  try {
+    const r = await sql<{ exists: boolean; usable: boolean }>`
+      select to_regnamespace(${PGBOSS_SCHEMA}) is not null as exists,
+             coalesce(has_schema_privilege(to_regnamespace(${PGBOSS_SCHEMA}), 'USAGE, CREATE'), false) as usable
+      `.execute(queueDb);
+    privileges = r.rows[0];
+  } catch (error) {
+    throw new WorkerStartError(
+      `cannot query the database as the queue role (DATABASE_QUEUE_URL): ${(error as Error).message}`,
+      { cause: error },
     );
   }
   if (!privileges?.exists) {
@@ -335,7 +369,9 @@ async function preflight(db: Db, witnessDir: string): Promise<void> {
     );
   }
   if (!privileges.usable) {
-    throw new WorkerStartError(`the application role lacks USAGE and CREATE on schema ${PGBOSS_SCHEMA}`);
+    throw new WorkerStartError(
+      `the queue role lacks USAGE and CREATE on schema ${PGBOSS_SCHEMA}: apply the migrations (pnpm db:migrate, 20261213160000_queue_role.sql)`,
+    );
   }
   try {
     await mkdir(witnessDir, { recursive: true });

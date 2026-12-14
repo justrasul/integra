@@ -5,16 +5,19 @@ name: tema
 # Long-running services (app, worker) get only the roles they use. The cluster superuser and the
 # schema owner are for the one-off `setup` job only: a leak from the web process must not hand over
 # the power to rewrite the audit log together with its anchors. The worker gets no session secret and
-# no authentication role (security check SEC-F12), and only it and `setup` get the worker role.
+# no authentication role (security check SEC-F12), and only it and `setup` get the worker role and the
+# queue role: the web process holds no credential for the job queue.
 # Every secret is required (`:?`): a missing one stops `docker compose` instead of rendering an empty
-# value (security check SEC-F08). scripts/dev-up.sh writes them all to .env.compose.local.
+# value. So are TEMA_DEPLOYMENT and TEMA_DEMO: this file has no demo default, so reusing it for a pilot
+# cannot start a demo with test doubles by leaving two variables out (security check SEC-F08).
+# scripts/dev-up.sh writes them all to .env.compose.local, with TEMA_DEPLOYMENT=demo and TEMA_DEMO=1.
 
 # Every process: the application and auditor roles and the common settings.
 x-common-env: &common-env
   DATABASE_APP_URL: postgres://tema_app:${TEMA_APP_PASSWORD:?run scripts/dev-up.sh}@db:5432/tema?sslmode=disable
   DATABASE_AUDITOR_URL: postgres://tema_auditor:${TEMA_AUDITOR_PASSWORD:?run scripts/dev-up.sh}@db:5432/tema?sslmode=disable
-  TEMA_DEMO: ${TEMA_DEMO:-1}
-  TEMA_DEPLOYMENT: ${TEMA_DEPLOYMENT:-demo}
+  TEMA_DEMO: ${TEMA_DEMO:?run scripts/dev-up.sh}
+  TEMA_DEPLOYMENT: ${TEMA_DEPLOYMENT:?run scripts/dev-up.sh}
   AUDIT_WITNESS_DIR: /witness
   # Adapters (src/platform/adapters.ts): blank takes the local double in demo; staging and production
   # refuse to start until each is set to a real adapter (.env.example lists them).
@@ -35,9 +38,11 @@ x-web-env: &web-env
   TEMA_DEMO_PASSWORD: ${TEMA_DEMO_PASSWORD:-}
   NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:?run scripts/dev-up.sh}
 
-# The worker's pipeline role (docs/plans/stage-1.md §E.1): created by setup, used by the worker only.
+# The worker's pipeline role (docs/plans/stage-1.md §E.1) and the job queue's role (pg-boss and the
+# outbox dispatcher): created by setup, used by the worker only.
 x-worker-env: &worker-env
   DATABASE_WORKER_URL: postgres://tema_worker:${TEMA_WORKER_PASSWORD:?run scripts/dev-up.sh}@db:5432/tema?sslmode=disable
+  DATABASE_QUEUE_URL: postgres://tema_queue:${TEMA_QUEUE_PASSWORD:?run scripts/dev-up.sh}@db:5432/tema?sslmode=disable
 
 x-db-urls-setup: &db-urls-setup
   DATABASE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD:?run scripts/dev-up.sh}@db:5432/postgres?sslmode=disable

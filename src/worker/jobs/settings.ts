@@ -29,9 +29,13 @@ export const AUDIT_QUEUE_OPTIONS = {
   },
 } as const satisfies Record<string, Omit<Queue, 'name'>>;
 
-/** Connections of the worker's application pool (job handlers) and of pg-boss's own pool. */
+/**
+ * Connections of the worker's application pool (audit job handlers), of pg-boss's own pool and of the
+ * queue pool the outbox dispatcher uses (one dispatch transaction at a time, plus headroom).
+ */
 export const APP_POOL_MAX = 4;
 export const BOSS_POOL_MAX = 4;
+export const QUEUE_POOL_MAX = 2;
 
 /** How long a graceful stop waits for running jobs before pg-boss fails them (they are retried). */
 export const SHUTDOWN_TIMEOUT_MS = 30_000;

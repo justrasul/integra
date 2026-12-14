@@ -35,8 +35,8 @@ export async function register(): Promise<void> {
       return;
     }
 
-    // Adapters and the production pilot blockers (docs/plans/stage-1.md §D.2). A refusal has already
-    // been logged as one fatal line by enforceStartup.
+    // Adapters, and the pilot blockers outside development, test and demo (docs/plans/stage-1.md §D.2).
+    // A refusal has already been logged as one fatal line by enforceStartup.
     try {
       const { runStartupChecks } = await import('@/startup-facts');
       const { db } = await import('@/platform/db');

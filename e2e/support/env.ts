@@ -73,6 +73,7 @@ export interface E2eEnv extends Record<string, string> {
   DATABASE_AUTH_URL: string;
   DATABASE_AUDITOR_URL: string;
   DATABASE_WORKER_URL: string;
+  DATABASE_QUEUE_URL: string;
   AUTH_SECRET: string;
   APP_BASE_URL: string;
 }
@@ -86,6 +87,7 @@ export function e2eEnv(baseURL: string): E2eEnv {
     DATABASE_AUTH_URL: onE2eDatabase(need('DATABASE_AUTH_URL')),
     DATABASE_AUDITOR_URL: onE2eDatabase(need('DATABASE_AUDITOR_URL')),
     DATABASE_WORKER_URL: onE2eDatabase(need('DATABASE_WORKER_URL')),
+    DATABASE_QUEUE_URL: onE2eDatabase(need('DATABASE_QUEUE_URL')),
     AUTH_SECRET: need('AUTH_SECRET'),
     APP_BASE_URL: baseURL,
     TEMA_DEPLOYMENT: 'test',

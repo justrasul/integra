@@ -14,13 +14,14 @@
 // - An unknown value is refused everywhere.
 //
 // This file reads only the variables it is given (process.env by default) and imports no module.
+// The allow-list is the shared one of src/platform/deployment.ts.
 
-import type { Env } from './env';
+import { type Deployment, FICTIONAL_DATA_DEPLOYMENTS, holdsFictionalDataOnly } from './deployment';
 
-export type Deployment = Env['TEMA_DEPLOYMENT'];
+export type { Deployment };
 
-/** Deployments where test doubles and local-only adapters may run. */
-export const TEST_DOUBLE_DEPLOYMENTS: readonly Deployment[] = ['development', 'test', 'demo'];
+/** Deployments where test doubles and local-only adapters may run: the shared allow-list. */
+export const TEST_DOUBLE_DEPLOYMENTS: readonly Deployment[] = FICTIONAL_DATA_DEPLOYMENTS;
 
 interface PortSpec {
   /** Environment variable naming the adapter. */
@@ -73,7 +74,7 @@ export type AdapterProblem =
 export type EnvSource = Readonly<Record<string, string | undefined>>;
 
 function allowsLocal(deployment: Deployment): boolean {
-  return TEST_DOUBLE_DEPLOYMENTS.includes(deployment);
+  return holdsFictionalDataOnly(deployment);
 }
 
 /**

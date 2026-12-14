@@ -2,11 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
+import { FICTIONAL_DATA_DEPLOYMENTS } from './deployment';
 
 // Database administration used by the CLI and the test harness. Not used by the running application.
 
-/** Deployments where dropping the database is allowed: development, CI and the fictional demo. */
-const RESETTABLE_DEPLOYMENTS = new Set(['development', 'test', 'demo']);
+/** Deployments where dropping the database is allowed: the shared allow-list (fictional data only). */
+const RESETTABLE_DEPLOYMENTS: ReadonlySet<string> = new Set(FICTIONAL_DATA_DEPLOYMENTS);
 
 /**
  * Why `db:bootstrap --reset` must not drop the database here, or null if it may. Fails safe: a
@@ -53,10 +54,21 @@ export interface RoleUrls {
   auditor: string;
   /** The pipeline handlers' role (docs/plans/stage-1.md §E.1); never falls back to `app`. */
   worker: string;
+  /**
+   * The job queue's role (migration 20261213160000): pg-boss and the outbox dispatcher, in the worker
+   * process only. Never falls back to `app`: the web application must not be able to write a job.
+   */
+  queue: string;
 }
 
 /** Login roles the application uses, besides the owner (who owns the database). */
-export const LOGIN_ROLES = ['tema_app', 'tema_auth', 'tema_auditor', 'tema_worker'] as const;
+export const LOGIN_ROLES = ['tema_app', 'tema_auth', 'tema_auditor', 'tema_worker', 'tema_queue'] as const;
+
+/**
+ * Roles that hold exactly what is granted to them by name: NOINHERIT and a member of no other role
+ * (a membership would hand them another role's privileges).
+ */
+const ISOLATED_ROLES = ['tema_worker', 'tema_queue'] as const;
 
 function passwordOf(url: string): string {
   return decodeURIComponent(new URL(url).password);
@@ -73,10 +85,11 @@ export function withDatabase(url: string, database: string): string {
 }
 
 /**
- * Creates the five roles if missing (db/bootstrap.sql semantics) without changing their passwords.
- * Their attributes are set on every run. tema_worker (the pipeline role) is also NOINHERIT and must be
- * a member of no other role: a membership would hand it another role's privileges, so finding one is
- * an error to resolve by hand, not something this tool undoes silently.
+ * Creates the six roles if missing (db/bootstrap.sql semantics) without changing their passwords.
+ * Their attributes are set on every run. tema_worker (the pipeline role) and tema_queue (the job
+ * queue's role) are also NOINHERIT and must be members of no other role: a membership would hand them
+ * another role's privileges, so finding one is an error to resolve by hand, not something this tool
+ * undoes silently.
  */
 export async function ensureRoles(adminUrl: string, roles: RoleUrls): Promise<void> {
   const client = new pg.Client({ connectionString: adminUrl });
@@ -88,6 +101,7 @@ export async function ensureRoles(adminUrl: string, roles: RoleUrls): Promise<vo
       ['tema_auth', passwordOf(roles.auth)],
       ['tema_auditor', passwordOf(roles.auditor)],
       ['tema_worker', passwordOf(roles.worker)],
+      ['tema_queue', passwordOf(roles.queue)],
     ];
     for (const [name, password] of wanted) {
       const exists = await client.query('select 1 from pg_roles where rolname = $1', [name]);
@@ -101,19 +115,22 @@ export async function ensureRoles(adminUrl: string, roles: RoleUrls): Promise<vo
     await client.query('alter role tema_auth nosuperuser nocreatedb nocreaterole nobypassrls');
     await client.query('alter role tema_auditor nosuperuser nocreatedb nocreaterole nobypassrls');
     await client.query('alter role tema_owner nosuperuser nocreaterole nobypassrls');
-    await client.query(
-      'alter role tema_worker nosuperuser nocreatedb nocreaterole nobypassrls noinherit noreplication',
-    );
-    const memberOf = await client.query<{ role: string }>(
-      `select r.rolname as role
-         from pg_auth_members m join pg_roles r on r.oid = m.roleid
-        where m.member = (select oid from pg_roles where rolname = 'tema_worker')
-        order by 1`,
-    );
-    if (memberOf.rows.length > 0) {
-      throw new Error(
-        `role tema_worker is a member of ${memberOf.rows.map((r) => r.role).join(', ')}: it must be a member of no role (REVOKE the membership as the administrator)`,
+    for (const isolated of ISOLATED_ROLES) {
+      await client.query(
+        `alter role ${isolated} nosuperuser nocreatedb nocreaterole nobypassrls noinherit noreplication`,
       );
+      const memberOf = await client.query<{ role: string }>(
+        `select r.rolname as role
+           from pg_auth_members m join pg_roles r on r.oid = m.roleid
+          where m.member = (select oid from pg_roles where rolname = $1)
+          order by 1`,
+        [isolated],
+      );
+      if (memberOf.rows.length > 0) {
+        throw new Error(
+          `role ${isolated} is a member of ${memberOf.rows.map((r) => r.role).join(', ')}: it must be a member of no role (REVOKE the membership as the administrator)`,
+        );
+      }
     }
   } finally {
     await client.end();
@@ -197,14 +214,27 @@ export async function databaseExists(adminUrl: string, name: string): Promise<bo
   }
 }
 
+/**
+ * The argument list and environment of a dbmate run. The owner URL carries the owner's password, so it
+ * travels in the child's environment (DATABASE_URL, which dbmate reads by default) and never on the
+ * command line, where every local user could read it in the process list (security check SEC-F09).
+ */
+export function dbmateInvocation(
+  ownerUrl: string,
+  command: string[],
+  source: NodeJS.ProcessEnv = process.env,
+): { args: string[]; env: NodeJS.ProcessEnv } {
+  return {
+    args: ['--migrations-dir', 'db/migrations', '--no-dump-schema', '--wait', ...command],
+    env: { ...source, DATABASE_URL: ownerUrl },
+  };
+}
+
 /** Applies pending migrations with dbmate as the owner role. */
 export function migrate(ownerUrl: string): void {
   const bin = path.resolve('node_modules/.bin/dbmate');
-  const r = spawnSync(
-    bin,
-    ['--url', ownerUrl, '--migrations-dir', 'db/migrations', '--no-dump-schema', '--wait', 'up'],
-    { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' },
-  );
+  const { args, env } = dbmateInvocation(ownerUrl, ['up']);
+  const r = spawnSync(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env });
   if (r.status !== 0) {
     throw new Error(`dbmate failed (${r.status}):\n${r.stdout}\n${r.stderr}`);
   }

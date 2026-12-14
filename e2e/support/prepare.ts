@@ -47,6 +47,7 @@ async function main(): Promise<void> {
     auth: e.DATABASE_AUTH_URL,
     auditor: e.DATABASE_AUDITOR_URL,
     worker: e.DATABASE_WORKER_URL,
+    queue: e.DATABASE_QUEUE_URL,
   };
   for (const url of Object.values(urls)) {
     if (databaseNameOf(url) !== E2E_DATABASE) throw new Error(`refused: a URL does not name ${E2E_DATABASE}`);

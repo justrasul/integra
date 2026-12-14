@@ -6,6 +6,7 @@ import {
   enforceStartup,
   evaluateStartup,
   type PilotFacts,
+  requiresPilotChecks,
   type StartupProcess,
 } from '@/platform/startup-checks';
 
@@ -13,8 +14,9 @@ import {
 // composition root, like the worker's job handlers (docs/plans/stage-1.md §D.1). It reads the facts that
 // need a module or the database and hands them to the pure checks in src/platform/startup-checks.ts.
 //
-// Outside production it reads nothing from the database, so a development server starts without one. In
-// production every pilot fact is read; one that cannot be read refuses the start.
+// In development, test and demo it reads nothing from the database, so a development server starts
+// without one. Everywhere else (staging and production) every pilot fact is read; one that cannot be read
+// refuses the start.
 
 /** The model tasks that would go to a foreign provider (the LLM tasks; §D.2 `LlmTask`). */
 const FOREIGN_CAPABLE_TASKS = [
@@ -33,7 +35,7 @@ export function readOfficeSuiteVersion(): string | null {
 }
 
 /**
- * The facts of the production pilot blockers. Runs without an actor as the application role: the
+ * The facts of the pilot blockers. Runs without an actor as the application role: the
  * settings and switches come through the SECURITY DEFINER accessors, the consent version from the access
  * module.
  */
@@ -73,7 +75,7 @@ export interface StartupCheckOptions {
   process: StartupProcess;
   deployment: Deployment;
   log: Pick<Logger, 'warn' | 'fatal'>;
-  /** The application role's database; read only in production. */
+  /** The application role's database; read only outside development, test and demo. */
   db: () => Executor;
   env?: EnvSource;
   /** For tests: replaces `soffice --version`. */
@@ -96,7 +98,7 @@ export async function runStartupChecks(o: StartupCheckOptions): Promise<Partial<
     else if (sandbox === 'spool') officeSuiteVersion = null;
   }
   let pilot: PilotFacts | null | undefined;
-  if (o.deployment === 'production') {
+  if (requiresPilotChecks(o.deployment)) {
     try {
       pilot = await readPilotFacts(o.db());
     } catch (error) {
