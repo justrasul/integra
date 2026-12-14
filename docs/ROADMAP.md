@@ -85,6 +85,20 @@ before AI review is turned on, a request cannot be refused until slice 1.3 bring
 comes from approved settings only. All four CI jobs were green in run 49243183499 (commit `c50b8e9`). Open from
 it: the pilot blockers on the consent texts and the request period below, three new questions for the lawyers
 (`docs/plans/stage-1.md` §L items 32 to 34), and the submission form itself (slice 1.3).
+Slice 1.3, the topic core, is done (2026-12-14). It closes the text-input part of the first criterion, the
+fourth (card, clarifying questions, author confirmation, topic ID) and the first half of the ninth (own topics
+and their stage; the decision and its reason come with slice 1.4). An author types a proposal; fixed rules, not a
+model, prefill amount, currency, date and company, each with its source in the text. The detected language of
+the original is shown for the author to confirm or change. The rules ask for missing fields, up to the limit in
+the settings (a draft value). Confirmation registers the topic as `T-YYYY-NNNNNN`, numbered without gaps per
+calendar year. The worker then records "Not AI-assessed", because AI is off in the settings. The protocol office
+sees the topic in a read-only routing queue, and can now refuse a rights request with a reason from the
+dictionary and a reply the person reads in Privacy. Checked by `e2e/submit-text.spec.ts` (360 px, the C3
+refusal, the `en-XA` pseudo-locale) and `e2e/stage1-demo.spec.ts`. All four CI jobs were green in run
+49272947017 (commit `b3a8f31`), with 26 end-to-end tests passed and none skipped. Open from it: the Kazakh words of
+the prefill and the language proposal and the list of removed invisible characters, which no reviewer has checked
+yet; detection accuracy on real short texts (research 12, "Slice 1.3, part A2"); a refusal reason of a parent
+company (slice 1.4); the optional service worker (slice 1.15).
 
 Acceptance criteria:
 - Web form (PWA): consent, in-browser audio recording, file upload, text input.
