@@ -103,7 +103,8 @@ on an edge the table does not allow; planted illegal imports in the same test pr
 - **Platform leaf files.** Every module may import `src/platform/*`; nothing under `src/platform/` imports a
   module, an app or a composition root. Shared types live there so that no module imports another for them:
   `locator.ts` (`Locator`), `text-segment.ts` (the `TextSegment` brand and its mint functions),
-  `sandbox/` (the `SandboxRunner` port and its contract), `work-calendar.ts`.
+  `sandbox/` (the `SandboxRunner` port and its contract), `object-store/` (the `ObjectStore` port, slice
+  1.1a), `work-calendar.ts`.
 - **Access leaf files.** `access/policy.ts` and `access/types.ts` import only `src/platform`, so any module may
   use the role matrix and the `Actor` type without depending on the rest of `access`.
 - **The independent verifier** (`src/cli/audit-verifier`) imports nothing else in `src/`; `audit` ("verify
@@ -127,15 +128,15 @@ test fails if one of them is no longer used, so a removed edge does not stay all
 | Port | Purpose | First adapter | Later adapters |
 |---|---|---|---|
 | `ChannelAdapter` | Receive and send messages and media | Web form | WhatsApp, Telegram, e-mail |
-| `SttEngine` | Audio to text with segments and confidence | Open baseline (provisional) | Bake-off winner |
+| `SttEngine` | Audio to text with segments and confidence | Open baseline (provisional); the port and the test double `FixedSttEngine` exist since slice 1.1a (`src/modules/stt/`) | Bake-off winner |
 | `DocumentParser` | File to chunks with provenance | Python worker pipeline | — |
 | `LlmProvider` | Structured generation, by task | Anthropic API | Self-hosted OpenAI-compatible endpoint; other providers |
 | `Embedder` | Text to vector | Self-hosted multilingual model | — |
-| `ObjectStore` | S3 API | Cloud provider's S3 | SeaweedFS on own servers |
+| `ObjectStore` | Originals, audio and derived artifacts under ID-keyed paths (`src/platform/object-store/port.ts`, slice 1.1a; S3 semantics) | `FsObjectStore` (`fs.ts`, slice 1.1a; development, test and demo only): no link followed, atomic write through a temporary file and rename, explicit modes | S3-compatible store in Kazakhstan (slice 1.8); SeaweedFS on own servers |
 | `IdentityProvider` | Staff sign-in | Local accounts with 2FA | Holding's OpenID Connect |
 | `Witness` | External anchor for log checkpoints | Write-once bucket and auditor mailbox | Timestamp authority |
 | `Clock` and `WorkCalendar` | Time and working days | System clock; `WorkCalendar` (`src/platform/work-calendar.ts`) from the approved `calendar` config version in the settings time zone | Test clock for demos |
-| `SandboxRunner` | Parse, OCR, transcribe and embed untrusted files out of process | Contract only in slice 1.1 (`src/platform/sandbox/`); runners from slice 1.9 | — |
+| `SandboxRunner` | Parse, OCR, transcribe and embed untrusted files out of process | Contract in slice 1.1 (`src/platform/sandbox/`); since slice 1.1a `ProcessSandboxRunner` (`process.ts`: `unshare -n`, an unprivileged user through setpriv, rlimits, a wall-clock kill; development, test and demo, generated fictional fixtures only), the spool rules (`spool.ts`) and `FakeSandboxRunner` | The compose runner with the sandbox container (slice 1.9) |
 | `JobQueue` | Enqueue a pipeline job in the transaction of the change that causes it | `OutboxJobQueue` (`src/platform/jobs.ts`, slice 1.1): a `tema.job_outbox` row, handed to pg-boss once by the dispatcher on `tema_queue` | — (`InMemoryJobQueue` is the unit-test double) |
 
 Adapters are chosen by one environment variable per port (`src/platform/adapters.ts`; the list is in
@@ -250,20 +251,24 @@ in `docs/OPERATIONS.md`, the schema in `docs/DATA_MODEL.md` §7.
 | Worker | `src/worker/main.ts` (`pnpm worker`) | queue handle `tema_queue` (pg-boss and the dispatcher); application handle `tema_app` (the audit jobs); pipeline handle `tema_worker`; `tema_auditor` for verification (slice 1.1) | pg-boss queue in schema `pgboss`; jobs `audit.checkpoint` and `audit.verify`; the outbox dispatcher; the eleven pipeline queues with their dead-letter queues (no pipeline handler yet) |
 | Command-line tools | `src/cli/` (`pnpm db:*`, `audit:*`, `i18n:*`, `licences:check`, `consent:archive`) | per command; only setup uses the administrator and owner roles | Bootstrap, migrations, seed, verification, catalog and licence tooling |
 
-There is no Python worker, object store, antivirus, model access or reverse proxy yet; they arrive with
-later stages (`docs/ROADMAP.md`) and the pilot deployment.
+There is no Python worker service, antivirus, model access or reverse proxy yet; they arrive with
+later stages (`docs/ROADMAP.md`) and the pilot deployment. Since slice 1.1a the sandbox entry point
+(`sandbox/tema_sandbox/main.py`, an `echo` task only) runs once per job under `ProcessSandboxRunner` in
+development, test and demo, and the object store exists as `FsObjectStore`; both are refused in staging and
+production (`src/platform/adapters.ts`).
 
 ### Modules
 
 | Module | Built in Stage 0 | Depends on |
 |---|---|---|
-| `src/platform/` | Environment schema (`env.ts`; `workerEnv()` for the worker), one connection pool per database role, `withActor` (a transaction that sets `tema.actor_id`), logger, clock, UUIDv7, typed schema, database administration for the tools, co-brand pack loader, the `JobQueue` port (`jobs.ts`: `OutboxJobQueue`, `InMemoryJobQueue`, the payload schemas); from slice 1.1 also adapter selection (`adapters.ts`), the start-up checks (`startup-checks.ts`), `WorkCalendar` (`work-calendar.ts`) and the leaf types `Locator`, `TextSegment` and the `SandboxRunner` contract | — |
+| `src/platform/` | Environment schema (`env.ts`; `workerEnv()` for the worker), one connection pool per database role, `withActor` (a transaction that sets `tema.actor_id`), logger, clock, UUIDv7, typed schema, database administration for the tools, co-brand pack loader, the `JobQueue` port (`jobs.ts`: `OutboxJobQueue`, `InMemoryJobQueue`, the payload schemas); from slice 1.1 also adapter selection (`adapters.ts`), the start-up checks (`startup-checks.ts`), `WorkCalendar` (`work-calendar.ts`) and the leaf types `Locator`, `TextSegment` and the `SandboxRunner` contract; from slice 1.1a the `ObjectStore` port with `FsObjectStore` (`object-store/`), `ProcessSandboxRunner`, `FakeSandboxRunner` and the spool rules (`sandbox/`) | — |
 | `src/modules/i18n/` | Locale registry from `locales/*/locale.json`, catalog loading, negotiation (the person's setting, then the cookie `tema_locale`, then the browser, then the configured default), formatting, bidirectional isolation, fonts, lint and pseudo-locale tooling | `platform` |
 | `src/modules/audit/` | Canonical JSON, personal-data guard, `appendAudit` over `audit.append`, read events and sealing, checkpoints, `FilesystemWitness` and the time-stamp and write-once ports, log queries, "verify now" | `platform`; `access/policy` and `access/types` (leaf files) for the screens that read the log |
 | `src/modules/access/` | Better Auth set-up and HTTP allowlist, sessions and actors, policy (`can`, `authorize`, role matrix; from slice 1.1 also record attributes, relation predicates that fail closed, and self actions taken as the person, not under a role; `RELATIONS` is empty until a slice lists a topic action), access codes and redemption, memberships, rate limits, consent texts, SSO port (stub) | `audit`, `config` (access-code settings), `i18n`, `platform` |
 | `src/modules/config/` | Six versioned dictionaries with history, settings documents with proposal and approval (schema versions 1 and 2 as a discriminated union; a proposal is always version 2; a stored version 1 is read through `upgradeSettings()` with the safe defaults and never rewritten), validation, effective settings, the AI switches in force (`getAiSwitches`), the registry of settings keys SQL may read (`settings-keys.ts`, mirrored by `tema.setting_keys()`), work calendar versions (`calendar.ts`, slice 1.1) | `audit`, `access/policy`, `i18n`, `platform` |
+| `src/modules/stt/` | Slice 1.1a: the `SttEngine` port and `FixedSttEngine` only (slice 1.11 completes it) | `platform` |
 | `src/modules/demo/` | Demo mode guard, fictional holding and accounts, seed, the demo panel's one-time codes | `access`, `audit`, `config`, `platform` |
-| `src/worker/` | Schedules (draft — to be approved), the two job registries (`jobs/audit-jobs.ts` on the queue handle, `jobs/pipeline-jobs.ts` on the pipeline handle, empty in slice 1.1), the outbox dispatcher (`dispatcher.ts`), advisory lock, graceful stop | `audit`, `config`, `platform`, the verifier |
+| `src/worker/` | Schedules (draft — to be approved), the two job registries (`jobs/audit-jobs.ts` on the queue handle, `jobs/pipeline-jobs.ts` on the pipeline handle, empty in slice 1.1), the outbox dispatcher (`dispatcher.ts`), advisory lock, graceful stop; the throwaway walking skeleton of slice 1.1a (`spike-skeleton.ts`, `jobs/spike-skeleton.ts`, `pnpm spike:skeleton`; deleted in slice 1.9), which passes its handlers through `startWorker`'s `pipelineJobs` option | `audit`, `config`, `stt`, `platform`, the verifier |
 | `src/cli/audit-verifier/` | Independent verifier: chains, read batches, checkpoints, witness files | nothing in `src/` (own canonical JSON; a parity test compares it with `audit`) |
 | `src/app/`, `src/components/` | Web screens and shared UI | the modules' exported functions and `platform` |
 

@@ -191,7 +191,8 @@ util-linux 2.39.3, Python 3.13.18, uv 0.11.32. These versions are the build cont
   `fictional`) and stays a draft — to be approved. The first real calendar needs an official source with
   its URL and date (`source.kind` `official` requires both).
 - Process-runner tests under `sudo` on the GitHub runner (§F.0 "one declared exception"): no process-runner
-  test exists yet; slice 1.9 brings them.
+  test existed yet. Checked in slice 1.1a: `sudo`, `unshare -n` and `setpriv` work on the runner (CI run
+  49215197973; section "Slice 1.1a" below).
 
 ## Slice 1.1, Track B (second half) — settings v2, the policy mechanism, the settings screens
 
@@ -325,3 +326,132 @@ databases on the local PostgreSQL 18.7 and are summarised here with what now hol
   wrong configuration were run.
 - **The path filter on a pull request** from this repository: only `push` events ran on GitHub.
 
+
+## Slice 1.1a — walking skeleton (2026-12-14)
+
+The throwaway spike of the plan: app → outbox → dispatcher → pg-boss → handler on the pipeline handle
+(`tema_worker`) → `ProcessSandboxRunner` with the `echo` task and `FixedSttEngine` → result rows and audit
+entries written by the worker → a second step through the outbox. Code: `src/worker/jobs/spike-skeleton.ts`
+(handlers, fixture), `src/worker/spike-skeleton.ts` (driver, `pnpm spike:skeleton`),
+`tests/spike-walking-skeleton.test.ts`. The rails it exercised stay: `src/platform/object-store/`,
+`src/platform/sandbox/{process,spool,fake}.ts`, `sandbox/tema_sandbox/main.py`, `src/modules/stt/`.
+
+### Checked here (build container, as root, PostgreSQL 18.7, pg-boss 12.41.0, util-linux 2.39.3, Python 3.13.18)
+
+- **The isolation chain.** `unshare -n` → `prlimit` (`--as`, `--cpu=N:N+1`, `--fsize`, `--nofile`,
+  `--core=0`, `--nproc=32`) → `setpriv --reuid --regid --clear-groups --no-new-privs --inh-caps=-all
+  --bounding-set=-all` → `python3 -I -S main.py <job dir>`, with a fixed environment of five variables (`PATH`, `LANG`,
+  `LC_ALL`, `TZ`, `HOME`), in its own process group. `tests/sandbox-spool-permissions.test.ts` (12 tests) runs a probe through it:
+  - identity: the sandbox uid and gid, no supplementary groups, `NoNewPrivs` 1, every capability set 0,
+    `sys.flags.isolated` and `no_site` 1, umask 007;
+  - network: a TCP connect fails with `ENETUNREACH`, a DNS lookup with `gaierror` -3, and the only
+    interface is `lo`;
+  - files: a root-only file (0600) and the spool's parent directory give `EACCES`; another uid can neither
+    read nor list a job directory; a worker-like uid in the spool group reads the result and removes the
+    job directory;
+  - limits: memory gives `MemoryError`, file size `EFBIG`, open files `EMFILE`, CPU the signal `SIGXCPU`;
+    the wall-clock timeout kills the whole group with `SIGKILL`.
+- **CPU limit.** With the soft limit equal to the hard one the kernel sends `SIGKILL` at the limit (a busy
+  loop exited 137 after about 1 s with `--cpu=1`). The runner sets the hard limit one second above the soft
+  one, so the job first gets `SIGXCPU` and the result can say "CPU limit" rather than "killed".
+- **No PID namespace.** `unshare -p -f` was tried and dropped: Python as PID 1 ignored a signal it sent
+  itself (a `SIGSEGV` self-kill exited 0), and `unshare` failed to re-raise the child's signal
+  ("sigprocmask unblock failed: Invalid argument", exit 1), so the cause was lost. A process that leaves the
+  group with `setsid` survives a group kill (tested). The runner therefore kills the group at the timeout
+  and, after every job, kills and waits for each live process of the sandbox uid; zombies (state `Z`) are
+  not counted, because a killed child stays a zombie until it is reaped. One job at a time per sandbox uid.
+- **The skeleton.** `pnpm test` (70 files, 1521 passed, 3 skipped, the same skips as before) includes
+  `tests/spike-walking-skeleton.test.ts` (8 tests, 5 latency records). `pnpm spike:skeleton --runs 10` on
+  its own scratch database printed:
+  - crash between the steps: the worker with step 1 only was killed with `SIGKILL` once the record was
+    extracted and the step-2 row dispatched; the restarted worker finished it (`extracted` → `unscored`);
+  - each step ran once per record: pg-boss holds one completed job per record and queue, and the test's
+    direct redelivery of both steps changed nothing (no sandbox call, no new audit entry, two segments);
+  - three audit entries per record, all as the system: `spike.created` (`tema_app`, in the transaction
+    that inserts the record and its outbox row), `spike.extracted` and `spike.unscored` (`tema_worker`,
+    each in its step's transaction, `request_id` the pg-boss job ID). The verifier as `tema_auditor`: "ok,
+    33 entries on 1 chain(s)" (11 records);
+  - spool entries left: 0; "walking skeleton: OK".
+- **Dispatch latency** (outbox row `created_at` to the handler's start, database clock):
+
+  | Run | Step 1 `intake.parse` (min / median / max) | Step 2 `scoring.score` | Outbox → pg-boss job (dispatcher) | pg-boss job → handler |
+  |---|---|---|---|---|
+  | `pnpm spike:skeleton --runs 10` | 1936.8 / 1963.5 / 1984.6 ms | 1943.1 / 1952.5 / 1960.6 ms | median 5 ms, max 12 ms | median 1949.5 ms, max 1982 ms |
+  | `pnpm spike:skeleton --runs 5` | 1967.8 / 1974.5 / 1980.3 ms | 1945.0 / 1957.4 / 1962.2 ms | median 4 ms, max 9 ms | median 1961 ms, max 1977 ms |
+  | the test, 5 records | 1944.4 / 1959.3 / 1977.8 ms | 1955.2 / 1964.9 / 1967.1 ms | median 4 ms | median 1960.5 ms |
+
+  The dispatcher (woken by `LISTEN`) hands a row to pg-boss within milliseconds; almost all of the time is
+  the pg-boss worker's idle poll, 2 s by default (`pollingIntervalSeconds`, pg-boss 12.41.0
+  `dist/types.d.ts`).
+- **What broke on the way**:
+  - `FORCE ROW LEVEL SECURITY` on the fixture tables hid their rows from the table owner too, so the
+    driver's waits as the owner timed out; the fixture now has owner read policies;
+  - the driver first lived in `src/cli/` and failed `tests/job-enqueue-boundary.test.ts` (nothing outside
+    `src/worker/` imports pg-boss or worker modules); it moved to `src/worker/spike-skeleton.ts`;
+  - `ProcessSandboxRunner.create` refused a spool under a `mkdtemp` directory (mode 0700, which the sandbox
+    user cannot traverse). The refusal is right; the tests make the parent 0711;
+  - the stray-process check counted a process that had just been killed (a zombie): the sweep now waits
+    and skips zombies;
+  - a test that runs a command as another user passes a fixed `PATH`: a wrapper earlier on the caller's
+    `PATH` made `rm -r` exit 2 as the other user.
+- **Deviation, throwaway only: the spike's audit actions.** The three actions are registered only in the
+  fixture's `audit.writer_actions` rows (inserted as the owner in the test database), not in a migration,
+  the action registry or the catalogs, because the slice adds no catalog key and nothing under
+  `db/migrations/`. The handlers build the body with the audit module's `canonicalize` and its personal-data
+  guard and send it to `audit.append`, whose writer rules apply unchanged; they do not go through
+  `appendAudit`. The fixture's row policies are not scoped by company either. Neither is a pattern for
+  product code.
+
+### On GitHub
+
+| Run | Commit | Result |
+|---|---|---|
+| 49215197973 | `1fefde8` | `check` failed in the sandbox step only. Runner image `ubuntu-24.04` 20261129.29.1 (Ubuntu 24.04.5), util-linux 2.39.3, Python 3.12.3. **`sudo` works, and `unshare -n`, `setpriv` and the rlimits work on the runner**: `tests/sandbox-spool-permissions.test.ts` passed 12 of 12 as root (CPU limit 1122 ms, timeout 1516 ms, `setsid` escapee 2065 ms). The walking skeleton failed with `MissingNeedError`: the runner has no ffmpeg (`ffmpeg -version`: `ENOENT`). `compose-smoke` green; `e2e` skipped because `check` failed |
+| 49215920099 | `eb05c56` | **Green**, all four jobs. `check`: the sandbox step ran as root again, 12 passed and the skeleton's 8 tests skipped as declared, with the reason printed; the no-skip step listed them as "accepted exception owned by slice 1.9 (sandbox-smoke job)". `e2e`: Playwright 17 passed, 0 skipped; the architecture page 27 passed, 1 skipped (private pack). `compose-smoke` green |
+
+The check job installs no system packages: an apt download stays confined to the `e2e` job (security check
+SC-F13). So `tests/spike-walking-skeleton.test.ts` is declared in `tests/support/here-only.json` for its
+`ffmpeg` need only, as an accepted exception owned by the `sandbox-smoke` job of slice 1.9 (plan §N, open
+issue 9); in CI it is skipped with the reason printed, and `scripts/ci/no-skips.mjs` lists it. Locally,
+with a `PATH` that hides ffmpeg and `TEMA_CI=1 TEMA_CI_JOB=check`, the CI step gave the same result:
+12 passed, 8 skipped as declared, the no-skip step exit 0.
+
+### Notes for the slices that own them
+
+- **1.8 (object store).** `FsObjectStore` checks each path component with `lstat` and then opens with
+  `O_NOFOLLOW`; between the walk and the open a process that can write in the store could swap a directory
+  for a link. The store is 0700 and owned by the worker, so only the worker's own user could; the S3 adapter
+  has no such window. A crash between the write and the rename leaves a `.tmp-*` file that get and list
+  ignore: the orphan sweep (`storage.orphan_sweep`) must remove it. Real pipeline actions go through
+  `appendAudit` with their registry entries, catalog keys and a `writer_actions` migration.
+- **1.9 (sandbox and pipeline).**
+  - Latency: the 2 s poll dominates. pg-boss 12.41.0 offers a queue option `notify: true` (with the
+    instance option `useListenNotify`) that wakes workers on job creation, and `pollingIntervalSeconds`
+    down to 0.5 (`dist/types.d.ts`). Whether either is worth it for pipeline queues: to decide with the
+    pipeline's real step times.
+  - A crash *during* a step: the job stays active until it expires, 900 s by default
+    (`expireInSeconds`; `intake.parse` sets none) and 300 s for `scoring.score`. `heartbeatSeconds`
+    (at least 10, off by default) would catch it sooner; the same type file says `work()` rejects
+    `transactional` on a queue that sets it, so check the interplay with the handlers' transactions first.
+  - The process runner isolates the network, the user and the limits, not the file system: the sandbox
+    user reads whatever is world-readable on the host. It stays for generated fictional fixtures in
+    development and test; the container runner of 1.9 is the one for real files.
+  - One sandbox uid and one spool group serve every job, and the spool root is group-readable, so jobs
+    must not run in parallel under the same uid (or each job gets its own uid).
+  - A PID namespace (above) needs a small init that forwards and reports signals; the uid sweep replaces it
+    for now.
+  - Delete the spike: `src/worker/jobs/spike-skeleton.ts`, `src/worker/spike-skeleton.ts`, the test, the
+    `spike:skeleton` script, the `pipelineJobs` mentions that name it, the `here-only.json` entry and its
+    case in `tests/requires.test.ts`.
+- **1.11 (speech).** The `SttEngine` port takes a spool file reference (name, size, hash) and no bytes. The
+  spike passed a reference to a clip it held in memory, which `FixedSttEngine` never reads. The sandbox
+  engine needs the bytes in its job's spool, so the port must say who puts them there (the caller, as the
+  task's input files, or the engine) before that engine is written. `FixedSttEngine` reports
+  `provisional: true` and is refused in staging and production.
+
+### Not verified
+
+- The walking skeleton on GitHub: it needs ffmpeg, which the hosted runner lacks (above). It is proven in
+  the build container only until `sandbox-smoke` (slice 1.9).
+- Latency under load or with several workers: every number above is one worker, one record at a time, on
+  this container.
