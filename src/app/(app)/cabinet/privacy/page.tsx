@@ -7,6 +7,7 @@ import { requestFormat } from '@/app/_lib/request-format';
 import { requirePageActor } from '@/app/_lib/session';
 import { PageHeader } from '@/components/PageHeader';
 import {
+  consentDraftNotices,
   type DsrSummary,
   FILED_DSR_KINDS,
   getOwnConsents,
@@ -115,12 +116,15 @@ export default async function PrivacyPage() {
                   />
                 </>
               ) : !reaccept && ai === 'off' ? (
-                <ConsentButton
-                  mode="grant"
-                  purpose="ai_processing"
-                  label={t('ai.turnOn')}
-                  testId="privacy-ai-on"
-                />
+                <>
+                  <AiGrantWording locale={fmt.locale} />
+                  <ConsentButton
+                    mode="grant"
+                    purpose="ai_processing"
+                    label={t('ai.turnOn')}
+                    testId="privacy-ai-on"
+                  />
+                </>
               ) : null}
             </div>
           </section>
@@ -141,7 +145,7 @@ export default async function PrivacyPage() {
               </div>
             ) : tickVisible && !reaccept ? (
               <div className="mt-2 flex flex-col items-start gap-3">
-                <AbroadWording />
+                <AbroadWording locale={fmt.locale} />
                 <ConsentButton
                   mode="grant"
                   purpose="cross_border_transfer"
@@ -216,8 +220,58 @@ export default async function PrivacyPage() {
   );
 }
 
+/**
+ * The draft banners of the wording in force (consentDraftNotices), shown wherever a consent is given:
+ * the consent screens and the two grant buttons below.
+ */
+async function DraftNotices({ locale, testId }: { locale: string; testId: string }) {
+  const t = await getTranslations('auth');
+  const notices = consentDraftNotices(locale);
+  if (notices.length === 0) return null;
+  return (
+    <ul className="flex flex-col items-start gap-1.5" data-testid={testId}>
+      {notices.map((notice) => (
+        <li key={notice} className="badge badge-warn whitespace-normal" data-notice={notice}>
+          {t(notice)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * What a person consents to when turning AI review on here: the AI notice and the AI choice, the same
+ * texts as the consent screens (review of slice 1.2: the button alone recorded a grant the person had
+ * not been shown).
+ */
+async function AiGrantWording({ locale }: { locale: string }) {
+  const t = await getTranslations('auth');
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-2" data-testid="privacy-ai-wording">
+      <DraftNotices locale={locale} testId="privacy-ai-draft-notices" />
+      <div className="rounded-[12px] bg-canvas p-3" data-testid="privacy-ai-notice">
+        <p className="font-semibold">{t('ai.notice.title')}</p>
+        <p className="mt-1 text-text-2" data-testid="privacy-ai-notice-body">
+          {t('ai.notice.body')}
+        </p>
+        <p className="hint mt-1">{t('ai.notice.rights')}</p>
+      </div>
+      <p className="font-semibold" data-testid="privacy-ai-choice">
+        {t('ai.choice.withAi')}
+      </p>
+    </div>
+  );
+}
+
 /** The wording of the optional transfer abroad, the same text the consent screens show. */
-async function AbroadWording() {
+async function AbroadWording({ locale }: { locale: string }) {
   const t = await getTranslations('auth.consent.v3');
-  return <p className="text-text-2">{t('crossBorder')}</p>;
+  return (
+    <>
+      <DraftNotices locale={locale} testId="privacy-abroad-draft-notices" />
+      <p className="text-text-2" data-testid="privacy-abroad-wording">
+        {t('crossBorder')}
+      </p>
+    </>
+  );
 }

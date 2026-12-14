@@ -57,7 +57,7 @@ describe('aiReviewValue', () => {
 });
 
 describe('reacceptReason', () => {
-  const current = 'draft-2026-12-14.3';
+  const current = 'draft-2026-12-14.4';
   it('names an older wording, a withdrawal, no consent, or a missing AI choice', () => {
     expect(
       reacceptReason({ personalData: false, acceptedVersion: 'draft-2026-12-12.2', textVersion: current }),

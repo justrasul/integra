@@ -32,6 +32,8 @@ import { expectAuditSameTx } from './support/audit-same-tx';
 // All people, companies and values are fictional; the settings values set here are test values.
 
 const OLD_VERSION = 'draft-2026-12-12.2';
+/** The wording in force (ACCESS_DEFAULTS.consentTextVersion); the database must agree with it. */
+const CURRENT_VERSION = 'draft-2026-12-14.4';
 
 let t: TestDatabase;
 let holding = '';
@@ -206,7 +208,7 @@ describe('tema.consents_guard', () => {
             user_id: authorA.id,
             purpose: 'cross_border_transfer',
             granted: true,
-            text_version: 'draft-2026-12-14.3',
+            text_version: CURRENT_VERSION,
             locale: 'en',
             channel: 'web',
           })
@@ -321,7 +323,7 @@ describe('tema.live_consents', () => {
       personal_data: false,
       ai_processing: 'none',
       cross_border_transfer: false,
-      text_version: 'draft-2026-12-14.3',
+      text_version: CURRENT_VERSION,
       accepted_version: OLD_VERSION,
     });
     const state = await liveConsents(t.app, p.actor);
@@ -338,7 +340,7 @@ describe('tema.live_consents', () => {
     expect(after).toMatchObject({
       personalData: true,
       aiProcessing: 'refused',
-      acceptedVersion: 'draft-2026-12-14.3',
+      acceptedVersion: CURRENT_VERSION,
     });
     expect(needsReacceptance(after)).toBe(false);
   });
@@ -737,7 +739,7 @@ describe('with test settings (values here are test values, not proposals)', () =
             })
             .execute(),
         );
-      await expect(insert(false, 'draft-2026-12-14.3')).rejects.toMatchObject({ code: 'TC003' });
+      await expect(insert(false, CURRENT_VERSION)).rejects.toMatchObject({ code: 'TC003' });
       await expect(insert(true, OLD_VERSION)).rejects.toMatchObject({ code: 'TC001' });
       const state = await grantConsent(t.app, authorA.actor, { crossBorderTransfer: true, locale: 'en' });
       expect(state.crossBorderTransfer).toBe(true);

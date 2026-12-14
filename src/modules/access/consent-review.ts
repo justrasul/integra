@@ -5,7 +5,7 @@ import {
   parseConsentTextVersion,
   reviewStateOf,
 } from './consent-text';
-import current from './consent-versions/draft-2026-12-14.3.json';
+import current from './consent-versions/draft-2026-12-14.4.json';
 import { ACCESS_DEFAULTS } from './settings';
 
 // The review state of the consent wording in force (ACCESS_DEFAULTS.consentTextVersion), read from its

@@ -1,0 +1,102 @@
+{
+  "version": "draft-2026-12-14.4",
+  "sha256": "869affe1f9cecd26691f6f7dd9d95c4decf64338dd8c2869eae1c0c3493681ea",
+  "texts": {
+    "en": {
+      "consent.v3.title": "Consent to the processing of personal data",
+      "consent.v3.personalData": "I consent to the processing of my personal data so that my proposal can be reviewed: my name, contact details, position and company, the text, voice recordings and files I submit, any financial details and details of other (related) people they contain, and the record of how my proposal is handled. Purpose: reviewing proposals and keeping their record. The data is stored in Kazakhstan and is not published in publicly available sources. Operator: [name, BIN and address of the operator]. On the operator’s behalf the data is also processed by [categories of third parties, to be set by the holding’s lawyers].",
+      "consent.v3.voice": "A voice message is personal data. It is stored encrypted, separately from other data, and is used only to turn your words into text. The system does not use your voice to identify you (no voice biometrics).",
+      "consent.v3.retention": "This consent is valid for [validity term, to be set by the holding’s lawyers]. Your data is kept for [retention period, to be set by the holding’s lawyers] after your proposal is closed, and voice recordings for [audio retention period]; then they are deleted.",
+      "consent.v3.withdrawal": "You can withdraw this consent or turn AI review off at any time in Cabinet → Privacy. Withdrawing this consent also turns AI review off and withdraws the consent to transfer abroad. There you can also ask for a copy of your data, object to the processing or ask for an explanation of a decision. [What happens to data processed before a withdrawal: to be set by the holding’s lawyers.]",
+      "consent.v3.crossBorder": "I consent to the transfer of the text of my proposal to [provider] in [country] for [purpose]. Before sending, we remove names and contact details; some details may remain in the text. Voice recordings and original files are never sent abroad.",
+      "ai.notice.title": "How your topic is read",
+      "ai.notice.body": "If you choose review with AI, AI systems process your topic: they turn a voice message into text, read the text of your files, draft a card, suggest clarifying questions, look for similar proposals, check the text for instructions hidden in it, translate it for readers of other languages and give the proposal an advisory score. A person always makes the decision. The AI assesses the proposal, never you.",
+      "ai.notice.rights": "In Cabinet → Privacy you can ask for an explanation of how the AI assessment was made, or object to it.",
+      "ai.choice.withAi": "Review my topic with AI: I consent to AI systems processing my topic for the tasks listed above, speech recognition and the advisory score included.",
+      "ai.choice.noAi": "Review my topic without AI",
+      "ai.choice.noAiNote": "No AI task runs on your topic, speech recognition included: type your text, and a staff member reads your files and fills in the card. This takes longer."
+    },
+    "kk": {
+      "consent.v3.title": "Жеке деректерді өңдеуге келісім",
+      "consent.v3.personalData": "Ұсынысымды қарау үшін жеке деректерімді өңдеуге келісім беремін: атым, байланыс деректерім, лауазымым мен компаниям, мен жіберетін мәтін, дауыс жазбалары мен файлдар, олардағы қаржылық мәліметтер мен басқа (байланысты) тұлғалар туралы деректер, сондай-ақ ұсыныстың қалай қаралғаны туралы жазбалар. Мақсаты — ұсыныстарды қарау және олардың тарихын жүргізу. Деректер Қазақстанда сақталады және жалпыға қолжетімді дереккөздерде жарияланбайды. Оператор: [оператордың атауы, БСН-і және мекенжайы]. Оператордың тапсырмасы бойынша деректерді [үшінші тұлғалардың санаттары, оларды холдинг заңгерлері белгілейді] де өңдейді.",
+      "consent.v3.voice": "Дауыстық хабарлама — жеке дерек. Ол басқа деректерден бөлек, шифрланған күйде сақталады және тек сөзді мәтінге айналдыру үшін қолданылады. Жүйе жеке басыңызды анықтау үшін дауысыңызды пайдаланбайды (дауыстық биометрия қолданылмайды).",
+      "consent.v3.retention": "Келісім [келісімнің қолданылу мерзімі, оны холдинг заңгерлері белгілейді] бойы қолданылады. Деректеріңіз ұсыныс жабылғаннан кейін [сақтау мерзімі, оны холдинг заңгерлері белгілейді], дауыс жазбалары [аудио сақтау мерзімі] сақталады, содан кейін жойылады.",
+      "consent.v3.withdrawal": "Келісімді кез келген уақытта қайтарып алуға немесе ЖИ-мен қарауды өшіруге болады: Кабинет → Құпиялылық. Бұл келісімді қайтарып алғанда ЖИ-мен қарау да өшеді және шетелге беруге берілген келісім де қайтарылады. Сол жерде деректеріңіздің көшірмесін сұрауға, өңдеуге қарсылық білдіруге немесе шешімді түсіндіруді сұрауға болады. [Қайтарып алғанға дейін өңделген деректермен не болатынын холдинг заңгерлері белгілейді.]",
+      "consent.v3.crossBorder": "Ұсынысымның мәтінін [жеткізуші] компаниясына ([ел]) [мақсат] үшін беруге келісім беремін. Жіберер алдында аты-жөндер мен байланыс деректерін өшіреміз; мәтінде кейбір мәліметтер қалуы мүмкін. Дауыс жазбалары мен түпнұсқа файлдар шетелге жіберілмейді.",
+      "ai.notice.title": "Тақырыбыңыз қалай оқылады",
+      "ai.notice.body": "ЖИ-мен қарауды таңдасаңыз, тақырыбыңызды ЖИ жүйелері өңдейді: дауыстық хабарламаны мәтінге айналдырады, файлдардың мәтінін оқиды, карточка дайындайды, нақтылау сұрақтарын ұсынады, ұқсас ұсыныстарды іздейді, мәтінде жасырылған нұсқауларды тексереді, оны басқа тілдердегі оқырмандар үшін аударады және ұсынысқа ұсынымдық баға береді. Шешімді әрқашан адам қабылдайды. ЖИ сізді емес, ұсынысты бағалайды.",
+      "ai.notice.rights": "Кабинет → Құпиялылық бөлімінде ЖИ бағасы қалай шыққанын түсіндіруді сұрауға немесе оған қарсылық білдіруге болады.",
+      "ai.choice.withAi": "Тақырыбымды ЖИ-мен қарау: тақырыбымды ЖИ жүйелерінің жоғарыда аталған міндеттер үшін, соның ішінде сөзді тану және ұсынымдық баға беру үшін өңдеуіне келісім беремін.",
+      "ai.choice.noAi": "Тақырыбымды ЖИ-сіз қарау",
+      "ai.choice.noAiNote": "Тақырыбыңызбен ЖИ жұмыс істемейді, сөзді тану да өшірулі: мәтінді жазыңыз, файлдарды қызметкер оқып, карточканы өзі толтырады. Бұл ұзағырақ."
+    },
+    "ru": {
+      "consent.v3.title": "Согласие на обработку персональных данных",
+      "consent.v3.personalData": "Даю согласие на обработку моих персональных данных для рассмотрения моего предложения: имени, контактов, должности и компании, текста, голосовых записей и файлов, которые я отправляю, финансовых сведений и данных о других (связанных) лицах, если они там есть, и записей о том, как рассматривается предложение. Цель — рассмотрение предложений и учёт их истории. Данные хранятся в Казахстане и не размещаются в общедоступных источниках. Оператор: [наименование, БИН и адрес оператора]. По поручению оператора данные также обрабатывают [категории третьих лиц, их установят юристы холдинга].",
+      "consent.v3.voice": "Голосовое сообщение — это персональные данные. Оно хранится в зашифрованном виде отдельно от других данных и нужно только для перевода речи в текст. Система не использует голос, чтобы установить вашу личность (голосовая биометрия не применяется).",
+      "consent.v3.retention": "Согласие действует [срок действия согласия, его установят юристы холдинга]. Данные хранятся [срок хранения, его установят юристы холдинга] после закрытия предложения, голосовые записи — [срок хранения аудио], затем удаляются.",
+      "consent.v3.withdrawal": "Согласие можно отозвать, а рассмотрение с ИИ — отключить в любой момент: Кабинет → Конфиденциальность. Отзыв этого согласия также отключает рассмотрение с ИИ и отзывает согласие на передачу за рубеж. Там же можно запросить копию своих данных, возразить против обработки или попросить объяснить решение. [Что происходит с данными, обработанными до отзыва, установят юристы холдинга.]",
+      "consent.v3.crossBorder": "Даю согласие на передачу текста моего предложения компании [поставщик] в [страна] для [цель]. Перед отправкой мы удаляем имена и контакты; часть сведений может остаться в тексте. Голосовые записи и исходные файлы за рубеж не передаются.",
+      "ai.notice.title": "Как читают вашу тему",
+      "ai.notice.body": "Если вы выберете рассмотрение с ИИ, вашу тему обработают системы ИИ: переведут голосовое сообщение в текст, прочитают текст файлов, подготовят карточку, предложат уточняющие вопросы, найдут похожие предложения, проверят текст на скрытые в нём инструкции, переведут его для читателей на других языках и дадут предложению рекомендательную оценку. Решение всегда принимает человек. ИИ оценивает предложение, а не вас.",
+      "ai.notice.rights": "В разделе Кабинет → Конфиденциальность можно попросить объяснить, как получена оценка ИИ, или возразить против неё.",
+      "ai.choice.withAi": "Рассмотреть мою тему с ИИ: даю согласие на обработку темы системами ИИ для перечисленных выше задач, в том числе на распознавание речи и рекомендательную оценку.",
+      "ai.choice.noAi": "Рассмотреть мою тему без ИИ",
+      "ai.choice.noAiNote": "ИИ не работает с вашей темой, в том числе не распознаёт речь: напишите текст, а файлы прочитает и карточку заполнит сотрудник. Так дольше."
+    }
+  },
+  "placeholders": [
+    "consent.v3.personalData",
+    "consent.v3.retention",
+    "consent.v3.withdrawal",
+    "consent.v3.crossBorder"
+  ],
+  "conditional": {
+    "consent.v3.crossBorder": "foreign_path_on"
+  },
+  "review": {
+    "legal": {
+      "status": "pending",
+      "reviewerRole": null,
+      "date": null
+    },
+    "locales": {
+      "en": {
+        "consent": {
+          "status": "machine_draft",
+          "reviewerRole": null,
+          "date": null
+        },
+        "aiNotice": {
+          "status": "machine_draft",
+          "reviewerRole": null,
+          "date": null
+        }
+      },
+      "kk": {
+        "consent": {
+          "status": "machine_draft",
+          "reviewerRole": null,
+          "date": null
+        },
+        "aiNotice": {
+          "status": "machine_draft",
+          "reviewerRole": null,
+          "date": null
+        }
+      },
+      "ru": {
+        "consent": {
+          "status": "machine_draft",
+          "reviewerRole": null,
+          "date": null
+        },
+        "aiNotice": {
+          "status": "machine_draft",
+          "reviewerRole": null,
+          "date": null
+        }
+      }
+    }
+  }
+}

@@ -9,8 +9,10 @@ import { horizontalOverflow, hydrated, signIn } from './support/ui';
 // option preselected, and no cross-border tick while the foreign path is off. The submission entry shows
 // the live AI choice and never a second tick. A person whose consent names an older wording, or who
 // withdrew it, goes to re-acceptance first and cannot reach the submission page without it. Privacy turns
-// AI review off and withdraws the consent; a withdrawal shows as a request answered automatically. The
-// protocol office answers a request in the register; reads and the answer are logged.
+// AI review off, shows the AI notice and the draft banners before AI review can be turned on again, and
+// withdraws the consent; a withdrawal shows as a request answered automatically. The protocol office
+// answers a request in the register; reads and the answer are logged. Each test prepares what it reads
+// (review of slice 1.2: the register test no longer needs a request filed by another test).
 //
 // The seeded authors joined in Russian (their locale preference is ru), so their screens are checked by
 // test ids and data attributes, and by the Russian catalog where text matters.
@@ -55,7 +57,9 @@ test('the join form in Kazakh shows both draft banners', async ({ browser }) => 
   }
 });
 
-test('an author joins at wording v3, turns AI review off, withdraws and accepts again', async ({ page }) => {
+test('an author joins at the current wording, turns AI review off, withdraws and accepts again', async ({
+  page,
+}) => {
   const stamp = Date.now().toString(36);
   const author = {
     // Fictional: a role label and an address on the reserved example.com domain.
@@ -111,6 +115,16 @@ test('an author joins at wording v3, turns AI review off, withdraws and accepts 
     await hydrated(page.getByTestId('privacy-ai-off'));
     await page.getByTestId('privacy-ai-off').click();
     await expect(page.getByTestId('privacy-ai-state')).toHaveAttribute('data-ai', 'off');
+    // Turning it on again shows what the person consents to: the AI notice, the AI choice and the
+    // draft banner of the wording, as on the consent screens.
+    await expect(page.getByTestId('privacy-ai-on')).toBeVisible();
+    await expect(page.getByTestId('privacy-ai-notice-body')).toHaveText(
+      message('en', 'auth', 'ai.notice.body'),
+    );
+    await expect(page.getByTestId('privacy-ai-choice')).toHaveText(message('en', 'auth', 'ai.choice.withAi'));
+    await expect(
+      page.getByTestId('privacy-ai-draft-notices').locator('[data-notice="consent.draftWording"]'),
+    ).toHaveText(message('en', 'auth', 'consent.draftWording'));
     const withdrawal = page.locator('[data-testid="own-request"][data-kind="withdrawal"]');
     await expect(withdrawal).toHaveCount(1);
     await expect(withdrawal).toHaveAttribute('data-status', 'answered');
@@ -192,14 +206,15 @@ test('an author joins at wording v3, turns AI review off, withdraws and accepts 
       withdrawn: boolean;
     }>(
       `select purpose, granted, text_version, withdrawn_at is not null as withdrawn
-         from tema.consents where user_id = $1 order by given_at, purpose`,
+         from tema.consents where user_id = $1 order by given_at, id`,
       [userId],
     );
+    // In the order they were given: personal data, then the AI choice, at joining and at re-acceptance.
     expect(rows.map((r) => `${r.purpose}:${r.granted}:${r.withdrawn}`)).toEqual([
-      'ai_processing:true:true',
       'personal_data:true:true',
-      'ai_processing:false:false',
+      'ai_processing:true:true',
       'personal_data:true:false',
+      'ai_processing:false:false',
     ]);
     for (const row of rows) expect(row.text_version).toMatch(CURRENT_VERSION_PATTERN);
 
@@ -228,7 +243,9 @@ test('an author joins at wording v3, turns AI review off, withdraws and accepts 
   });
 });
 
-test('the author of the earlier wording must accept v3 before the submission page', async ({ page }) => {
+test('the author of the earlier wording must accept the current one before the submission page', async ({
+  page,
+}) => {
   const earlier = account('earlier_author');
 
   await test.step('the start page warns; the submission page sends to re-acceptance', async () => {
@@ -289,8 +306,37 @@ test('the author of the earlier wording must accept v3 before the submission pag
   });
 });
 
-test('the protocol office answers a request; the reads and the answer are logged', async ({ page }) => {
+test('the protocol office answers a request; the reads and the answer are logged', async ({
+  page,
+  browser,
+}) => {
   const office = account('protocol_office');
+  const author = account('author');
+
+  let explanationId = '';
+  await test.step('an author files a request for an explanation (this test files its own)', async () => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 780 } });
+    try {
+      const authorPage = await context.newPage();
+      await signIn(authorPage, 'author', { next: '/cabinet/privacy' });
+      await expect(authorPage).toHaveURL(/\/cabinet\/privacy$/);
+      const send = authorPage.getByTestId('dsr-submit');
+      await hydrated(send);
+      await authorPage.getByTestId('dsr-kind-explanation').check();
+      await send.click();
+      await expect(authorPage.getByTestId('dsr-form-message')).toBeVisible();
+    } finally {
+      await context.close();
+    }
+    const [filed] = await queryE2e<{ id: string }>(
+      `select id::text from tema.data_subject_requests
+        where user_id = $1 and kind = 'explanation' and status = 'open'
+        order by received_at desc, id desc limit 1`,
+      [author.userId],
+    );
+    explanationId = filed?.id ?? '';
+    expect(explanationId).toMatch(/^[0-9a-f-]{36}$/);
+  });
 
   await test.step('the register: no due date while the period waits for the lawyers', async () => {
     await signIn(page, 'protocol_office', { next: '/office/requests' });
@@ -300,10 +346,10 @@ test('the protocol office answers a request; the reads and the answer are logged
     await expect(
       page.locator('[data-testid="dsr-row"][data-kind="access"][data-status="answered"]'),
     ).toHaveCount(1);
-    // The explanation request the new author filed in the previous test.
-    await expect(
-      page.locator('[data-testid="dsr-row"][data-kind="explanation"][data-status="open"]'),
-    ).toHaveCount(1);
+    // The request filed in the first step, open, with no due date and no Refuse button before slice 1.3.
+    const filedRow = page.locator(`[data-testid="dsr-row"][href="/office/requests/${explanationId}"]`);
+    await expect(filedRow).toHaveAttribute('data-kind', 'explanation');
+    await expect(filedRow).toHaveAttribute('data-status', 'open');
     await expectNoSidewaysScroll(page, 'register');
 
     await page.getByTestId('dsr-status-filter').selectOption('open');
@@ -323,6 +369,8 @@ test('the protocol office answers a request; the reads and the answer are logged
     requestId = new URL(page.url()).pathname.split('/').pop() ?? '';
     await expect(page.getByTestId('dsr-status')).toHaveAttribute('data-status', 'open');
     await expect(page.getByTestId('dsr-due')).toHaveAttribute('data-due', 'not_set');
+    // No refusal before slice 1.3: a refusal needs a reason the person sees.
+    await expect(page.getByTestId('dsr-refuse')).toHaveCount(0);
     await expectNoSidewaysScroll(page, 'request');
     const answer = page.getByTestId('dsr-answer');
     await hydrated(answer);

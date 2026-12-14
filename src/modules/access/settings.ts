@@ -38,9 +38,12 @@ export const ACCESS_DEFAULTS = {
    * migration that registers it in tema.consent_text_versions: the database refuses a consent row
    * naming any other version. Version draft-2026-12-12 had an opt-out box for AI; .2 asks for an
    * explicit choice (review finding invariants-2); .3 adds voice, retention, withdrawal and the
-   * cross-border purpose (ADR 0010, amendment of slice 1.2), and a person on an older version re-accepts.
+   * cross-border purpose (ADR 0010, amendment of slice 1.2), and a person on an older version re-accepts;
+   * .4 (review of slice 1.2) adds the operator's BIN, financial details and related persons, the
+   * third-party processors, no publication, the validity term, the AI tasks by name and the effect of a
+   * withdrawal, and corrects the voice and cross-border promises. Placeholders remain for the lawyers.
    */
-  consentTextVersion: 'draft-2026-12-14.3',
+  consentTextVersion: 'draft-2026-12-14.4',
 } as const;
 
 /** Engineering limits, not business rules. */
