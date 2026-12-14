@@ -6,7 +6,8 @@
 // 3. Adds one fixture the seed has no reason to create: a staff member who has not turned on a second
 //    factor yet. Created as the seed creates staff (library sign-up; employee kind with `user.created`
 //    by the system in the same transaction), the role granted by the protocol office through the
-//    access module (audited by the module).
+//    access module (audited by the module). And a second open access code from curator A for the
+//    consent v3 spec, issued through the access module.
 // 4. Exports to .data/e2e/state.json (git-ignored): the open access code (printed once by the seed,
 //    only its hash is stored), each demo staff account's one-time-code key as an authenticator app
 //    holds it (checked against the demo helper currentTotp), the demo password and the ids of the
@@ -75,7 +76,9 @@ async function main(): Promise<void> {
   log(`seeded (${summary.counts.users} users, ${summary.verification.entries} audit entries)`);
 
   const { symmetricDecrypt } = await import('better-auth/crypto');
-  const { createAuthPool, createAuthRuntime, grantMembership, loadActor } = await import('@/modules/access');
+  const { createAuthPool, createAuthRuntime, grantMembership, issueAccessCode, loadActor } = await import(
+    '@/modules/access'
+  );
   const { appendAudit } = await import('@/modules/audit');
   const { createDb, sql } = await import('@/platform/db');
   const { currentTotp, demoAccounts, demoPassword } = await import('@/modules/demo');
@@ -163,6 +166,16 @@ async function main(): Promise<void> {
     accounts.staff_without_2fa = { email: NEW_STAFF.email, userId: newStaffId, totp: null };
     log(`fixture: ${NEW_STAFF.email}, department member without a second factor`);
 
+    // Fixture: a second access code, so the consent v3 spec joins without using join-by-code's code.
+    const curatorA = accounts.curator_a ? await loadActor(app, accounts.curator_a.userId) : null;
+    if (!curatorA) throw new Error('curator A cannot act');
+    const consentCode = await issueAccessCode(app, curatorA, {
+      companyId: need(companies, 'demo-construction'),
+      label: 'Demo partner: consent check',
+      locale: null,
+    });
+    log('fixture: a second open access code from curator A');
+
     const client = new pg.Client({ connectionString: urls.auditor });
     await client.connect();
     try {
@@ -181,6 +194,7 @@ async function main(): Promise<void> {
       database: E2E_DATABASE,
       password,
       openAccessCode: summary.openAccessCode,
+      consentAccessCode: consentCode.code,
       accounts: accounts as Record<AccountKey, E2eAccount>,
       companies,
       departments,

@@ -23,7 +23,8 @@ export type DemoAccountKey =
   | 'curator_b'
   | 'department_member'
   | 'finance_confirmer'
-  | 'author';
+  | 'author'
+  | 'earlier_author';
 
 export interface DemoAccountSpec {
   key: DemoAccountKey;
@@ -63,7 +64,9 @@ const account = (
 
 /**
  * Seeded in this order. The protocol office comes first: it is bootstrapped by the system and then
- * grants every other membership. The author joins last, by redeeming an access code from curator A.
+ * grants every other membership. The authors join last, by redeeming access codes from curator A; the
+ * earlier author's consents name the earlier wording (DEMO_EARLIER_CONSENT_VERSION), so the
+ * re-acceptance screen of slice 1.2 can be shown.
  */
 export const DEMO_ACCOUNTS: readonly DemoAccountSpec[] = [
   account(
@@ -102,7 +105,21 @@ export const DEMO_ACCOUNTS: readonly DemoAccountSpec[] = [
     2,
   ),
   account('author', 'author', 'Demo Author', 'author', 'demo-construction', 1),
+  account(
+    'earlier_author',
+    'earlier.author',
+    'Demo Author (earlier consent wording)',
+    'author',
+    'demo-construction',
+    1,
+  ),
 ];
+
+/**
+ * The consent wording in force before v3 (src/modules/access/consent-versions/). The earlier author
+ * accepted it; tema.live_consents does not count it, so they re-accept before the submission form.
+ */
+export const DEMO_EARLIER_CONSENT_VERSION = 'draft-2026-12-12.2';
 
 /** Access codes curator A issues for the construction group. Labels name a role, never a person. */
 export const DEMO_ACCESS_CODES = {
@@ -114,6 +131,12 @@ export const DEMO_ACCESS_CODES = {
   },
   /** Left open; the seed prints it once so that the join flow can be shown. */
   open: { companyCode: 'demo-construction', label: 'Demo partner: logistics contractor', locale: null },
+  /** Redeemed by the earlier author, at the earlier consent wording. */
+  earlier: {
+    companyCode: 'demo-construction',
+    label: 'Demo partner: equipment lessor',
+    locale: 'ru',
+  },
 } as const;
 
 export function demoAccount(key: DemoAccountKey): DemoAccountSpec {

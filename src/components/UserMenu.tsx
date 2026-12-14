@@ -4,7 +4,10 @@ import { signOutAction } from '@/app/_lib/shell-actions';
 import type { Actor } from '@/modules/access';
 import { Disclosure } from './Disclosure';
 
-/** Account menu: who is signed in (by role; names come with the people directory), security, sign out. */
+/**
+ * Account menu: who is signed in (by role; names come with the people directory), privacy (everyone's
+ * own consents and requests), security, sign out.
+ */
 export async function UserMenu({ actor }: { actor: Actor }) {
   const t = await getTranslations('nav');
   const tc = await getTranslations('common');
@@ -25,6 +28,13 @@ export async function UserMenu({ actor }: { actor: Actor }) {
         <p className="text-[0.8125rem] text-muted" data-testid="user-roles">
           {t('signedInAs', { name: roleLabels })}
         </p>
+        <Link
+          href="/cabinet/privacy"
+          className="btn btn-secondary btn-sm justify-start"
+          data-testid="user-menu-privacy"
+        >
+          {t('privacy')}
+        </Link>
         <Link href="/account/security" className="btn btn-secondary btn-sm justify-start">
           {t('security')}
         </Link>

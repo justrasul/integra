@@ -1,8 +1,11 @@
 {
   "mainLabel": "Main navigation",
   "home": "Home",
+  "submit": "Submit a topic",
+  "privacy": "Privacy",
   "dictionaries": "Dictionaries",
   "accessCodes": "Access codes",
+  "requests": "Requests",
   "auditLog": "Audit log",
   "settings": "Settings",
   "signOut": "Sign out",

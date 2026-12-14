@@ -9,6 +9,7 @@ import {
   currentTotp,
   DEFAULT_DEMO_PASSWORD,
   DEMO_ACCOUNTS,
+  DEMO_EARLIER_CONSENT_VERSION,
   DemoModeError,
   demoAccounts,
   demoPassword,
@@ -101,11 +102,11 @@ describe('seed on a fresh database', () => {
       rejectionReasons: 6,
       settingsVersions: 1,
       calendarVersions: 1,
-      users: 8,
+      users: 9,
       staff: 7,
-      authors: 1,
-      memberships: 8,
-      accessCodes: 2,
+      authors: 2,
+      memberships: 9,
+      accessCodes: 3,
       openAccessCodes: 1,
     });
     expect(first.openAccessCode).toMatch(/^TEMA-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
@@ -119,18 +120,25 @@ describe('seed on a fresh database', () => {
   it('logs every write, through the services wherever a person could act', async () => {
     const counts = await actionCounts();
     expect(counts).toMatchObject({
-      // Root company, settings v1, first protocol-office membership, completion marker.
-      'system.seeded': 4,
+      // Root company, settings v1, first protocol-office membership, the earlier author's consent
+      // wording, completion marker.
+      'system.seeded': 5,
       // 5 companies, 9 business lines, 9 departments, 9 stages, 6 deadlines, 6 rejection reasons.
       'dictionary.created': 44,
       // Two default curators and a department head.
       'dictionary.updated': 3,
-      'user.created': 8,
-      'membership.granted': 7,
+      // 7 staff and 2 authors (the redemption logs the author's account).
+      'user.created': 9,
+      // 6 staff roles by the protocol office, 2 author memberships by redemption.
+      'membership.granted': 8,
       'auth.two_factor_enabled': 7,
-      'access_code.issued': 2,
-      'access_code.redeemed': 1,
-      'consent.recorded': 2,
+      'access_code.issued': 3,
+      'access_code.redeemed': 2,
+      // Personal data and the AI choice of each author.
+      'consent.recorded': 4,
+      // The author's two requests; the protocol office answered one.
+      'dsr.received': 2,
+      'dsr.answered': 1,
       // The fictional work calendar, proposed by the protocol office.
       'config.proposed': 1,
     });
@@ -194,6 +202,84 @@ describe('seed on a fresh database', () => {
     }
     const author = users.find((u) => u.email === 'author@example.com');
     expect(author?.sponsor_id).toBe(await userId('curator.a@example.com'));
+  });
+
+  it('seats the earlier author at the earlier wording, so they must re-accept (slice 1.2)', async () => {
+    const earlierId = await userId('earlier.author@example.com');
+    const consents = await t.owner
+      .selectFrom('tema.consents')
+      .select(['purpose', 'granted', 'text_version', 'withdrawn_at'])
+      .where('user_id', '=', earlierId)
+      .orderBy('purpose')
+      .execute();
+    expect(consents).toEqual([
+      {
+        purpose: 'ai_processing',
+        granted: true,
+        text_version: DEMO_EARLIER_CONSENT_VERSION,
+        withdrawn_at: null,
+      },
+      {
+        purpose: 'personal_data',
+        granted: true,
+        text_version: DEMO_EARLIER_CONSENT_VERSION,
+        withdrawn_at: null,
+      },
+    ]);
+    // Read as the person, as the application does (live consents are read with an actor).
+    const live = await withActor(t.app, { userId: earlierId }, (tx) =>
+      sql<{
+        personal_data: boolean;
+        ai_processing: string;
+        accepted_version: string | null;
+      }>`
+      select personal_data, ai_processing, accepted_version from tema.live_consents(${earlierId}::uuid)`.execute(
+        tx,
+      ),
+    );
+    expect(live.rows[0]).toEqual({
+      personal_data: false,
+      ai_processing: 'none',
+      accepted_version: DEMO_EARLIER_CONSENT_VERSION,
+    });
+    // The guard is back on after the arrangement: an insert at the earlier wording is refused.
+    await expect(
+      sql`insert into tema.consents (user_id, purpose, granted, text_version, locale, channel)
+          values (${earlierId}::uuid, 'personal_data', true, ${DEMO_EARLIER_CONSENT_VERSION}, 'en', 'web')`.execute(
+        t.owner,
+      ),
+    ).rejects.toThrow();
+    // The demo author is at the current wording.
+    const authorId = await userId('author@example.com');
+    const authorLive = await withActor(t.app, { userId: authorId }, (tx) =>
+      sql<{ personal_data: boolean; ai_processing: string }>`
+        select personal_data, ai_processing from tema.live_consents(${authorId}::uuid)`.execute(tx),
+    );
+    expect(authorLive.rows[0]).toEqual({ personal_data: true, ai_processing: 'granted' });
+  });
+
+  it('files two requests for the author: a copy answered by the protocol office, an objection still open', async () => {
+    const rows = await t.owner
+      .selectFrom('tema.data_subject_requests')
+      .select(['user_id', 'kind', 'status', 'answered_by', 'due_at'])
+      .orderBy('kind')
+      .execute();
+    expect(rows).toEqual([
+      {
+        user_id: await userId('author@example.com'),
+        kind: 'access',
+        status: 'answered',
+        answered_by: await userId('protocol.office@example.com'),
+        due_at: null,
+      },
+      {
+        user_id: await userId('author@example.com'),
+        kind: 'objection',
+        status: 'open',
+        answered_by: null,
+        due_at: null,
+      },
+    ]);
   });
 });
 
@@ -280,7 +366,8 @@ describe('isolation between demo companies', () => {
       expect(row.company_id).not.toBe(companyB);
     }
     expect(seen.users.map((u) => u.id)).not.toContain(curatorB.userId);
-    expect(seen.codes).toHaveLength(2);
+    // The author's, the open one and the earlier author's, all issued by curator A in construction.
+    expect(seen.codes).toHaveLength(3);
   });
 });
 

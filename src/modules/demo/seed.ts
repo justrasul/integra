@@ -3,14 +3,19 @@ import { readdir } from 'node:fs/promises';
 import pg from 'pg';
 import { verifyAll } from '@/cli/audit-verifier';
 import {
+  ACCESS_LIMITS,
   type Actor,
   type AuthRuntime,
+  answerDsr,
   createAuthPool,
   createAuthRuntime,
   createAuthService,
+  createDsr,
   grantMembership,
+  hashAccessCode,
   issueAccessCode,
   loadActor,
+  normalizeAccessCode,
 } from '@/modules/access';
 import { appendAudit, canonicalize, type JsonValue } from '@/modules/audit';
 import { DRAFT_SETTINGS_V1, dictionaries, proposeCalendar } from '@/modules/config';
@@ -20,6 +25,7 @@ import type { RoleCode } from '@/platform/schema';
 import {
   DEMO_ACCESS_CODES,
   DEMO_ACCOUNTS,
+  DEMO_EARLIER_CONSENT_VERSION,
   type DemoAccountKey,
   type DemoAccountSpec,
   demoAccount,
@@ -48,12 +54,18 @@ import { hotp, storedTotp, totpFromStored, totpParams } from './totp';
 // the dictionaries and grants every membership; curator A issues the access codes; the author joins
 // through the access module's redemption. Each of those writes its own audit entries.
 //
+// Slice 1.2 adds two arrangements for the consent and rights screens: the author files two rights
+// requests (a copy of the data, answered by the protocol office; an objection, left open), and an
+// earlier author joins at the consent wording in force before v3. No service writes an older wording,
+// so that one join runs tema.consume_access_code as the owner with the version guard off for that
+// transaction only, and says so in a system.seeded entry.
+//
 // Refused outside development, test and demo and outside demo mode (seedRefusal). Idempotent: a database that already
 // carries the seed's completion marker is left alone. Finishes by verifying every audit chain with the
 // independent verifier; a chain that does not verify fails the seed.
 
 /** Seed format version, recorded in the completion marker. */
-export const SEED_VERSION = 2;
+export const SEED_VERSION = 3;
 
 export interface SeedDatabaseUrls {
   owner: string;
@@ -427,6 +439,24 @@ async function seedFresh(ctx: SeedContext): Promise<{ code: string; hint: string
   people.set('author', joined.userId);
   ctx.log(`author ${author.email} joined with an access code from curator A`);
 
+  // The author's rights requests (slice 1.2), filed and answered through the access module.
+  const authorActor = await loadActor(ctx.app, joined.userId);
+  if (!authorActor) throw new Error('the demo author cannot act');
+  const copyRequest = await createDsr(ctx.app, authorActor, { kind: 'access' });
+  await answerDsr(ctx.app, poActor, copyRequest.id);
+  await createDsr(ctx.app, authorActor, { kind: 'objection' });
+  ctx.log('author requests: a copy of the data (answered by the protocol office), an objection (open)');
+
+  // An author whose consents name the earlier wording, for the re-acceptance screen.
+  const earlier = demoAccount('earlier_author');
+  const forEarlier = await issueAccessCode(ctx.app, curatorA, {
+    companyId: need(companies, DEMO_ACCESS_CODES.earlier.companyCode),
+    label: DEMO_ACCESS_CODES.earlier.label,
+    locale: DEMO_ACCESS_CODES.earlier.locale,
+  });
+  people.set('earlier_author', await joinAtEarlierWording(ctx, earlier, forEarlier.code, holdingId));
+  ctx.log(`author ${earlier.email} joined at the earlier consent wording ${DEMO_EARLIER_CONSENT_VERSION}`);
+
   // Completion marker: a later run finds it and leaves the database alone.
   await ctx.owner.transaction().execute(async (tx) => {
     await appendAudit(tx, {
@@ -585,6 +615,55 @@ async function createEmployeeAccount(
       subject: { type: 'user', id: userId },
       after: { kind: 'employee', sponsor_id: null, locale: 'en' },
     });
+  });
+  return userId;
+}
+
+/**
+ * The earlier author: an account created by the library as on any sign-up, then joined with an access
+ * code exactly as the redemption does (tema.consume_access_code: use count, membership, consents,
+ * sponsor and their audit entries), except that the consents name the earlier wording. The version
+ * guard refuses that wording, so the owner turns it off for this one transaction and records why.
+ */
+async function joinAtEarlierWording(
+  ctx: SeedContext,
+  spec: DemoAccountSpec,
+  code: string,
+  holdingId: string,
+): Promise<string> {
+  const symbols = normalizeAccessCode(code);
+  if (!symbols) throw new Error('the access code for the earlier author is malformed');
+  const created = await ctx.runtime.auth.api.signUpEmail({
+    body: { name: spec.displayName, email: spec.email, password: ctx.password },
+  });
+  const userId = created.user.id;
+  const own = await sql<{ id: string }>`
+    select id from tema.users where id = ${userId}::uuid and email = ${spec.email} and sponsor_id is null`.execute(
+    ctx.runtime.authDb,
+  );
+  if (own.rows.length !== 1) throw new SeedStateError(`demo account ${spec.email} already exists`);
+
+  await ctx.owner.transaction().execute(async (tx) => {
+    await sql`alter table tema.consents disable trigger consents_guard`.execute(tx);
+    const joined = await sql<{ membership_id: string }>`
+      select membership_id
+        from tema.consume_access_code(
+          ${hashAccessCode(symbols)}, ${userId}::uuid,
+          ${JSON.stringify({ personal_data: true, ai_processing: true })}::jsonb,
+          ${DEMO_EARLIER_CONSENT_VERSION}, ${DEMO_ACCESS_CODES.earlier.locale}, 'web',
+          ${ACCESS_LIMITS.newAccountMaxAgeSeconds}::integer, null)`.execute(tx);
+    await sql`alter table tema.consents enable trigger consents_guard`.execute(tx);
+    if (joined.rows.length !== 1) throw new Error('consume_access_code returned no row');
+    await seeded(
+      tx,
+      holdingId,
+      { type: 'user', id: userId },
+      {
+        step: 'earlier_consent_wording',
+        text_version: DEMO_EARLIER_CONSENT_VERSION,
+        note: 'consents recorded at the wording in force before v3; the version guard was off for this transaction only',
+      },
+    );
   });
   return userId;
 }

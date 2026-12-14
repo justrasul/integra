@@ -5,7 +5,12 @@ import type { ConsentChoices } from '@/modules/access';
 // for an explicit act: an untouched choice is null and the access module refuses it, so a person who
 // did nothing is never stored as having agreed (research 03, proof of consent).
 
+// The control names are shared with the re-acceptance screen (ConsentFields, consent-form.ts). This file
+// imports types only, so client components may import it.
+
 export const AI_REVIEW_FIELD = 'aiReview';
+export const PERSONAL_DATA_FIELD = 'consentPersonalData';
+export const CROSS_BORDER_FIELD = 'consentCrossBorder';
 export type AiReviewChoice = 'ai' | 'no-ai';
 
 interface FormValues {
@@ -15,7 +20,7 @@ interface FormValues {
 export function consentsFromJoinForm(form: FormValues): ConsentChoices {
   const ai = form.get(AI_REVIEW_FIELD);
   return {
-    personalData: form.get('consentPersonalData') === 'on',
+    personalData: form.get(PERSONAL_DATA_FIELD) === 'on',
     aiProcessing: ai === 'ai' ? true : ai === 'no-ai' ? false : null,
   };
 }

@@ -4,16 +4,28 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import type { ActionState } from '@/app/_lib/action-state';
-import { AI_REVIEW_FIELD } from '@/app/_lib/join-form';
+import { ConsentFields, type CrossBorderMode } from '@/components/ConsentFields';
 import { FieldError, FormMessage } from '@/components/FormMessage';
 import { SubmitButton } from '@/components/SubmitButton';
 import { useFormAction } from '@/components/useFormAction';
+import type { ConsentDraftNotice } from '@/modules/access';
 import { checkCodeAction, joinAction } from './actions';
 
 const IDLE_CODE: ActionState<{ code: string }> = { status: 'idle' };
 const IDLE: ActionState = { status: 'idle' };
 
-export function JoinForm({ minPassword, maxPassword }: { minPassword: number; maxPassword: number }) {
+export function JoinForm({
+  minPassword,
+  maxPassword,
+  notices,
+  crossBorder,
+}: {
+  minPassword: number;
+  maxPassword: number;
+  /** Draft banners of the consent wording in force, for this locale (consentDraftNotices). */
+  notices: readonly ConsentDraftNotice[];
+  crossBorder: CrossBorderMode;
+}) {
   const t = useTranslations('auth');
   const tc = useTranslations('common');
   const [checked, onCheck, checking] = useFormAction(checkCodeAction, IDLE_CODE);
@@ -160,72 +172,12 @@ export function JoinForm({ minPassword, maxPassword }: { minPassword: number; ma
             <FieldError id="join-password-msg" message={fields.password} />
           </div>
 
-          <fieldset className="flex flex-col gap-3 rounded-[12px] border border-line p-4">
-            <legend className="px-1 font-display text-base font-bold">{t('join.consentTitle')}</legend>
-            <p className="badge badge-warn self-start whitespace-normal">{t('consent.legalDraft')}</p>
-            <label className="flex items-start gap-3">
-              <input
-                type="checkbox"
-                name="consentPersonalData"
-                required
-                aria-describedby="join-consent-msg"
-                aria-invalid={fields.consents ? true : undefined}
-                className="mt-0.5"
-                data-testid="join-consent-personal"
-              />
-              <span>{t('consent.personalData')}</span>
-            </label>
-            <FieldError id="join-consent-msg" message={fields.consents} />
-
-            {/* An explicit choice, neither option preselected: AI review is recorded as agreed only
-                when the person picks it (src/app/_lib/join-form.ts). */}
-            <div className="mt-2 rounded-[12px] bg-canvas p-3">
-              <h2 id="join-ai-title" className="font-display text-[0.9375rem] font-bold">
-                {t('consent.aiTitle')}
-              </h2>
-              <p id="join-ai-notice" className="mt-1 text-text-2">
-                {t('consent.aiNotice')}
-              </p>
-              <div
-                role="radiogroup"
-                aria-labelledby="join-ai-title"
-                aria-describedby="join-ai-notice join-ai-msg"
-                aria-required="true"
-                aria-invalid={fields.aiProcessing ? true : undefined}
-                className="mt-3 flex flex-col gap-2"
-                data-testid="join-ai-choice"
-              >
-                <label className="flex min-h-11 items-start gap-3">
-                  <input
-                    type="radio"
-                    name={AI_REVIEW_FIELD}
-                    value="ai"
-                    required
-                    className="mt-0.5"
-                    data-testid="join-ai-yes"
-                  />
-                  <span>{t('consent.withAi')}</span>
-                </label>
-                <div>
-                  <label className="flex min-h-11 items-start gap-3">
-                    <input
-                      type="radio"
-                      name={AI_REVIEW_FIELD}
-                      value="no-ai"
-                      aria-describedby="join-no-ai-note"
-                      className="mt-0.5"
-                      data-testid="join-no-ai"
-                    />
-                    <span>{t('consent.noAi')}</span>
-                  </label>
-                  <p id="join-no-ai-note" className="hint ps-[34px]">
-                    {t('consent.noAiNote')}
-                  </p>
-                </div>
-              </div>
-              <FieldError id="join-ai-msg" message={fields.aiProcessing} />
-            </div>
-          </fieldset>
+          <ConsentFields
+            prefix="join"
+            notices={notices}
+            crossBorder={crossBorder}
+            errors={{ consents: fields.consents, aiProcessing: fields.aiProcessing }}
+          />
 
           <SubmitButton pendingText={t('join.creating')} pending={joining} testId="join-submit">
             {t('join.create')}

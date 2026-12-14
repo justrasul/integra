@@ -17,7 +17,7 @@ import {
 } from '@/app/_lib/errors';
 import { AI_REVIEW_FIELD, consentsFromJoinForm } from '@/app/_lib/join-form';
 import { localizedName, shortHash, shortId } from '@/app/_lib/names';
-import { isCurrentPath, navItems } from '@/app/_lib/nav';
+import { hasAuthorRole, isCurrentPath, navItems } from '@/app/_lib/nav';
 import { groupKey, parseOtpAuthUri } from '@/app/_lib/otpauth';
 import { showsForbidden } from '@/app/_lib/page-title';
 import { isRoleCode } from '@/app/_lib/roles';
@@ -56,9 +56,26 @@ describe('navItems', () => {
       'home',
       'dictionaries',
       'accessCodes',
+      'requests',
       'auditLog',
       'settings',
     ]);
+  });
+
+  it('adds the author’s own entries (submit a topic, privacy) for the author role only', () => {
+    expect(navItems(() => false, { author: true }).map((i) => i.href)).toEqual([
+      '/home',
+      '/submit',
+      '/cabinet/privacy',
+    ]);
+    expect(navItems(() => false, { author: false }).map((i) => i.key)).toEqual(['home']);
+    expect(hasAuthorRole({ roles: [{ role: 'author' }] })).toBe(true);
+    expect(hasAuthorRole({ roles: [{ role: 'curator' }] })).toBe(false);
+  });
+
+  it('shows the request register to whoever may read it (protocol office, auditor)', () => {
+    const onlyDsr = (action: RoleAction) => action === 'dsr.read';
+    expect(navItems(onlyDsr).map((i) => i.href)).toEqual(['/home', '/office/requests']);
   });
 
   it('shows access codes when the person may list or issue them', () => {

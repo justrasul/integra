@@ -1,8 +1,11 @@
 {
   "mainLabel": "Негізгі навигация",
   "home": "Басты бет",
+  "submit": "Тақырып беру",
+  "privacy": "Құпиялылық",
   "dictionaries": "Анықтамалықтар",
   "accessCodes": "Кіру кодтары",
+  "requests": "Сұраулар",
   "auditLog": "Журнал",
   "settings": "Баптаулар",
   "signOut": "Шығу",

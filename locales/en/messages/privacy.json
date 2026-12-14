@@ -1,3 +1,45 @@
 {
-  "nothingAbroad": "Nothing is sent abroad"
+  "nothingAbroad": "Nothing is sent abroad",
+  "title": "Privacy",
+  "subtitle": "Your consent, AI review and your requests about your personal data.",
+  "consent": {
+    "title": "Consent to the processing of personal data",
+    "given": "Given for the current text.",
+    "notGiven": "Not given for the current text. You cannot submit a topic until you give it.",
+    "version": "Text version: {version}",
+    "give": "Read and give consent",
+    "withdraw": "Withdraw my consent",
+    "withdrawConfirm": "Withdraw your consent to the processing of your personal data? AI review stops too, and you cannot submit topics until you give your consent again.",
+    "withdrawn": "Your consent is withdrawn. The withdrawal is in your requests below."
+  },
+  "ai": {
+    "title": "AI review",
+    "on": "AI review: on",
+    "off": "AI review: off — people only",
+    "notChosen": "AI review: not chosen for the current consent text. Until you choose, no AI task runs on your topics.",
+    "needsConsent": "Give your consent to the processing of personal data first; then you can choose.",
+    "turnOn": "Turn AI review on",
+    "turnOff": "Turn AI review off",
+    "turnOffNote": "Turning it off withdraws your AI consent: no AI task runs on your topics from then on, including ones already sent.",
+    "turnedOn": "AI review is on.",
+    "turnedOff": "AI review is off. The withdrawal is in your requests below."
+  },
+  "crossBorder": {
+    "title": "Transfer abroad",
+    "allowed": "Transfer abroad: allowed",
+    "allow": "Allow the transfer",
+    "withdraw": "Withdraw the permission",
+    "allowedDone": "The transfer abroad is allowed.",
+    "withdrawnDone": "The permission is withdrawn. The withdrawal is in your requests below."
+  },
+  "requests": {
+    "title": "Your requests",
+    "empty": "No requests yet. A withdrawal of consent also appears here.",
+    "fileTitle": "Make a request",
+    "fileIntro": "The protocol office of the holding answers it.",
+    "kindLabel": "What do you need?",
+    "submit": "Send the request",
+    "submitting": "Sending…",
+    "done": "Your request is sent. The protocol office answers it."
+  }
 }

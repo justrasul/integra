@@ -14,6 +14,8 @@ export type AccountKey =
   | 'department_member'
   | 'finance_confirmer'
   | 'author'
+  /** An author whose consents name the earlier wording (re-acceptance, slice 1.2). */
+  | 'earlier_author'
   /** A staff member who has not turned on a second factor yet (created by prepare.ts). */
   | 'staff_without_2fa';
 
@@ -39,6 +41,8 @@ export interface E2eState {
   password: string;
   /** The seed's unredeemed single-use access code (curator A, construction group). */
   openAccessCode: string;
+  /** A second single-use code from curator A, for the consent v3 spec (join-by-code uses the first). */
+  consentAccessCode: string;
   accounts: Record<AccountKey, E2eAccount>;
   /** Company id by company code. */
   companies: Record<string, string>;

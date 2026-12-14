@@ -1,0 +1,10 @@
+{
+  "entry": {
+    "title": "Submit a topic",
+    "intro": "Your proposal is reviewed by people of the holding. The answer and its reason come back here.",
+    "aiOnNote": "AI drafts a card and gives an advisory score; a person decides.",
+    "aiOffNote": "No AI task runs on your topic: a staff member reads it and fills in the card. This takes longer.",
+    "change": "Change in Cabinet → Privacy",
+    "formNext": "The submission form opens in the next release. Your consent and your AI choice are already saved."
+  }
+}

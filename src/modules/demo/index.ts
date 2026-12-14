@@ -21,6 +21,7 @@ export {
   DEFAULT_DEMO_PASSWORD,
   DEMO_ACCESS_CODES,
   DEMO_ACCOUNTS,
+  DEMO_EARLIER_CONSENT_VERSION,
   DEMO_EMAIL_DOMAIN,
   type DemoAccountKey,
   type DemoAccountSpec,

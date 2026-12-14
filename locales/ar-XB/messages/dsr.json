@@ -1,0 +1,23 @@
+{
+  "kind": {
+    "withdrawal": "‏‮Withdrawal‬‏ ‏‮of‬‏ ‏‮consent‬‏",
+    "access": "‏‮A‬‏ ‏‮copy‬‏ ‏‮of‬‏ ‏‮my‬‏ ‏‮data‬‏",
+    "objection": "‏‮Objection‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮processing‬‏",
+    "explanation": "‏‮Explanation‬‏ ‏‮of‬‏ ‏‮a‬‏ ‏‮decision‬‏"
+  },
+  "kindHint": {
+    "access": "‏‮Which‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮personal‬‏ ‏‮data‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮keeps,‬‏ ‏‮and‬‏ ‏‮a‬‏ ‏‮copy‬‏ ‏‮of‬‏ ‏‮it.‬‏",
+    "objection": "‏‮You‬‏ ‏‮object‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮processing‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮data,‬‏ ‏‮the‬‏ ‏‮AI‬‏ ‏‮assessment‬‏ ‏‮included.‬‏",
+    "explanation": "‏‮How‬‏ ‏‮a‬‏ ‏‮decision‬‏ ‏‮or‬‏ ‏‮an‬‏ ‏‮AI‬‏ ‏‮assessment‬‏ ‏‮about‬‏ ‏‮your‬‏ ‏‮proposal‬‏ ‏‮was‬‏ ‏‮made.‬‏"
+  },
+  "status": {
+    "open": "‏‮Open‬‏",
+    "answered": "‏‮Answered‬‏",
+    "refused": "‏‮Refused‬‏"
+  },
+  "answeredAutomatically": "‏‮Answered‬‏ ‏‮automatically‬‏",
+  "received": "‏‮Received‬‏ {date}",
+  "due": "‏‮Due‬‏ {date}",
+  "dueNotSet": "‏‮Due‬‏ ‏‮date‬‏ ‏‮not‬‏ ‏‮set‬‏ ‏‮—‬‏ ‏‮legal‬‏ ‏‮input‬‏ ‏‮pending‬‏",
+  "closedOn": "‏‮Closed‬‏ {date}"
+}

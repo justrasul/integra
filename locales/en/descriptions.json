@@ -7,11 +7,6 @@
   "common.confidentiality.c1": "Confidentiality level label; keep it short, it is shown in a badge.",
   "auth.signIn.emailPlaceholder": "Example address in an input field. Keep it as is.",
   "auth.join.subtitle": "The three-minute figure is a draft product promise, to be approved by the owner.",
-  "auth.consent.legalDraft": "LEGAL PLACEHOLDER. Tells the reader that the consent wording below is not final.",
-  "auth.consent.personalData": "LEGAL PLACEHOLDER. Consent to personal-data processing under the Law of the Republic of Kazakhstan on personal data; final wording comes from the holding's lawyers.",
-  "auth.consent.aiNotice": "LEGAL PLACEHOLDER. Notice that AI is used; final wording comes from the holding's lawyers. Must keep: a person decides, AI assesses the proposal and never the person.",
-  "auth.consent.withAi": "LEGAL PLACEHOLDER. One of two radio options, neither preselected: the person consents to AI reading the topic first. Only this option is recorded as a granted AI consent; the meaning must stay exact.",
-  "auth.consent.noAi": "LEGAL PLACEHOLDER. The other radio option: review without AI (the right to refuse AI processing). The meaning must stay exact.",
   "codes.hint": "{hint} is the last characters of an access code, never the whole code.",
   "demo.accounts.oneTimeCode": "Demo mode only. {code} is a six-digit one-time code for a fictional account.",
   "settings.draftLabel": "Badge on every setting that the owner has not approved yet.",
@@ -50,5 +45,15 @@
   "auth.ai.choice.noAi": "LEGAL PLACEHOLDER. The other radio option: review without AI (the right to refuse AI processing). The meaning must stay exact.",
   "auth.ai.choice.noAiNote": "LEGAL PLACEHOLDER. What \"without AI\" means: no model task at all, speech recognition included, so the person types; staff read the files. The meaning must stay exact.",
   "auth.consent.draftWording": "Banner under the consent text and the AI notice while the lawyers have not approved the wording (every deployment except production, which refuses to start).",
-  "auth.consent.draftTranslation": "Banner under the consent text and the AI notice in a locale whose legal texts no native reviewer has signed off yet."
+  "auth.consent.draftTranslation": "Banner under the consent text and the AI notice in a locale whose legal texts no native reviewer has signed off yet.",
+  "auth.consent.reaccept.introChanged": "Re-acceptance screen, shown when the consent text changed after the person accepted it. Must say that the earlier AI choice is not carried over (the person chooses again).",
+  "auth.consent.reaccept.versions": "{accepted} and {current} are consent text version identifiers such as draft-2026-12-14.3; never translate them.",
+  "privacy.ai.on": "The current AI choice, shown on the submission page and in Privacy. Short; the plan wording is \"AI review: on\".",
+  "privacy.ai.off": "The current AI choice when the person chose review without AI. Must say that only people review the topic.",
+  "privacy.ai.turnOffNote": "Turning AI review off is a withdrawal of the AI consent: from then on no model task runs on any of the person’s topics.",
+  "dsr.kind.explanation": "A data-subject request asking how a decision or an AI assessment was made. Its legal basis is still to be confirmed by the lawyers.",
+  "dsr.dueNotSet": "Shown instead of a due date while the response period for data-subject requests is not set (dataSubjectRequests.responseDays is null, legal input pending). Keep the meaning exact.",
+  "dsr.answeredAutomatically": "Status of a withdrawal request: the system enters and answers it in the same step as the withdrawal of consent.",
+  "intake.entry.change": "Link to the Privacy page of the person’s cabinet, where the AI choice is changed. Cabinet → Privacy is the menu path.",
+  "office.requests.logged": "Tells protocol office and auditor staff that their reads of this register are recorded (read lane of the audit log)."
 }

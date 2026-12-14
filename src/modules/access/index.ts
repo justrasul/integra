@@ -52,6 +52,7 @@ export {
   CODE_ENTROPY_BITS,
   CODE_HINT_LENGTH,
   formatAccessCode,
+  hashAccessCode,
   normalizeAccessCode,
 } from './code-format';
 export {

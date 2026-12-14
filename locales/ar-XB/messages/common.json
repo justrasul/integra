@@ -101,8 +101,11 @@
     "staffTitle": "‏‮What‬‏ ‏‮you‬‏ ‏‮can‬‏ ‏‮do‬‏ ‏‮here‬‏",
     "staffIntro": "‏‮The‬‏ ‏‮tools‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮role.‬‏ ‏‮Every‬‏ ‏‮change‬‏ ‏‮is‬‏ ‏‮recorded‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮audit‬‏ ‏‮log.‬‏",
     "cards": {
+      "submit": "‏‮Describe‬‏ ‏‮your‬‏ ‏‮proposal‬‏ ‏‮for‬‏ ‏‮the‬‏ ‏‮holding.‬‏ ‏‮The‬‏ ‏‮answer‬‏ ‏‮comes‬‏ ‏‮back‬‏ ‏‮here.‬‏",
+      "privacy": "‏‮Your‬‏ ‏‮consent,‬‏ ‏‮AI‬‏ ‏‮review‬‏ ‏‮and‬‏ ‏‮your‬‏ ‏‮requests‬‏ ‏‮about‬‏ ‏‮your‬‏ ‏‮personal‬‏ ‏‮data.‬‏",
       "dictionaries": "‏‮Companies,‬‏ ‏‮business‬‏ ‏‮lines,‬‏ ‏‮departments,‬‏ ‏‮rejection‬‏ ‏‮reasons,‬‏ ‏‮stages‬‏ ‏‮and‬‏ ‏‮deadlines.‬‏",
       "accessCodes": "‏‮Codes‬‏ ‏‮that‬‏ ‏‮let‬‏ ‏‮people‬‏ ‏‮from‬‏ ‏‮outside‬‏ ‏‮the‬‏ ‏‮holding‬‏ ‏‮create‬‏ ‏‮an‬‏ ‏‮account.‬‏",
+      "requests": "‏‮Requests‬‏ ‏‮about‬‏ ‏‮personal‬‏ ‏‮data:‬‏ ‏‮copies,‬‏ ‏‮objections,‬‏ ‏‮explanations‬‏ ‏‮and‬‏ ‏‮withdrawals.‬‏",
       "auditLog": "‏‮Who‬‏ ‏‮did‬‏ ‏‮what‬‏ ‏‮and‬‏ ‏‮when,‬‏ ‏‮with‬‏ ‏‮a‬‏ ‏‮check‬‏ ‏‮that‬‏ ‏‮nothing‬‏ ‏‮was‬‏ ‏‮changed‬‏ ‏‮afterwards.‬‏",
       "settings": "‏‮Thresholds,‬‏ ‏‮weights‬‏ ‏‮and‬‏ ‏‮deadlines.‬‏ ‏‮A‬‏ ‏‮change‬‏ ‏‮takes‬‏ ‏‮effect‬‏ ‏‮after‬‏ ‏‮a‬‏ ‏‮second‬‏ ‏‮person‬‏ ‏‮approves‬‏ ‏‮it.‬‏"
     },
@@ -114,13 +117,15 @@
     "nextStep1": "‏‮You‬‏ ‏‮describe‬‏ ‏‮your‬‏ ‏‮proposal‬‏ ‏‮by‬‏ ‏‮voice‬‏ ‏‮or‬‏ ‏‮in‬‏ ‏‮writing‬‏ ‏‮and‬‏ ‏‮attach‬‏ ‏‮files.‬‏",
     "nextStep2": "‏‮A‬‏ ‏‮staff‬‏ ‏‮member‬‏ ‏‮reviews‬‏ ‏‮it.‬‏ ‏‮AI‬‏ ‏‮may‬‏ ‏‮prepare‬‏ ‏‮a‬‏ ‏‮summary‬‏ ‏‮card;‬‏ ‏‮a‬‏ ‏‮person‬‏ ‏‮always‬‏ ‏‮decides.‬‏",
     "nextStep3": "‏‮You‬‏ ‏‮see‬‏ ‏‮the‬‏ ‏‮answer‬‏ ‏‮and‬‏ ‏‮its‬‏ ‏‮reason‬‏ ‏‮here.‬‏",
-    "intakeNextAuthor": "‏‮Submitting‬‏ ‏‮a‬‏ ‏‮topic‬‏ ‏‮opens‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮next‬‏ ‏‮release.‬‏",
+    "intakeNextAuthor": "‏‮The‬‏ ‏‮submission‬‏ ‏‮form‬‏ ‏‮opens‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮next‬‏ ‏‮release.‬‏",
     "consentTitle": "‏‮Your‬‏ ‏‮consent‬‏",
     "consentPersonalData": "‏‮You‬‏ ‏‮consented‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮processing‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮personal‬‏ ‏‮data‬‏ ‏‮to‬‏ ‏‮review‬‏ ‏‮your‬‏ ‏‮proposals.‬‏ ‏‮The‬‏ ‏‮data‬‏ ‏‮is‬‏ ‏‮stored‬‏ ‏‮in‬‏ ‏‮Kazakhstan.‬‏",
-    "consentNotRecorded": "‏‮No‬‏ ‏‮consent‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮processing‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮personal‬‏ ‏‮data‬‏ ‏‮is‬‏ ‏‮on‬‏ ‏‮record.‬‏ ‏‮Contact‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office.‬‏",
-    "choiceAi": "‏‮You‬‏ ‏‮agreed‬‏ ‏‮that‬‏ ‏‮AI‬‏ ‏‮reads‬‏ ‏‮your‬‏ ‏‮topic‬‏ ‏‮first‬‏ ‏‮and‬‏ ‏‮prepares‬‏ ‏‮a‬‏ ‏‮card.‬‏ ‏‮A‬‏ ‏‮person‬‏ ‏‮always‬‏ ‏‮decides.‬‏",
-    "choiceNoAi": "‏‮You‬‏ ‏‮asked‬‏ ‏‮for‬‏ ‏‮your‬‏ ‏‮topics‬‏ ‏‮to‬‏ ‏‮be‬‏ ‏‮reviewed‬‏ ‏‮without‬‏ ‏‮AI.‬‏ ‏‮A‬‏ ‏‮staff‬‏ ‏‮member‬‏ ‏‮fills‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮card‬‏ ‏‮by‬‏ ‏‮hand.‬‏",
-    "choiceNotRecorded": "‏‮No‬‏ ‏‮choice‬‏ ‏‮about‬‏ ‏‮AI‬‏ ‏‮is‬‏ ‏‮on‬‏ ‏‮record,‬‏ ‏‮so‬‏ ‏‮your‬‏ ‏‮topics‬‏ ‏‮are‬‏ ‏‮reviewed‬‏ ‏‮without‬‏ ‏‮AI.‬‏ ‏‮To‬‏ ‏‮change‬‏ ‏‮this,‬‏ ‏‮contact‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office.‬‏",
-    "changeChoice": "‏‮To‬‏ ‏‮change‬‏ ‏‮these‬‏ ‏‮choices,‬‏ ‏‮contact‬‏ ‏‮the‬‏ ‏‮protocol‬‏ ‏‮office.‬‏"
+    "consentNotRecorded": "‏‮No‬‏ ‏‮consent‬‏ ‏‮to‬‏ ‏‮the‬‏ ‏‮processing‬‏ ‏‮of‬‏ ‏‮your‬‏ ‏‮personal‬‏ ‏‮data‬‏ ‏‮for‬‏ ‏‮the‬‏ ‏‮current‬‏ ‏‮text.‬‏ ‏‮Give‬‏ ‏‮it‬‏ ‏‮before‬‏ ‏‮you‬‏ ‏‮submit‬‏ ‏‮a‬‏ ‏‮topic.‬‏",
+    "choiceAi": "‏‮You‬‏ ‏‮chose‬‏ ‏‮review‬‏ ‏‮with‬‏ ‏‮AI:‬‏ ‏‮AI‬‏ ‏‮reads‬‏ ‏‮your‬‏ ‏‮topic‬‏ ‏‮first,‬‏ ‏‮drafts‬‏ ‏‮a‬‏ ‏‮card‬‏ ‏‮and‬‏ ‏‮gives‬‏ ‏‮an‬‏ ‏‮advisory‬‏ ‏‮score.‬‏ ‏‮A‬‏ ‏‮person‬‏ ‏‮always‬‏ ‏‮decides.‬‏",
+    "choiceNoAi": "‏‮You‬‏ ‏‮chose‬‏ ‏‮review‬‏ ‏‮without‬‏ ‏‮AI.‬‏ ‏‮A‬‏ ‏‮staff‬‏ ‏‮member‬‏ ‏‮reads‬‏ ‏‮your‬‏ ‏‮topic‬‏ ‏‮and‬‏ ‏‮fills‬‏ ‏‮in‬‏ ‏‮the‬‏ ‏‮card.‬‏",
+    "choiceNotRecorded": "‏‮No‬‏ ‏‮choice‬‏ ‏‮about‬‏ ‏‮AI‬‏ ‏‮for‬‏ ‏‮the‬‏ ‏‮current‬‏ ‏‮consent‬‏ ‏‮text,‬‏ ‏‮so‬‏ ‏‮no‬‏ ‏‮AI‬‏ ‏‮task‬‏ ‏‮runs‬‏ ‏‮on‬‏ ‏‮your‬‏ ‏‮topics‬‏ ‏‮until‬‏ ‏‮you‬‏ ‏‮choose.‬‏",
+    "changeChoice": "‏‮Change‬‏ ‏‮these‬‏ ‏‮choices‬‏ ‏‮in‬‏ ‏‮Privacy‬‏",
+    "reacceptNeeded": "‏‮The‬‏ ‏‮consent‬‏ ‏‮text‬‏ ‏‮has‬‏ ‏‮changed.‬‏ ‏‮Read‬‏ ‏‮it‬‏ ‏‮and‬‏ ‏‮give‬‏ ‏‮your‬‏ ‏‮consent‬‏ ‏‮again‬‏ ‏‮before‬‏ ‏‮you‬‏ ‏‮submit‬‏ ‏‮a‬‏ ‏‮topic.‬‏",
+    "reacceptLink": "‏‮Read‬‏ ‏‮the‬‏ ‏‮consent‬‏"
   }
 }

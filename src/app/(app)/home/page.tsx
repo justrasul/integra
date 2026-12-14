@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import { type NavItem, type NavKey, navItems } from '@/app/_lib/nav';
+import { aiReviewValue, reacceptPath } from '@/app/_lib/consent-view';
+import { hasAuthorRole, type NavItem, type NavKey, navItems } from '@/app/_lib/nav';
 import { requirePageActor } from '@/app/_lib/session';
 import { PageHeader } from '@/components/PageHeader';
-import { type Actor, canInAnyCompany, getOwnConsents, isStaff } from '@/modules/access';
+import { type Actor, canInAnyCompany, isStaff, liveConsents, needsReacceptance } from '@/modules/access';
 import { db } from '@/platform/db';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -15,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 async function StaffHome({ actor }: { actor: Actor }) {
   const t = await getTranslations('common.home');
   const tn = await getTranslations('nav');
-  const cards = navItems((action) => canInAnyCompany(actor, action)).filter(
+  const cards = navItems((action) => canInAnyCompany(actor, action), { author: hasAuthorRole(actor) }).filter(
     (item): item is NavItem & { key: Exclude<NavKey, 'home'> } => item.key !== 'home',
   );
   return (
@@ -41,11 +42,16 @@ async function StaffHome({ actor }: { actor: Actor }) {
   );
 }
 
-/** The author's start page. The consent lines repeat what is recorded (tema.consents), on any device. */
+/**
+ * The author's start page. The consent lines repeat the live values (tema.live_consents) at the current
+ * wording, on any device; an older wording or a withdrawal reads as "not given" with the way back.
+ */
 async function AuthorHome({ actor }: { actor: Actor }) {
   const t = await getTranslations('common.home');
-  const ta = await getTranslations('auth.consent');
-  const consents = await getOwnConsents(db(), actor);
+  const ta = await getTranslations('auth.ai.notice');
+  const live = await liveConsents(db(), actor);
+  const ai = aiReviewValue(live);
+  const reaccept = needsReacceptance(live);
   return (
     <>
       <PageHeader title={t('authorTitle')} subtitle={t('authorIntro')} />
@@ -65,15 +71,20 @@ async function AuthorHome({ actor }: { actor: Actor }) {
           <h2 id="consent-title" className="text-lg font-bold">
             {t('consentTitle')}
           </h2>
+          {reaccept && live.acceptedVersion !== null && live.acceptedVersion !== live.textVersion ? (
+            <p className="notice notice-warn mt-3" data-testid="author-reaccept">
+              {t('reacceptNeeded')}
+            </p>
+          ) : null}
           <p className="mt-3 text-text-2" data-testid="author-personal-data">
-            {consents.personalData ? t('consentPersonalData') : t('consentNotRecorded')}
+            {live.personalData ? t('consentPersonalData') : t('consentNotRecorded')}
           </p>
-          <h3 className="mt-4 font-display font-bold">{ta('aiTitle')}</h3>
-          {consents.aiProcessing === false ? (
+          <h3 className="mt-4 font-display font-bold">{ta('title')}</h3>
+          {ai === 'off' ? (
             <p className="mt-1 text-text-2" data-testid="author-ai-choice" data-choice="no-ai">
               {t('choiceNoAi')}
             </p>
-          ) : consents.aiProcessing === true ? (
+          ) : ai === 'on' ? (
             <p className="mt-1 text-text-2" data-testid="author-ai-choice" data-choice="ai">
               {t('choiceAi')}
             </p>
@@ -82,7 +93,20 @@ async function AuthorHome({ actor }: { actor: Actor }) {
               {t('choiceNotRecorded')}
             </p>
           )}
-          <p className="hint mt-3">{t('changeChoice')}</p>
+          <p className="mt-4 flex flex-wrap gap-2">
+            {reaccept ? (
+              <Link
+                href={reacceptPath('/home')}
+                className="btn btn-primary"
+                data-testid="author-reaccept-link"
+              >
+                {t('reacceptLink')}
+              </Link>
+            ) : null}
+            <Link href="/cabinet/privacy" className="btn btn-secondary" data-testid="author-privacy-link">
+              {t('changeChoice')}
+            </Link>
+          </p>
         </section>
       </div>
     </>

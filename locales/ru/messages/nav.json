@@ -1,8 +1,11 @@
 {
   "mainLabel": "Основная навигация",
   "home": "Главная",
+  "submit": "Подать тему",
+  "privacy": "Конфиденциальность",
   "dictionaries": "Справочники",
   "accessCodes": "Коды доступа",
+  "requests": "Запросы",
   "auditLog": "Журнал",
   "settings": "Настройки",
   "signOut": "Выйти",

@@ -7,7 +7,9 @@ import ar_XB__auth from '../../../locales/ar-XB/messages/auth.json';
 import ar_XB__codes from '../../../locales/ar-XB/messages/codes.json';
 import ar_XB__common from '../../../locales/ar-XB/messages/common.json';
 import ar_XB__demo from '../../../locales/ar-XB/messages/demo.json';
+import ar_XB__dsr from '../../../locales/ar-XB/messages/dsr.json';
 import ar_XB__errors from '../../../locales/ar-XB/messages/errors.json';
+import ar_XB__intake from '../../../locales/ar-XB/messages/intake.json';
 import ar_XB__nav from '../../../locales/ar-XB/messages/nav.json';
 import ar_XB__office from '../../../locales/ar-XB/messages/office.json';
 import ar_XB__privacy from '../../../locales/ar-XB/messages/privacy.json';
@@ -18,7 +20,9 @@ import en__auth from '../../../locales/en/messages/auth.json';
 import en__codes from '../../../locales/en/messages/codes.json';
 import en__common from '../../../locales/en/messages/common.json';
 import en__demo from '../../../locales/en/messages/demo.json';
+import en__dsr from '../../../locales/en/messages/dsr.json';
 import en__errors from '../../../locales/en/messages/errors.json';
+import en__intake from '../../../locales/en/messages/intake.json';
 import en__nav from '../../../locales/en/messages/nav.json';
 import en__office from '../../../locales/en/messages/office.json';
 import en__privacy from '../../../locales/en/messages/privacy.json';
@@ -29,7 +33,9 @@ import en_XA__auth from '../../../locales/en-XA/messages/auth.json';
 import en_XA__codes from '../../../locales/en-XA/messages/codes.json';
 import en_XA__common from '../../../locales/en-XA/messages/common.json';
 import en_XA__demo from '../../../locales/en-XA/messages/demo.json';
+import en_XA__dsr from '../../../locales/en-XA/messages/dsr.json';
 import en_XA__errors from '../../../locales/en-XA/messages/errors.json';
+import en_XA__intake from '../../../locales/en-XA/messages/intake.json';
 import en_XA__nav from '../../../locales/en-XA/messages/nav.json';
 import en_XA__office from '../../../locales/en-XA/messages/office.json';
 import en_XA__privacy from '../../../locales/en-XA/messages/privacy.json';
@@ -40,7 +46,9 @@ import kk__auth from '../../../locales/kk/messages/auth.json';
 import kk__codes from '../../../locales/kk/messages/codes.json';
 import kk__common from '../../../locales/kk/messages/common.json';
 import kk__demo from '../../../locales/kk/messages/demo.json';
+import kk__dsr from '../../../locales/kk/messages/dsr.json';
 import kk__errors from '../../../locales/kk/messages/errors.json';
+import kk__intake from '../../../locales/kk/messages/intake.json';
 import kk__nav from '../../../locales/kk/messages/nav.json';
 import kk__office from '../../../locales/kk/messages/office.json';
 import kk__privacy from '../../../locales/kk/messages/privacy.json';
@@ -51,7 +59,9 @@ import ru__auth from '../../../locales/ru/messages/auth.json';
 import ru__codes from '../../../locales/ru/messages/codes.json';
 import ru__common from '../../../locales/ru/messages/common.json';
 import ru__demo from '../../../locales/ru/messages/demo.json';
+import ru__dsr from '../../../locales/ru/messages/dsr.json';
 import ru__errors from '../../../locales/ru/messages/errors.json';
+import ru__intake from '../../../locales/ru/messages/intake.json';
 import ru__nav from '../../../locales/ru/messages/nav.json';
 import ru__office from '../../../locales/ru/messages/office.json';
 import ru__privacy from '../../../locales/ru/messages/privacy.json';
@@ -63,7 +73,9 @@ export const NAMESPACES = [
   'codes',
   'common',
   'demo',
+  'dsr',
   'errors',
+  'intake',
   'nav',
   'office',
   'privacy',
@@ -76,7 +88,9 @@ export const SOURCE_MESSAGES = {
   codes: en__codes,
   common: en__common,
   demo: en__demo,
+  dsr: en__dsr,
   errors: en__errors,
+  intake: en__intake,
   nav: en__nav,
   office: en__office,
   privacy: en__privacy,
@@ -92,7 +106,9 @@ export const LOCALE_FILES = {
       codes: ar_XB__codes,
       common: ar_XB__common,
       demo: ar_XB__demo,
+      dsr: ar_XB__dsr,
       errors: ar_XB__errors,
+      intake: ar_XB__intake,
       nav: ar_XB__nav,
       office: ar_XB__office,
       privacy: ar_XB__privacy,
@@ -107,7 +123,9 @@ export const LOCALE_FILES = {
       codes: en__codes,
       common: en__common,
       demo: en__demo,
+      dsr: en__dsr,
       errors: en__errors,
+      intake: en__intake,
       nav: en__nav,
       office: en__office,
       privacy: en__privacy,
@@ -122,7 +140,9 @@ export const LOCALE_FILES = {
       codes: en_XA__codes,
       common: en_XA__common,
       demo: en_XA__demo,
+      dsr: en_XA__dsr,
       errors: en_XA__errors,
+      intake: en_XA__intake,
       nav: en_XA__nav,
       office: en_XA__office,
       privacy: en_XA__privacy,
@@ -137,7 +157,9 @@ export const LOCALE_FILES = {
       codes: kk__codes,
       common: kk__common,
       demo: kk__demo,
+      dsr: kk__dsr,
       errors: kk__errors,
+      intake: kk__intake,
       nav: kk__nav,
       office: kk__office,
       privacy: kk__privacy,
@@ -152,7 +174,9 @@ export const LOCALE_FILES = {
       codes: ru__codes,
       common: ru__common,
       demo: ru__demo,
+      dsr: ru__dsr,
       errors: ru__errors,
+      intake: ru__intake,
       nav: ru__nav,
       office: ru__office,
       privacy: ru__privacy,

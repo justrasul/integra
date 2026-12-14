@@ -169,5 +169,37 @@
     "showDates": "{count, plural, one {Show # date} other {Show # dates}}",
     "sourceFictional": "Fictional dates for demos and tests, not the official calendar",
     "sourceOfficial": "Official source, checked on {date}"
+  },
+  "requests": {
+    "title": "Requests",
+    "subtitle": "What people ask about their personal data: copies, objections, explanations and withdrawals of consent.",
+    "dueNotSetNote": "The response period is set by the holding’s lawyers. Until then no request has a due date.",
+    "logged": "Opening this list and each request is recorded in the audit log.",
+    "company": "Company",
+    "statusFilter": "Status",
+    "all": "All",
+    "show": "Show",
+    "empty": "No requests in this scope.",
+    "emptyFiltered": "No requests with this status. Choose “All” to see every request.",
+    "requester": "Requester: {id}",
+    "requesterOwn": "Requester: {id} (your own request)",
+    "back": "Back to requests",
+    "detailTitle": "Request",
+    "fields": {
+      "kind": "Type",
+      "received": "Received",
+      "due": "Due",
+      "closed": "Closed",
+      "closedBy": "Closed by"
+    },
+    "system": "The system, together with the withdrawal",
+    "answer": "Mark as answered",
+    "refuse": "Refuse",
+    "refuseConfirm": "Refuse this request? The person sees that it was refused.",
+    "answered": "The request is marked as answered.",
+    "refused": "The request is refused.",
+    "ownRequest": "This is your own request. Another member of the protocol office answers it.",
+    "readOnly": "You can read the requests; the protocol office answers them.",
+    "closedNote": "This request is closed."
   }
 }
