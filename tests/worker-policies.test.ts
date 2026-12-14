@@ -155,7 +155,7 @@ describe('tema_worker', () => {
        where n.nspname not in ('pg_catalog', 'information_schema') and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
          and p.grantee = 'tema_worker'::regrole
        order by 1`.execute(t.owner);
-    expect(tables.rows.map((r) => r.p)).toEqual(EXPECTED_TABLE_PRIVILEGES);
+    expect(cOrder(tables.rows.map((r) => r.p))).toEqual(EXPECTED_TABLE_PRIVILEGES);
 
     const columns = await sql<{ p: string }>`
       select c.oid::regclass::text || '.' || a.attname || ' ' || p.privilege_type as p
@@ -164,7 +164,7 @@ describe('tema_worker', () => {
        where n.nspname not in ('pg_catalog', 'information_schema') and a.attacl is not null
          and p.grantee = 'tema_worker'::regrole
        order by 1`.execute(t.owner);
-    expect(columns.rows.map((r) => r.p)).toEqual(EXPECTED_COLUMN_PRIVILEGES);
+    expect(cOrder(columns.rows.map((r) => r.p))).toEqual(EXPECTED_COLUMN_PRIVILEGES);
 
     const functions = await sql<{ f: string }>`
       select distinct n.nspname || '.' || p.proname as f
@@ -172,7 +172,7 @@ describe('tema_worker', () => {
        where n.nspname in ('tema', 'audit') and p.prorettype <> 'trigger'::regtype
          and has_function_privilege('tema_worker', p.oid, 'EXECUTE')
        order by 1`.execute(t.owner);
-    expect(functions.rows.map((r) => r.f)).toEqual(EXPECTED_FUNCTIONS);
+    expect(cOrder(functions.rows.map((r) => r.f))).toEqual(EXPECTED_FUNCTIONS);
   });
 
   it('may use schemas tema and audit, may create nothing, and has no access to pgboss', async () => {
@@ -227,7 +227,7 @@ describe('tema_worker', () => {
     const policies = await sql<{ p: string }>`
       select tablename || ' ' || policyname || ' ' || cmd as p from pg_policies
        where 'tema_worker' = any(roles) order by 1`.execute(t.owner);
-    expect(policies.rows.map((r) => r.p)).toEqual([
+    expect(cOrder(policies.rows.map((r) => r.p))).toEqual([
       'business_lines business_lines_worker_read SELECT',
       'card_drafts card_drafts_worker_insert INSERT',
       'card_drafts card_drafts_worker_read SELECT',
@@ -358,7 +358,7 @@ async function privilegesOf(role: string): Promise<string[]> {
       from pg_namespace, unnest(array['USAGE', 'CREATE']) priv
      where nspname in ('tema', 'audit', 'pgboss') and has_schema_privilege(${role}, oid, priv)
     order by 1`.execute(t.owner);
-  return rows.map((r) => r.p);
+  return cOrder(rows.map((r) => r.p));
 }
 
 describe('tema_queue', () => {
@@ -427,3 +427,12 @@ describe('tema_queue', () => {
     });
   });
 });
+
+/**
+ * Sorts by code point (the "C" collation): the database's `order by` follows the cluster's collation,
+ * which differs between the build container (C) and the CI service (en_US), e.g. for `stage_transitions`
+ * against `stages`.
+ */
+function cOrder(values: string[]): string[] {
+  return [...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
